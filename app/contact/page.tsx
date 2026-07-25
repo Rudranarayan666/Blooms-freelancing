@@ -62,7 +62,7 @@ export default async function ContactPage() {
       <section className="mx-auto max-w-6xl px-4 py-14 md:py-20">
         <div className="grid gap-12 lg:grid-cols-2">
           <div>
-            <SectionHeading eyebrow="Say hello" title="Send us a message" align="left" />
+            <SectionHeading subtitle="Say hello" title="Send us a message" center={false} />
             <div className="mt-8">
               <ContactForm />
             </div>
