@@ -1,0 +1,14 @@
+import { getCategories, getSiteContent } from '@/lib/data'
+import { Header } from '@/components/header'
+import { AnnouncementBar } from '@/components/announcement-bar'
+
+/** Server wrapper that loads live categories and feeds them to the client header. */
+export async function SiteHeader() {
+  const [categories, content] = await Promise.all([getCategories(), getSiteContent()])
+  return (
+    <>
+      {content.announcement && <AnnouncementBar text={content.announcement} />}
+      <Header categories={categories} />
+    </>
+  )
+}
