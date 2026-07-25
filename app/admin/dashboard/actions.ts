@@ -135,7 +135,7 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
     if (!name) return { ok: false, message: 'Category name is required.' }
 
     const slug = originalSlug || slugify(name)
-    const label = name // Label is now just name since we use custom icons instead of emoji in label text
+    const label = name // Label matches name; emojis are added in the seed data
     const icon = rawIcon.startsWith('data:') ? await uploadImage(rawIcon, 'bloom-blossom/categories') : rawIcon
 
     await CategoryModel.updateOne(

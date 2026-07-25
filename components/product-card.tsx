@@ -10,6 +10,8 @@ import { type Product, formatPrice } from '@/lib/products'
 import { whatsappLink, productInquiryMessage } from '@/lib/site'
 
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
+  const { addItem } = useCart()
+
   return (
     <motion.article
       initial={{ opacity: 0, y: 24 }}
@@ -43,16 +45,34 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           </h3>
         </Link>
         <p className="text-lg font-semibold text-cta">{formatPrice(product.price)}</p>
-        <a
-          href={whatsappLink(productInquiryMessage(product.name))}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-auto flex items-center justify-center gap-2 rounded-full bg-whatsapp px-3 py-2 text-sm font-medium text-white transition-transform hover:scale-[1.02]"
-        >
-          <WhatsAppIcon className="h-4 w-4" />
-          Inquire on WhatsApp
-        </a>
+        <div className="mt-auto flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              addItem({
+                slug: product.slug,
+                name: product.name,
+                price: product.price,
+                image: product.images[0] || '/products/red-rose-bouquet.png',
+              })
+            }
+            className="flex items-center justify-center gap-2 rounded-full border border-brand bg-brand/5 px-3 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand hover:text-primary-foreground"
+          >
+            <ShoppingBag className="h-4 w-4" strokeWidth={1.5} />
+            Add to Cart
+          </button>
+          <a
+            href={whatsappLink(productInquiryMessage(product.name))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-2 rounded-full bg-whatsapp px-3 py-2 text-sm font-medium text-white transition-transform hover:scale-[1.02]"
+          >
+            <WhatsAppIcon className="h-4 w-4" />
+            Inquire on WhatsApp
+          </a>
+        </div>
       </div>
     </motion.article>
   )
 }
+

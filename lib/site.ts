@@ -1,6 +1,6 @@
 export const site = {
   name: 'Bloom Blossom',
-  tagline: 'Crafted With Patels, delivered With Love.',
+  tagline: 'Crafted With Petals, Delivered With Love.',
   phone: '7208912982',
   phoneIntl: '917208912982',
   email: 'bloomblossom.customercare@gmail.com',

@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Phone, ChevronRight } from 'lucide-react'
-import { Header } from '@/components/header'
+import { SiteHeader } from '@/components/site-header'
 import { Footer } from '@/components/footer'
 import { ProductGallery } from '@/components/product-gallery'
 import { ProductGrid } from '@/components/product-grid'
@@ -54,7 +54,7 @@ export default async function ProductPage({
 
   return (
     <>
-      <Header />
+      <SiteHeader />
       <main>
         <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-12">
           {/* Breadcrumb */}
@@ -148,7 +148,7 @@ export default async function ProductPage({
               )}
 
               <div className="mt-6 rounded-2xl border border-border bg-muted/60 p-4 text-sm leading-relaxed text-muted-foreground">
-                Handmade to order in our Thane studio. Message us on WhatsApp for
+                Handmade to order in our Thane boutique. Message us on WhatsApp for
                 customisation, colour options, and delivery details.
               </div>
             </div>

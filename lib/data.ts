@@ -34,7 +34,6 @@ function toCategory(doc: any): Category {
     slug: doc.slug,
     label: doc.label,
     name: doc.name,
-    icon: doc.icon ?? '',
     blurb: doc.blurb ?? '',
   }
 }
@@ -123,7 +122,7 @@ export const defaultSiteContent: SiteContent = {
     'Fresh flowers, chocolate bouquets, hampers and more — handcrafted in Mumbra Kausa and delivered with care.',
   aboutTitle: 'Crafted with patience, delivered with love',
   aboutBody:
-    'Bloom Blossom began as a small home studio in Mumbra Kausa with a simple belief: every gift should feel personal. Today we handcraft bouquets, hampers, and keepsakes for birthdays, weddings, and every little celebration in between.',
+    'Bloom Blossom began as a small home boutique in Mumbra Kausa with a simple belief: every gift should feel personal. Today we handcraft bouquets, hampers, and keepsakes for birthdays, weddings, and every little celebration in between.',
   announcement: 'Free delivery on orders above ₹999 in Mumbra & Kausa',
   contactPhone: '7208912982',
   contactEmail: 'bloomblossom.customercare@gmail.com',

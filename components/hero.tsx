@@ -73,7 +73,7 @@ export function Hero({
           className="max-w-2xl"
         >
           <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white backdrop-blur-sm">
-            Thane&apos;s #1 Handmade Bouquet Studio
+            Thane&apos;s #1 Handmade Bouquet Boutique
           </span>
           <h1 className="mt-4 font-serif text-4xl font-semibold leading-[1.1] tracking-tight text-white text-balance md:text-6xl">
             {headline}

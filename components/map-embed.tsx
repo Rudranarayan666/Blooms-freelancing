@@ -10,7 +10,7 @@ export function MapEmbed({ className }: { className?: string }) {
       )}
     >
       <iframe
-        title="Bloom Blossom studio location on Google Maps"
+        title="Bloom Blossom boutique location on Google Maps"
         src={site.mapEmbedUrl}
         width="100%"
         height="100%"

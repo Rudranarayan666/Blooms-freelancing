@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Header } from '@/components/header'
+import { SiteHeader } from '@/components/site-header'
 import { Footer } from '@/components/footer'
 import { FloatingWhatsApp } from '@/components/whatsapp-button'
 import { WhatsAppIcon } from '@/components/whatsapp-icon'
@@ -21,7 +21,7 @@ export default async function AboutPage() {
   
   return (
     <>
-      <Header />
+      <SiteHeader />
       <main>
         <section className="bg-bg-alt">
           <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 md:grid-cols-2 md:px-8 md:py-24">
@@ -37,7 +37,7 @@ export default async function AboutPage() {
                 {content.aboutBody}
               </p>
               <p className="mt-6 font-serif text-xl italic text-brand">
-                Crafted With Patels, delivered With Love.
+                Crafted With Petals, Delivered With Love.
               </p>
               <a
                 href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
@@ -53,7 +53,7 @@ export default async function AboutPage() {
               <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl border border-border shadow-soft-lg">
                 <Image
                   src="/products/studio.png"
-                  alt="Inside the Bloom Blossom studio, arranging fresh bouquets"
+                  alt="Inside the Bloom Blossom boutique, arranging fresh bouquets"
                   fill
                   sizes="(max-width: 768px) 100vw, 50vw"
                   className="object-cover"

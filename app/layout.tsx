@@ -21,10 +21,9 @@ const poppins = Poppins({
 })
 
 export const metadata: Metadata = {
-  title: 'Bloom Blossom — Thane\'s #1 Handmade Bouquet Studio',
+  title: 'Bloom Blossom — Thane\'s #1 Handmade Bouquet Boutique',
   description:
     'Handmade bouquets, hampers, and personalised gifts for birthdays, anniversaries, proposals, and every moment worth celebrating. Based in Thane, India. Order on WhatsApp.',
-  generator: 'v0.app',
   keywords: [
     'Bloom Blossom',
     'handmade bouquet',

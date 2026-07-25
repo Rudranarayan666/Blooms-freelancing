@@ -1,7 +1,6 @@
 'use client'
 
 import Link from 'next/link'
-import Image from 'next/image'
 import { useRouter } from 'next/navigation'
 import { categories as seedCategories, type Category } from '@/lib/categories'
 import { cn } from '@/lib/utils'
