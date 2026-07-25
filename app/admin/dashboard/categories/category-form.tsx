@@ -1,0 +1,138 @@
+'use client'
+
+import { useRef, useState, useTransition } from 'react'
+import Image from 'next/image'
+import { Plus, Loader2, Upload, X } from 'lucide-react'
+import { toast } from 'sonner'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
+import { Label } from '@/components/ui/label'
+import { Button } from '@/components/ui/button'
+import type { Category } from '@/lib/categories'
+import { saveCategory } from '../actions'
+
+function fileToDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+export function CategoryForm({
+  category,
+  trigger,
+}: {
+  category?: Category
+  trigger?: React.ReactNode
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, startTransition] = useTransition()
+  const [icon, setIcon] = useState<string>(category?.icon ?? '')
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  async function handleFiles(files: FileList | null) {
+    if (!files?.length) return
+    const url = await fileToDataUrl(files[0])
+    setIcon(url)
+  }
+
+  function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const fd = new FormData(e.currentTarget)
+    fd.set('icon', icon)
+    if (category) fd.set('originalSlug', category.slug)
+    startTransition(async () => {
+      const res = await saveCategory(fd)
+      if (res.ok) {
+        toast.success(res.message)
+        setOpen(false)
+      } else {
+        toast.error(res.message)
+      }
+    })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        {trigger ?? (
+          <Button className="gap-2">
+            <Plus className="h-4 w-4" aria-hidden />
+            Add Category
+          </Button>
+        )}
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{category ? 'Edit category' : 'Add category'}</DialogTitle>
+          <DialogDescription>Categories appear in the chip row and shop filters.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="cat-name">Name</Label>
+            <Input id="cat-name" name="name" defaultValue={category?.name} required />
+          </div>
+          
+          <div className="flex flex-col gap-2">
+            <Label>Icon Badge (optional)</Label>
+            <div className="flex items-center gap-4">
+              {icon && (
+                <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+                  <Image src={icon} alt="" width={40} height={40} className="object-contain" />
+                  <button
+                    type="button"
+                    onClick={() => setIcon('')}
+                    className="absolute right-0.5 top-0.5 rounded-full bg-background/80 p-0.5 text-foreground"
+                    aria-label="Remove icon"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
+              {!icon && (
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="flex h-16 w-16 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                >
+                  <Upload className="h-4 w-4" />
+                  Upload
+                </button>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => handleFiles(e.target.files)}
+              />
+            </div>
+            <p className="text-xs text-muted-foreground">Upload a small image to represent this category instead of emoji.</p>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="cat-blurb">Short description</Label>
+            <Textarea id="cat-blurb" name="blurb" rows={2} defaultValue={category?.blurb} />
+          </div>
+          <DialogFooter>
+            <Button type="submit" disabled={pending} className="gap-2">
+              {pending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {category ? 'Save changes' : 'Add category'}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

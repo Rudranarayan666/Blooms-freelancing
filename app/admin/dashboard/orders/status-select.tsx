@@ -1,0 +1,56 @@
+'use client'
+
+import { useTransition } from 'react'
+import { toast } from 'sonner'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { ORDER_STATUSES, type OrderStatus } from '@/lib/order-types'
+import { updateOrderStatus } from '../actions'
+
+const LABELS: Record<OrderStatus, string> = {
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  preparing: 'Preparing',
+  'out-for-delivery': 'Out for delivery',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+  'sent-via-whatsapp': 'Sent via WhatsApp',
+}
+
+export function StatusSelect({
+  orderNumber,
+  status,
+}: {
+  orderNumber: string
+  status: OrderStatus
+}) {
+  const [pending, startTransition] = useTransition()
+
+  function onChange(next: string) {
+    startTransition(async () => {
+      const res = await updateOrderStatus(orderNumber, next)
+      if (res.ok) toast.success(res.message)
+      else toast.error(res.message)
+    })
+  }
+
+  return (
+    <Select defaultValue={status} onValueChange={onChange} disabled={pending}>
+      <SelectTrigger className="h-8 w-[160px] text-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {ORDER_STATUSES.map((s) => (
+          <SelectItem key={s} value={s} className="text-xs">
+            {LABELS[s]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
