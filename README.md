@@ -35,6 +35,13 @@ The backend logic is tightly integrated into the Next.js framework:
 - **`POST /api/checkout`**: Receives cart items and shipping details. It strictly verifies the customer's session cookie before committing an `Order` document to MongoDB.
 - **Server Actions (`app/admin/actions.ts`)**: Used heavily in the admin dashboard for creating products, updating categories, and updating order statuses without needing manual API endpoints.
 
+## 🛡️ Security Architecture
+This platform has been designed with strong web security principles to protect both customer data and administrative access:
+- **Authentication & Sessions**: All login sessions (Customer and Admin) use strict `httpOnly` cookies, making them completely immune to XSS (Cross-Site Scripting) attacks. They also utilize `SameSite: 'lax'/'strict'` to prevent CSRF attacks.
+- **Rate-Limiting**: The Admin Login form is heavily protected against brute-force password guessing by IP-based rate limiting (maximum 5 attempts per 5 minutes per IP).
+- **Environment Separation**: Public keys and private secrets are strictly separated. Critical secrets (`MONGODB_URI`, `SESSION_SECRET`, `ADMIN_PASSWORD_HASH`) are completely hidden from the client bundle.
+- **Server Actions**: Every administrative Server Action directly validates the admin's authentication cookie before processing, ensuring that administrative data mutations cannot be triggered unauthenticated via direct API requests.
+
 ## 🔑 Environment Variables
 To run this project locally, you must create a `.env` file at the root of the project. **Never commit this file to version control.**
 
@@ -43,7 +50,9 @@ To run this project locally, you must create a `.env` file at the root of the pr
 MONGODB_URI=mongodb+srv://<user>:<password>@cluster.mongodb.net/bloom-blossom?retryWrites=true&w=majority
 
 # Admin Authentication
-ADMIN_PASSWORD_HASH=         # bcrypt hash of the admin password
+# IMPORTANT: The default fallback password is 'bloomblossom'. 
+# To change it, generate a bcrypt hash of your new password and paste it here:
+ADMIN_PASSWORD_HASH=         # e.g., $2a$10$YourGeneratedBcryptHashHere
 SESSION_SECRET=              # A highly secure random string used to sign admin & customer cookies
 
 # Cloudinary (Image Hosting)
