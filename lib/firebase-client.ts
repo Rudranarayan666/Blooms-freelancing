@@ -1,0 +1,24 @@
+'use client'
+
+import { getApp, getApps, initializeApp } from 'firebase/app'
+import { getAuth, type Auth } from 'firebase/auth'
+
+export const firebaseClientEnabled = Boolean(
+  process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
+    process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
+    process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+)
+
+const firebaseConfig = {
+  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+}
+
+export function getFirebaseAuth(): Auth | null {
+  if (!firebaseClientEnabled) return null
+  const app = getApps().length ? getApp() : initializeApp(firebaseConfig)
+  return getAuth(app)
+}
