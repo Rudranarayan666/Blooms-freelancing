@@ -100,6 +100,35 @@ FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY----
    npm run start
    ```
 
+## 🚀 Deployment Guide
+This project is a full-stack Next.js application, which means the frontend and backend are deployed together. The easiest and recommended platform for deployment is **Vercel**.
+
+### Step 1: Prepare External Services (APIs Required)
+Before deploying, you must set up the following free-tier services to get your API keys:
+1. **MongoDB Atlas (Database)**: 
+   - Create a free cluster at [MongoDB Atlas](https://www.mongodb.com/cloud/atlas).
+   - Create a database user and allow network access from anywhere (`0.0.0.0/0`).
+   - Copy your connection string to use as the `MONGODB_URI`.
+2. **Firebase (Authentication)**:
+   - Create a project at the [Firebase Console](https://console.firebase.google.com/).
+   - Enable **Phone Authentication** in the Build > Authentication > Sign-in method tab.
+   - Register a web app to get the Client SDK keys (`NEXT_PUBLIC_FIREBASE_*`).
+   - Go to Project Settings > Service Accounts and generate a new private key for the Admin SDK (`FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`).
+3. **Cloudinary (Image Hosting)**:
+   - Create a free account at [Cloudinary](https://cloudinary.com/).
+   - Copy your Cloud Name, API Key, and API Secret from the dashboard.
+4. **Security Secrets**:
+   - Generate a strong random string for `SESSION_SECRET` (e.g., by running `openssl rand -base64 32`).
+   - Generate a bcrypt hash for your admin dashboard password (`ADMIN_PASSWORD_HASH`).
+
+### Step 2: Deploy to Vercel
+1. Push your code to a GitHub repository.
+2. Log in to [Vercel](https://vercel.com/) and click **Add New... > Project**.
+3. Import your GitHub repository.
+4. In the **Environment Variables** section of the Vercel deployment screen, carefully add every variable listed in the section above. 
+   - *Note: Ensure your `FIREBASE_PRIVATE_KEY` is formatted correctly.*
+5. Click **Deploy**. Vercel will automatically build the Next.js app and deploy both your frontend UI and serverless backend API globally.
+
 ## 🚧 Future Steps & Recommendations
 - **Payment Gateway Integration**: Currently, checkout creates the order in the database. A system like Razorpay or Stripe should be integrated into `/api/checkout` to handle live payments.
 - **SMS/Email Notifications**: Integrate a service (e.g., Twilio or Resend) to alert the store owners and customers when an order status changes via the Admin Dashboard.
