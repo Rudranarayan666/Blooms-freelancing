@@ -1,0 +1,96 @@
+# Bloom Blossom - Boutique Ecommerce Platform
+
+Welcome to the **Bloom Blossom** repository. This is a full-stack e-commerce web application built for a handmade bouquet and gifting boutique based in Thane, India. It offers a rich, beautiful, and secure shopping experience utilizing modern web technologies.
+
+## 🚀 Features & What is Made
+- **Storefront**: A dynamic, responsive catalog featuring product listings, detailed product views, and category filtering.
+- **Cart System**: A drawer-based, global context-driven shopping cart that securely stores user intent before checkout.
+- **Customer Authentication**: Secure, OTP-based phone authentication using Firebase (no email/password required).
+- **Checkout Flow**: Integrated order processing that creates validated orders in MongoDB only after the user has been securely authenticated.
+- **Admin Dashboard**: A protected internal dashboard for managing products, categories, orders, site settings, and content. It uses a secure, single-password authentication flow utilizing HMAC-signed `httpOnly` cookies.
+- **Dynamic Content & Images**: Products, categories, and site configuration are manageable from the admin UI, with media assets seamlessly hosted via Cloudinary.
+
+## 📦 Tech Stack
+### Frontend
+- **Framework**: [Next.js (App Router)](https://nextjs.org/) using React 19.
+- **Language**: TypeScript for end-to-end type safety.
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/) with an extensive design system, enriched by [shadcn/ui](https://ui.shadcn.com/) primitives.
+- **Animations**: [Framer Motion](https://www.framer.com/motion/) for smooth, engaging micro-interactions.
+
+### Backend & API
+- **API Architecture**: Next.js Serverless Route Handlers (`/api/*`) and React Server Actions (`app/admin/actions.ts`).
+- **Database**: [MongoDB](https://www.mongodb.com/) via Mongoose for structured, scalable product and order management.
+- **Customer Auth**: [Firebase Auth](https://firebase.google.com/products/auth) (Phone OTP validation).
+- **Admin Auth**: Custom JWT-style HMAC signature checking over `httpOnly` cookies.
+- **Image Storage**: [Cloudinary](https://cloudinary.com/).
+
+## 🧩 Key Components
+- **`AuthModal`**: A robust, reusable Firebase Recaptcha integration that captures phone numbers, requests OTPs, and issues secure session tokens to the Next.js API.
+- **`CartProvider` / `CartDrawer`**: Global context and a unified UI for users to seamlessly review their shopping cart from anywhere on the site.
+- **`FloatingWhatsApp`**: A sticky, animated call-to-action button anchored to the device's safe area to encourage direct customer inquiries.
+
+## 🔌 API Documentation & Structure
+The backend logic is tightly integrated into the Next.js framework:
+- **`POST /api/auth/verify`**: Validates a Firebase ID Token issued by the client after successful OTP validation. It creates an `httpOnly` session cookie on the server, ensuring future requests and checkouts are securely attributed to the user.
+- **`POST /api/checkout`**: Receives cart items and shipping details. It strictly verifies the customer's session cookie before committing an `Order` document to MongoDB.
+- **Server Actions (`app/admin/actions.ts`)**: Used heavily in the admin dashboard for creating products, updating categories, and updating order statuses without needing manual API endpoints.
+
+## 🔑 Environment Variables
+To run this project locally, you must create a `.env` file at the root of the project. **Never commit this file to version control.**
+
+```env
+# MongoDB Database
+MONGODB_URI=mongodb+srv://<user>:<password>@cluster.mongodb.net/bloom-blossom?retryWrites=true&w=majority
+
+# Admin Authentication
+ADMIN_PASSWORD_HASH=         # bcrypt hash of the admin password
+SESSION_SECRET=              # A highly secure random string used to sign admin & customer cookies
+
+# Cloudinary (Image Hosting)
+CLOUDINARY_CLOUD_NAME=
+CLOUDINARY_API_KEY=
+CLOUDINARY_API_SECRET=
+
+# Firebase Client (Customer Auth)
+NEXT_PUBLIC_FIREBASE_API_KEY=
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
+NEXT_PUBLIC_FIREBASE_PROJECT_ID=
+NEXT_PUBLIC_FIREBASE_APP_ID=
+
+# Firebase Admin (Server-side Token Verification)
+FIREBASE_PROJECT_ID=
+FIREBASE_CLIENT_EMAIL=
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+```
+
+## 🛠️ How to Start the Project
+
+1. **Clone the repository**:
+   ```bash
+   git clone https://github.com/Rudranarayan666/Blooms-freelancing.git
+   cd Blooms-freelancing
+   ```
+
+2. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+3. **Configure Environment Variables**:
+   Create a `.env` file in the root directory and populate it with the keys outlined above.
+
+4. **Run the Development Server**:
+   ```bash
+   npm run dev
+   ```
+   The site will be accessible at `http://localhost:3000`.
+
+5. **Build for Production**:
+   ```bash
+   npm run build
+   npm run start
+   ```
+
+## 🚧 Future Steps & Recommendations
+- **Payment Gateway Integration**: Currently, checkout creates the order in the database. A system like Razorpay or Stripe should be integrated into `/api/checkout` to handle live payments.
+- **SMS/Email Notifications**: Integrate a service (e.g., Twilio or Resend) to alert the store owners and customers when an order status changes via the Admin Dashboard.
