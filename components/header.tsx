@@ -11,6 +11,7 @@ import { categories as seedCategories, type Category } from '@/lib/categories'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { cn } from '@/lib/utils'
 import { CartButton } from '@/components/cart/cart-button'
+import { AuthModal } from '@/components/auth-modal'
 
 const navLinks = [
   { label: 'Home', href: '/' },
@@ -25,6 +26,7 @@ export function Header({ categories = seedCategories }: { categories?: Category[
   const [searchOpen, setSearchOpen] = useState(false)
   const [catOpen, setCatOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const [authOpen, setAuthOpen] = useState(false)
 
   function submitSearch(e: React.FormEvent) {
     e.preventDefault()
@@ -111,13 +113,21 @@ export function Header({ categories = seedCategories }: { categories?: Category[
             <Search className="h-5 w-5" strokeWidth={1.5} />
           </button>
 
-          <Link
-            href="/account"
-            aria-label="My account"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-brand"
+          <button
+            aria-label="Log in or account"
+            onClick={() => setAuthOpen(true)}
+            className="hidden items-center gap-1 rounded-full px-3 py-1.5 text-sm font-medium text-foreground/80 transition-colors hover:bg-muted hover:text-brand sm:flex"
           >
             <User className="h-5 w-5" strokeWidth={1.5} />
-          </Link>
+            Log In
+          </button>
+          <button
+            aria-label="Log in"
+            onClick={() => setAuthOpen(true)}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground/80 transition-colors hover:bg-muted hover:text-brand sm:hidden"
+          >
+            <User className="h-5 w-5" strokeWidth={1.5} />
+          </button>
 
           <CartButton />
 
@@ -247,6 +257,8 @@ export function Header({ categories = seedCategories }: { categories?: Category[
           </>
         )}
       </AnimatePresence>
+      {/* Auth Modal */}
+      <AuthModal isOpen={authOpen} onClose={() => setAuthOpen(false)} />
     </header>
   )
 }

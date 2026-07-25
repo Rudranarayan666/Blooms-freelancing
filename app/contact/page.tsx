@@ -7,6 +7,7 @@ import { ContactForm } from "@/components/contact-form"
 import { MapEmbed } from "@/components/map-embed"
 import { SectionHeading } from "@/components/section-heading"
 import { WhatsAppIcon } from "@/components/whatsapp-icon"
+import { BackButton } from "@/components/back-button"
 
 export const metadata: Metadata = {
   title: "Contact Us",
@@ -43,7 +44,10 @@ export default async function ContactPage() {
   return (
     <div className="bg-background">
       <section className="border-b border-border bg-secondary/40">
-        <div className="mx-auto max-w-6xl px-4 py-14 text-center md:py-20">
+        <div className="mx-auto max-w-6xl px-4 py-14 text-center md:py-20 relative">
+          <div className="absolute left-4 top-14 md:top-20">
+            <BackButton />
+          </div>
           <p className="font-serif text-sm uppercase tracking-[0.25em] text-primary">Contact</p>
           <h1 className="mt-3 text-balance font-serif text-4xl text-foreground md:text-5xl">
             {"Let's create something beautiful"}

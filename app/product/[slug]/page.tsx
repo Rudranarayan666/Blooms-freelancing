@@ -9,6 +9,7 @@ import { ProductGrid } from '@/components/product-grid'
 import { SectionHeading } from '@/components/section-heading'
 import { WhatsAppIcon } from '@/components/whatsapp-icon'
 import { FloatingWhatsApp } from '@/components/whatsapp-button'
+import { BackButton } from '@/components/back-button'
 import { AddToCart } from '@/components/cart/add-to-cart'
 import {
   getProductBySlug,
@@ -69,7 +70,9 @@ export default async function ProductPage({
             <span className="text-foreground">{product.name}</span>
           </nav>
 
-          <div className="grid gap-10 lg:grid-cols-2 lg:gap-14">
+          <BackButton />
+
+          <div className="mt-8 grid gap-10 lg:grid-cols-2 lg:gap-14">
             <ProductGallery images={product.images} name={product.name} />
 
             <div className="flex flex-col">

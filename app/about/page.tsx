@@ -8,6 +8,7 @@ import { WhatsAppIcon } from '@/components/whatsapp-icon'
 import { Reveal } from '@/components/reveal'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { getSiteContent } from '@/lib/data'
+import { BackButton } from '@/components/back-button'
 
 export const metadata: Metadata = {
   title: 'Our Story — Bloom Blossom',
@@ -25,6 +26,9 @@ export default async function AboutPage() {
         <section className="bg-bg-alt">
           <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 md:grid-cols-2 md:px-8 md:py-24">
             <Reveal>
+              <div className="mb-6">
+                <BackButton />
+              </div>
               <span className="h-0.5 w-12 rounded-full bg-gold" />
               <h1 className="mt-4 font-serif text-4xl font-semibold tracking-tight text-foreground md:text-5xl text-balance">
                 {content.aboutTitle}

@@ -71,10 +71,10 @@ export default async function HomePage() {
             <Reveal>
               <span className="h-0.5 w-12 rounded-full bg-gold" />
               <h2 className="mt-3 font-serif text-3xl font-semibold tracking-tight text-foreground md:text-4xl text-balance">
-                Visit Our Studio
+                Visit Our Boutique
               </h2>
               <p className="mt-4 max-w-md text-base leading-relaxed text-muted-foreground text-pretty">
-                Every bouquet is handcrafted at our Thane studio before it heads out for
+                Every bouquet is handcrafted at our Thane boutique before it heads out for
                 delivery. Drop by, or let us bring it to your doorstep.
               </p>
               <p className="mt-6 flex items-start gap-2 text-sm text-foreground/85">

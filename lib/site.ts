@@ -5,9 +5,9 @@ export const site = {
   phoneIntl: '917208912982',
   email: 'bloomblossom.customercare@gmail.com',
   address: 'Halima Apt, 104, Near Gazi Tower, Kismat Colony, Mumbra Kausa, Thane – 400612',
-  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Halima+Apt,+104,+Near+Gazi+Tower,+Kismat+Colony,+Mumbra+Kausa,+Thane+400612',
+  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Halima+Apt,+Near+Gazi+Tower,+Mumbra,+Thane',
   mapEmbedUrl:
-    'https://www.google.com/maps?q=Halima+Apt,+104,+Near+Gazi+Tower,+Kismat+Colony,+Mumbra+Kausa,+Thane+400612&output=embed',
+    'https://www.google.com/maps?q=Halima+Apt,+Near+Gazi+Tower,+Mumbra,+Thane&output=embed',
   socials: {
     instagram: 'https://www.instagram.com/bloomblossom12',
     youtube: 'https://www.youtube.com/@BloomBlossom-12',

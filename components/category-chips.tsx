@@ -80,15 +80,6 @@ export function CategoryChips({
               )
               const content = (
                 <>
-                  {c.icon && (
-                    <Image
-                      src={c.icon}
-                      alt=""
-                      width={16}
-                      height={16}
-                      className={cn("object-contain", isActive ? "brightness-0 invert" : "")}
-                    />
-                  )}
                   <span>{c.label}</span>
                 </>
               )
