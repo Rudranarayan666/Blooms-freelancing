@@ -7,6 +7,12 @@ import { getFirebaseAuth } from '@/lib/firebase-client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 
+declare global {
+  interface Window {
+    recaptchaVerifier: any
+  }
+}
+
 export function AuthModal({
   isOpen,
   onClose,
@@ -24,10 +30,21 @@ export function AuthModal({
   const router = useRouter()
 
   useEffect(() => {
-    if (isOpen && typeof window !== 'undefined' && getFirebaseAuth() && !window.recaptchaVerifier) {
+    if (isOpen && typeof window !== 'undefined' && getFirebaseAuth()) {
+      if (window.recaptchaVerifier) {
+        window.recaptchaVerifier.clear()
+        window.recaptchaVerifier = undefined
+      }
       window.recaptchaVerifier = new RecaptchaVerifier(getFirebaseAuth()!, 'recaptcha-container', {
         size: 'invisible',
       })
+    }
+    
+    return () => {
+      if (window.recaptchaVerifier) {
+        window.recaptchaVerifier.clear()
+        window.recaptchaVerifier = undefined
+      }
     }
   }, [isOpen])
 
@@ -52,11 +69,13 @@ export function AuthModal({
       setStep('otp')
       toast.success('OTP sent!')
     } catch (error: any) {
-      console.error(error)
-      toast.error(error.message || 'Failed to send OTP')
+      console.error("Firebase Auth Error (Send OTP):", error)
+      toast.error('Couldn\'t send OTP, please check your number and try again.')
       if (window.recaptchaVerifier) {
-        window.recaptchaVerifier.render().then((widgetId: any) => {
-          grecaptcha.reset(widgetId)
+        window.recaptchaVerifier.clear()
+        window.recaptchaVerifier = undefined
+        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+          size: 'invisible',
         })
       }
     } finally {
@@ -89,8 +108,8 @@ export function AuthModal({
         toast.error('Failed to create session')
       }
     } catch (error: any) {
-      console.error(error)
-      toast.error('Invalid OTP')
+      console.error("Firebase Auth Error (Verify OTP):", error)
+      toast.error('Incorrect OTP, please try again.')
     } finally {
       setLoading(false)
     }
