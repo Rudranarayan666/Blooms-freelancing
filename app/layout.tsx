@@ -21,6 +21,7 @@ const poppins = Poppins({
 })
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://blossomblooms.vercel.app'),
   title: 'Bloom Blossom — Thane\'s #1 Handmade Bouquet Boutique',
   description:
     'Handmade bouquets, hampers, and personalised gifts for birthdays, anniversaries, proposals, and every moment worth celebrating. Based in Thane, India. Order on WhatsApp.',
@@ -32,6 +33,7 @@ export const metadata: Metadata = {
     'gift hamper',
     'wedding flowers',
   ],
+  authors: [{ name: 'Bloom Blossom Team' }],
   openGraph: {
     title: 'Bloom Blossom — Handmade Bouquets & Gifts',
     description:
