@@ -119,6 +119,7 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     )
 
     revalidateStore()
+    revalidatePath(`/product/${slug}`)
     return { ok: true, message: originalSlug ? 'Product updated.' : 'Product added.' }
   } catch (error) {
     console.error('[v0] saveProduct error:', error)
@@ -134,6 +135,7 @@ export async function deleteProduct(slug: string): Promise<ActionResult> {
     await connectToDatabase()
     await ProductModel.deleteOne({ slug })
     revalidateStore()
+    revalidatePath(`/product/${slug}`)
     return { ok: true, message: 'Product deleted.' }
   } catch (error) {
     console.error('[v0] deleteProduct error:', error)

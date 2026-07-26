@@ -18,10 +18,12 @@ if (isCloudinaryEnabled()) {
  */
 export async function uploadImage(dataUrl: string, folder = 'bloom-blossom'): Promise<string> {
   if (!isCloudinaryEnabled()) return dataUrl
+  console.log(`[Cloudinary] Uploading image to folder "${folder}"...`)
   const result = await cloudinary.uploader.upload(dataUrl, {
     folder,
     resource_type: 'image',
     transformation: [{ width: 1200, height: 1200, crop: 'limit' }, { quality: 'auto' }],
   })
+  console.log(`[Cloudinary] Upload complete! URL: ${result.secure_url}`)
   return result.secure_url
 }
