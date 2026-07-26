@@ -31,7 +31,8 @@ export function StatusSelect({
 }) {
   const [pending, startTransition] = useTransition()
 
-  function onChange(next: string) {
+  function onChange(next: string | null) {
+    if (!next) return
     startTransition(async () => {
       const res = await updateOrderStatus(orderNumber, next)
       if (res.ok) toast.success(res.message)
