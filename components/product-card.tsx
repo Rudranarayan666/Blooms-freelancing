@@ -9,8 +9,16 @@ import { useCart } from '@/components/cart/cart-context'
 import { type Product, formatPrice } from '@/lib/products'
 import { whatsappLink, productInquiryMessage } from '@/lib/site'
 
+import { cn } from '@/lib/utils'
+
 export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
   const { addItem } = useCart()
+
+  const hasDiscount = product.originalPrice && product.originalPrice > product.price
+  const discountPercent = hasDiscount
+    ? Math.round(((product.originalPrice! - product.price) / product.originalPrice!) * 100)
+    : 0
+  const isOutOfStock = product.inStock === false
 
   return (
     <motion.article
@@ -31,9 +39,19 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           sizes="(max-width: 768px) 50vw, 25vw"
           className="object-cover transition-transform duration-500 ease-out group-hover:scale-105"
         />
-        {product.bestSeller && (
+        {product.bestSeller && !isOutOfStock && (
           <span className="absolute left-3 top-3 rounded-full bg-gold px-2.5 py-1 text-xs font-semibold text-white shadow-soft">
             Best Seller
+          </span>
+        )}
+        {isOutOfStock && (
+          <span className="absolute left-3 top-3 rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-white shadow-soft">
+            Out of Stock
+          </span>
+        )}
+        {hasDiscount && !isOutOfStock && (
+          <span className="absolute right-3 top-3 rounded-full bg-red-500 px-2.5 py-1 text-xs font-bold text-white shadow-soft">
+            {discountPercent}% OFF
           </span>
         )}
       </Link>
@@ -44,10 +62,16 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
             {product.name}
           </h3>
         </Link>
-        <p className="text-base md:text-lg font-semibold text-cta">{formatPrice(product.price)}</p>
+        <div className="flex items-center gap-2">
+          <p className="text-base md:text-lg font-semibold text-cta">{formatPrice(product.price)}</p>
+          {hasDiscount && (
+            <p className="text-sm text-muted-foreground line-through">{formatPrice(product.originalPrice!)}</p>
+          )}
+        </div>
         <div className="mt-auto flex items-center gap-2">
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={() =>
               addItem({
                 slug: product.slug,
@@ -56,10 +80,15 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
                 image: product.images[0] || '/products/red-rose-bouquet.png',
               })
             }
-            className="flex flex-1 items-center justify-center gap-2 rounded-full border border-brand bg-brand/5 px-3 py-2.5 text-sm font-medium text-brand transition-colors hover:bg-brand hover:text-primary-foreground"
+            className={cn(
+              "flex flex-1 items-center justify-center gap-2 rounded-full border px-3 py-2.5 text-sm font-medium transition-colors",
+              isOutOfStock 
+                ? "border-muted bg-muted text-muted-foreground cursor-not-allowed" 
+                : "border-brand bg-brand/5 text-brand hover:bg-brand hover:text-primary-foreground"
+            )}
           >
             <ShoppingBag className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-            Add to Cart
+            {isOutOfStock ? 'Out of Stock' : 'Add to Cart'}
           </button>
           <a
             href={whatsappLink(productInquiryMessage(product.name))}

@@ -38,7 +38,7 @@ export function ProductForm({
 }: {
   product?: Product
   categories: Category[]
-  trigger?: React.ReactNode
+  trigger?: React.ReactElement
 }) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
@@ -46,11 +46,27 @@ export function ProductForm({
   const [selectedCats, setSelectedCats] = useState<string[]>(product?.categories ?? [])
   const [bestSeller, setBestSeller] = useState(Boolean(product?.bestSeller))
   const [availability, setAvailability] = useState(product?.availability ?? 'in-stock')
+  const [inStock, setInStock] = useState(product?.inStock ?? true)
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length) return
-    const urls = await Promise.all(Array.from(files).map(fileToDataUrl))
+    
+    const validFiles = []
+    for (const file of Array.from(files)) {
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
+        continue
+      }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
+        continue
+      }
+      validFiles.push(file)
+    }
+    
+    if (!validFiles.length) return
+    const urls = await Promise.all(validFiles.map(fileToDataUrl))
     setImages((prev) => [...prev, ...urls])
   }
 
@@ -68,6 +84,7 @@ export function ProductForm({
     fd.set('categories', selectedCats.join(','))
     fd.set('bestSeller', bestSeller ? 'true' : 'false')
     fd.set('availability', availability)
+    fd.set('inStock', inStock ? 'true' : 'false')
     if (product) fd.set('originalSlug', product.slug)
 
     startTransition(async () => {
@@ -83,14 +100,16 @@ export function ProductForm({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button className="gap-2">
-            <Plus className="h-4 w-4" aria-hidden />
-            Add New Product
-          </Button>
-        )}
-      </DialogTrigger>
+      <DialogTrigger
+        render={
+          trigger ?? (
+            <Button className="gap-2">
+              <Plus className="h-4 w-4" aria-hidden />
+              Add New Product
+            </Button>
+          )
+        }
+      />
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{product ? 'Edit product' : 'Add new product'}</DialogTitle>
@@ -105,9 +124,15 @@ export function ProductForm({
             <Input id="name" name="name" defaultValue={product?.name} required />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="price">Price (₹)</Label>
-            <Input id="price" name="price" type="number" min={0} defaultValue={product?.price} required />
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="price">Current Price (₹)</Label>
+              <Input id="price" name="price" type="number" min={0} defaultValue={product?.price} required />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="originalPrice">Original Price (₹)</Label>
+              <Input id="originalPrice" name="originalPrice" type="number" min={0} defaultValue={product?.originalPrice} placeholder="Optional MRP" />
+            </div>
           </div>
 
           <div className="flex flex-col gap-2">
@@ -152,7 +177,7 @@ export function ProductForm({
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg, image/png, image/webp"
                 multiple
                 className="hidden"
                 onChange={(e) => handleFiles(e.target.files)}
@@ -185,8 +210,21 @@ export function ProductForm({
 
           <div className="flex items-center justify-between rounded-md border border-border p-3">
             <div>
+              <Label htmlFor="stock-toggle">In Stock</Label>
+              <p className="text-xs text-muted-foreground">Is this product available for purchase?</p>
+            </div>
+            <Switch id="stock-toggle" checked={inStock} onCheckedChange={setInStock} />
+          </div>
+          
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="stockQuantity">Stock Quantity (Optional)</Label>
+            <Input id="stockQuantity" name="stockQuantity" type="number" min={0} defaultValue={product?.stockQuantity} placeholder="e.g. 5" />
+          </div>
+
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            <div>
               <Label htmlFor="availability-toggle">Made to order</Label>
-              <p className="text-xs text-muted-foreground">Off means the item is in stock.</p>
+              <p className="text-xs text-muted-foreground">Off means the item is kept in inventory.</p>
             </div>
             <Switch
               id="availability-toggle"
@@ -201,6 +239,18 @@ export function ProductForm({
               <p className="text-xs text-muted-foreground">Show on the homepage best sellers row.</p>
             </div>
             <Switch id="best-toggle" checked={bestSeller} onCheckedChange={setBestSeller} />
+          </div>
+          
+          <div className="flex flex-col gap-2 border-t pt-4">
+            <Label className="font-semibold">SEO Configuration</Label>
+            <div className="flex flex-col gap-2 mt-2">
+              <Label htmlFor="seoTitle" className="text-xs">SEO Title</Label>
+              <Input id="seoTitle" name="seoTitle" defaultValue={product?.seoTitle} placeholder="Custom page title for search engines" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="seoDescription" className="text-xs">SEO Description</Label>
+              <Textarea id="seoDescription" name="seoDescription" rows={2} defaultValue={product?.seoDescription} placeholder="Meta description for search engines" />
+            </div>
           </div>
 
           <DialogFooter>

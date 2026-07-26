@@ -12,6 +12,11 @@ export type Product = {
   pleaseNote?: string
   availability: Availability
   bestSeller?: boolean
+  inStock?: boolean
+  stockQuantity?: number
+  originalPrice?: number
+  seoTitle?: string
+  seoDescription?: string
 }
 
 export const products: Product[] = [
@@ -19,6 +24,7 @@ export const products: Product[] = [
     slug: 'mini-premium-girls-hamper',
     name: "Mini Premium Girl's Hamper",
     price: 1099,
+    originalPrice: 1299,
     images: ['/products/girls-hamper.png', '/products/pink-bouquet.png'],
     categories: ['hamper', 'girls', 'best-seller'],
     description:
@@ -40,6 +46,7 @@ export const products: Product[] = [
     slug: 'chocolate-teddy-combo',
     name: 'Chocolate + Bouquet & Teddy Bear Combo',
     price: 1499,
+    originalPrice: 1899,
     images: ['/products/teddy-combo.png', '/products/chocolate-bouquet.png'],
     categories: ['chocolate', 'hamper', 'best-seller'],
     description:
@@ -51,6 +58,7 @@ export const products: Product[] = [
     slug: 'wedding-bag-bouquet',
     name: 'Wedding Bag Bouquet',
     price: 1499,
+    originalPrice: 1799,
     images: ['/products/wedding-bouquet.png', '/products/mixed-bouquet.png'],
     categories: ['wedding-nikah', 'trending'],
     description:

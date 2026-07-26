@@ -34,8 +34,8 @@ export async function generateMetadata({
   const product = await getProductBySlug(slug)
   if (!product) return { title: 'Product — Bloom Blossom' }
   return {
-    title: `${product.name} — Bloom Blossom`,
-    description: product.description,
+    title: product.seoTitle || `${product.name} — Bloom Blossom`,
+    description: product.seoDescription || product.description,
   }
 }
 
@@ -51,6 +51,12 @@ export default async function ProductPage({
   const related = await getRelatedProducts(product)
   const availabilityLabel =
     product.availability === 'in-stock' ? 'In Stock' : 'Made to Order'
+
+  const hasDiscount = product.originalPrice && product.originalPrice > product.price
+  const discountPercent = hasDiscount
+    ? Math.round(((product.originalPrice! - product.price) / product.originalPrice!) * 100)
+    : 0
+  const isOutOfStock = product.inStock === false
 
   return (
     <>
@@ -100,18 +106,38 @@ export default async function ProductPage({
               </h1>
 
               <div className="mt-4 flex items-center gap-4">
-                <span className="text-2xl font-semibold text-cta">
-                  {formatPrice(product.price)}
-                </span>
-                <span
-                  className={`rounded-full px-3 py-1 text-xs font-medium ${
-                    product.availability === 'in-stock'
-                      ? 'bg-whatsapp/15 text-[#1a8a48]'
-                      : 'bg-gold/20 text-brand-dark'
-                  }`}
-                >
-                  {availabilityLabel}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-2xl font-semibold text-cta">
+                    {formatPrice(product.price)}
+                  </span>
+                  {hasDiscount && (
+                    <span className="text-lg text-muted-foreground line-through">
+                      {formatPrice(product.originalPrice!)}
+                    </span>
+                  )}
+                </div>
+                
+                {hasDiscount && !isOutOfStock && (
+                  <span className="rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-600">
+                    {discountPercent}% OFF
+                  </span>
+                )}
+
+                {isOutOfStock ? (
+                  <span className="rounded-full bg-zinc-800/10 px-3 py-1 text-xs font-medium text-zinc-800">
+                    Out of Stock
+                  </span>
+                ) : (
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      product.availability === 'in-stock'
+                        ? 'bg-whatsapp/15 text-[#1a8a48]'
+                        : 'bg-gold/20 text-brand-dark'
+                    }`}
+                  >
+                    {availabilityLabel}
+                  </span>
+                )}
               </div>
 
               <p className="mt-5 text-base leading-relaxed text-foreground/85 text-pretty">
@@ -119,12 +145,21 @@ export default async function ProductPage({
               </p>
 
               <div className="mt-8">
-                <AddToCart
-                  slug={product.slug}
-                  name={product.name}
-                  price={product.price}
-                  image={product.images[0] || '/products/red-rose-bouquet.png'}
-                />
+                {isOutOfStock ? (
+                  <button
+                    disabled
+                    className="flex w-full items-center justify-center gap-2 rounded-full border border-muted bg-muted px-8 py-3.5 text-base font-semibold text-muted-foreground cursor-not-allowed"
+                  >
+                    Out of Stock
+                  </button>
+                ) : (
+                  <AddToCart
+                    slug={product.slug}
+                    name={product.name}
+                    price={product.price}
+                    image={product.images[0] || '/products/red-rose-bouquet.png'}
+                  />
+                )}
               </div>
 
               {product.productDetails && product.productDetails.length > 0 && (
