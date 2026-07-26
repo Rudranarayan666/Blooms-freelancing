@@ -8,19 +8,22 @@ import { WhatsAppIcon } from '@/components/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { SkyParticles } from '@/components/sky-particles'
 
-const slides = [
-  { src: '/products/red-rose-bouquet.png', alt: 'Handmade red rose bouquet' },
-  { src: '/products/chocolate-bouquet.png', alt: 'Premium chocolate bouquet' },
-  { src: '/products/pink-bouquet.png', alt: 'Blush pink flower bouquet' },
-]
-
 export function Hero({
   headline = 'Flowers, Crafted by Hand. Gifts, Made with Love.',
   subtext = 'Handmade bouquets, hampers, and personalised gifts for birthdays, anniversaries, proposals, and every moment worth celebrating.',
+  banners = [],
 }: {
   headline?: string
   subtext?: string
+  banners?: string[]
 }) {
+  const slides = banners.length > 0 
+    ? banners.map(b => ({ src: b, alt: headline }))
+    : [
+        { src: '/products/red-rose-bouquet.png', alt: 'Handmade red rose bouquet' },
+        { src: '/products/chocolate-bouquet.png', alt: 'Premium chocolate bouquet' },
+        { src: '/products/pink-bouquet.png', alt: 'Blush pink flower bouquet' },
+      ]
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
   const timer = useRef<ReturnType<typeof setInterval> | null>(null)

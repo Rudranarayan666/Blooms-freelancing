@@ -26,6 +26,11 @@ function toProduct(doc: any): Product {
     pleaseNote: doc.pleaseNote ?? '',
     availability: doc.availability ?? 'in-stock',
     bestSeller: Boolean(doc.bestSeller),
+    inStock: doc.inStock ?? true,
+    stockQuantity: doc.stockQuantity ?? 0,
+    originalPrice: doc.originalPrice,
+    seoTitle: doc.seoTitle,
+    seoDescription: doc.seoDescription,
   }
 }
 
@@ -73,7 +78,7 @@ export async function getProductsByCategory(categorySlug: string): Promise<Produ
 
 export async function getBestSellers(): Promise<Product[]> {
   const all = await getProducts()
-  return all.filter((p) => p.bestSeller)
+  return all.filter((p) => p.bestSeller && p.inStock !== false)
 }
 
 export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
@@ -111,6 +116,8 @@ export type SiteContent = {
   aboutTitle: string
   aboutBody: string
   announcement: string
+  announcementEnabled?: boolean
+  banners?: string[]
   contactPhone: string
   contactEmail: string
   contactAddress: string
@@ -124,6 +131,8 @@ export const defaultSiteContent: SiteContent = {
   aboutBody:
     'Bloom Blossom began as a small home boutique in Mumbra Kausa with a simple belief: every gift should feel personal. Today we handcraft bouquets, hampers, and keepsakes for birthdays, weddings, and every little celebration in between.',
   announcement: 'Free delivery on orders above ₹999 in Mumbra & Kausa',
+  announcementEnabled: true,
+  banners: [],
   contactPhone: '7208912982',
   contactEmail: 'bloomblossom.customercare@gmail.com',
   contactAddress: 'Bloom Blossom, Halima Apt, 104, Near Gazi Tower, Kismat Colony, Mumbra Kausa, Thane – 400612',

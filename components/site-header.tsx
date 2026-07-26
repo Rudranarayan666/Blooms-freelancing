@@ -7,7 +7,7 @@ export async function SiteHeader() {
   const [categories, content] = await Promise.all([getCategories(), getSiteContent()])
   return (
     <>
-      {content.announcement && <AnnouncementBar text={content.announcement} />}
+      {content.announcementEnabled && content.announcement && <AnnouncementBar text={content.announcement} />}
       <Header categories={categories} />
     </>
   )

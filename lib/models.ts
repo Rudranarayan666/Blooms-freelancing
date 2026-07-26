@@ -10,6 +10,8 @@ const CategorySchema = new Schema(
     icon: { type: String, default: '' },
     blurb: { type: String, default: '' },
     order: { type: Number, default: 0 },
+    seoTitle: { type: String, default: '' },
+    seoDescription: { type: String, default: '' },
   },
   { timestamps: true },
 )
@@ -21,11 +23,14 @@ const ProductSchema = new Schema(
     slug: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true },
     price: { type: Number, required: true },
+    originalPrice: { type: Number },
     images: { type: [String], default: [] },
     categories: { type: [String], default: [], index: true },
     description: { type: String, default: '' },
     productDetails: { type: [String], default: [] },
     pleaseNote: { type: String, default: '' },
+    inStock: { type: Boolean, default: true },
+    stockQuantity: { type: Number, default: 0 },
     availability: {
       type: String,
       enum: ['in-stock', 'made-to-order'],
@@ -33,6 +38,8 @@ const ProductSchema = new Schema(
     },
     bestSeller: { type: Boolean, default: false },
     active: { type: Boolean, default: true },
+    seoTitle: { type: String, default: '' },
+    seoDescription: { type: String, default: '' },
   },
   { timestamps: true },
 )

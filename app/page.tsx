@@ -26,7 +26,7 @@ export default async function HomePage() {
     <>
       <SiteHeader />
       <main>
-        <Hero headline={content.heroHeadline} subtext={content.heroSubtext} />
+        <Hero headline={content.heroHeadline} subtext={content.heroSubtext} banners={content.banners} />
 
         {/* Category chips */}
         <section className="border-b border-border bg-background py-5">
