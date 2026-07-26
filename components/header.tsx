@@ -193,14 +193,14 @@ export function Header({ categories = seedCategories }: { categories?: Category[
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setMenuOpen(false)}
-              className="fixed inset-0 z-50 bg-foreground/40 lg:hidden"
+              className="fixed inset-0 z-[100] bg-foreground/40 lg:hidden"
             />
             <motion.aside
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.3, ease: 'easeOut' }}
-              className="fixed inset-y-0 right-0 z-50 flex w-[82%] max-w-xs flex-col bg-background p-6 shadow-soft-lg lg:hidden"
+              className="fixed inset-y-0 right-0 z-[101] flex h-[100dvh] w-[82%] max-w-xs flex-col border-l border-border bg-[#fffcf9] p-6 shadow-soft-lg lg:hidden"
             >
               <div className="mb-6 flex items-center justify-between">
                 <span className="font-serif text-xl font-semibold">Menu</span>

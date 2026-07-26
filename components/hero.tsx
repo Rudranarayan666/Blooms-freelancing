@@ -6,6 +6,7 @@ import Image from 'next/image'
 import { AnimatePresence, motion } from 'framer-motion'
 import { WhatsAppIcon } from '@/components/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
+import { SkyParticles } from '@/components/sky-particles'
 
 const slides = [
   { src: '/products/red-rose-bouquet.png', alt: 'Handmade red rose bouquet' },
@@ -64,12 +65,15 @@ export function Hero({
       {/* Gradient overlay bottom-left */}
       <div className="absolute inset-0 bg-gradient-to-tr from-black/70 via-black/30 to-transparent" />
 
+      {/* Magical Sky Particles */}
+      <SkyParticles />
+
       {/* Content */}
       <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-end px-4 pb-14 md:px-8 md:pb-20">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 30 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, ease: 'easeOut' }}
+          transition={{ duration: 1, delay: 0.2, ease: [0.21, 0.47, 0.32, 0.98] }}
           className="max-w-2xl"
         >
           <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white backdrop-blur-sm">

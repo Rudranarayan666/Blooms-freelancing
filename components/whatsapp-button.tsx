@@ -8,7 +8,7 @@ import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 export function FloatingWhatsApp() {
   return (
     <div
-      className="fixed z-50 right-safe bottom-safe"
+      className="fixed z-40 right-safe bottom-safe"
     >
       <motion.a
         href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}

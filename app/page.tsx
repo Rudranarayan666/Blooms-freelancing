@@ -30,18 +30,22 @@ export default async function HomePage() {
 
         {/* Category chips */}
         <section className="border-b border-border bg-background py-5">
-          <CategoryChips categories={categories} />
+          <Reveal delay={0.1}>
+            <CategoryChips categories={categories} />
+          </Reveal>
         </section>
 
         {/* Best sellers */}
-        <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
-          <SectionHeading
-            title="Our Best Sellers"
-            subtitle="The bouquets and hampers our customers keep coming back for."
-          />
-          <div className="mt-10 md:mt-14">
+        <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-28">
+          <Reveal>
+            <SectionHeading
+              title="Our Best Sellers"
+              subtitle="The bouquets and hampers our customers keep coming back for."
+            />
+          </Reveal>
+          <Reveal delay={0.2} className="mt-10 md:mt-14">
             <ProductGrid products={bestSellers} />
-          </div>
+          </Reveal>
           <Reveal className="mt-10 flex justify-center">
             <Link
               href="/shop"
@@ -53,20 +57,22 @@ export default async function HomePage() {
         </section>
 
         {/* Testimonials */}
-        <section className="bg-bg-alt py-16 md:py-24">
+        <section className="bg-bg-alt py-16 md:py-28">
           <div className="mx-auto max-w-7xl px-4 md:px-8">
-            <SectionHeading
-              title="Loved by Our Customers"
-              subtitle="Real orders, real smiles — straight from our Instagram community."
-            />
-            <div className="mt-10 md:mt-14">
+            <Reveal>
+              <SectionHeading
+                title="Loved by Our Customers"
+                subtitle="Real orders, real smiles — straight from our Instagram community."
+              />
+            </Reveal>
+            <Reveal delay={0.2} className="mt-10 md:mt-14">
               <Testimonials />
-            </div>
+            </Reveal>
           </div>
         </section>
 
         {/* Location & delivery */}
-        <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-24">
+        <section className="mx-auto max-w-7xl px-4 py-16 md:px-8 md:py-28">
           <div className="grid items-center gap-10 lg:grid-cols-2">
             <Reveal>
               <span className="h-0.5 w-12 rounded-full bg-gold" />

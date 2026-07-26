@@ -40,12 +40,12 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
 
       <div className="flex flex-1 flex-col gap-2 p-4">
         <Link href={`/product/${product.slug}`}>
-          <h3 className="font-serif text-lg font-medium leading-tight text-foreground transition-colors group-hover:text-brand text-balance">
+          <h3 className="font-serif text-base md:text-lg font-medium leading-tight text-foreground transition-colors group-hover:text-brand text-balance">
             {product.name}
           </h3>
         </Link>
-        <p className="text-lg font-semibold text-cta">{formatPrice(product.price)}</p>
-        <div className="mt-auto flex flex-col gap-2">
+        <p className="text-base md:text-lg font-semibold text-cta">{formatPrice(product.price)}</p>
+        <div className="mt-auto flex items-center gap-2">
           <button
             type="button"
             onClick={() =>
@@ -56,19 +56,19 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
                 image: product.images[0] || '/products/red-rose-bouquet.png',
               })
             }
-            className="flex items-center justify-center gap-2 rounded-full border border-brand bg-brand/5 px-3 py-2 text-sm font-medium text-brand transition-colors hover:bg-brand hover:text-primary-foreground"
+            className="flex flex-1 items-center justify-center gap-2 rounded-full border border-brand bg-brand/5 px-3 py-2.5 text-sm font-medium text-brand transition-colors hover:bg-brand hover:text-primary-foreground"
           >
-            <ShoppingBag className="h-4 w-4" strokeWidth={1.5} />
+            <ShoppingBag className="h-4 w-4 shrink-0" strokeWidth={1.5} />
             Add to Cart
           </button>
           <a
             href={whatsappLink(productInquiryMessage(product.name))}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center justify-center gap-2 rounded-full bg-whatsapp px-3 py-2 text-sm font-medium text-white transition-transform hover:scale-[1.02]"
+            aria-label="Inquire on WhatsApp"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-whatsapp text-white shadow-sm transition-transform hover:scale-105"
           >
-            <WhatsAppIcon className="h-4 w-4" />
-            Inquire on WhatsApp
+            <WhatsAppIcon className="h-5 w-5" />
           </a>
         </div>
       </div>
