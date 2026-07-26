@@ -9,3 +9,5 @@ const nextConfig = {
 }
 
 export default nextConfig
+
+// Added to force Next.js dev server to restart and load new .env variables
