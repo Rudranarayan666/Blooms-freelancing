@@ -94,3 +94,5 @@ This project is a full-stack Next.js application, which means the frontend and b
 4. In the **Environment Variables** section of the Vercel deployment screen, carefully add every variable listed in the `.env` section above. 
    - *Crucial Step: Ensure your `FIREBASE_PRIVATE_KEY` is wrapped in double quotes so the `\n` line breaks are parsed correctly.*
 5. Click **Deploy**. Vercel will automatically build the Next.js app and deploy both your frontend UI and serverless backend API globally.
+
+ 
