@@ -65,6 +65,13 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
       .map((d) => d.trim())
       .filter(Boolean)
 
+    const originalPriceRaw = formData.get('originalPrice')
+    const originalPrice = originalPriceRaw ? Number(originalPriceRaw) : undefined
+    const seoTitle = String(formData.get('seoTitle') || '').trim()
+    const seoDescription = String(formData.get('seoDescription') || '').trim()
+    const inStock = formData.get('inStock') === 'true'
+    const stockQuantity = Number(formData.get('stockQuantity') || 0)
+
     if (!name || !price) return { ok: false, message: 'Name and price are required.' }
 
     // Images arrive as data URLs / existing URLs, newline-separated.
@@ -72,6 +79,15 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
+      
+    // Enforce 5MB limit (approx 7MB in base64 encoding)
+    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
+    for (const img of rawImages) {
+      if (img.startsWith('data:') && img.length > MAX_BASE64_LENGTH) {
+        return { ok: false, message: 'Image too large. Please upload files under 5MB.' }
+      }
+    }
+      
     const images = await Promise.all(
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
@@ -84,12 +100,17 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
           slug,
           name,
           price,
+          originalPrice,
           description,
           productDetails,
           pleaseNote,
           availability,
+          inStock,
+          stockQuantity,
           bestSeller,
           categories,
+          seoTitle,
+          seoDescription,
           ...(images.length ? { images } : {}),
           active: true,
         },
@@ -132,15 +153,25 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
     const name = String(formData.get('name') || '').trim()
     const rawIcon = String(formData.get('icon') || '').trim()
     const blurb = String(formData.get('blurb') || '').trim()
+    const seoTitle = String(formData.get('seoTitle') || '').trim()
+    const seoDescription = String(formData.get('seoDescription') || '').trim()
+    
     if (!name) return { ok: false, message: 'Category name is required.' }
 
     const slug = originalSlug || slugify(name)
     const label = name // Label matches name; emojis are added in the seed data
+    
+    // Enforce 5MB limit
+    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
+    if (rawIcon.startsWith('data:') && rawIcon.length > MAX_BASE64_LENGTH) {
+      return { ok: false, message: 'Image too large. Please upload a file under 5MB.' }
+    }
+    
     const icon = rawIcon.startsWith('data:') ? await uploadImage(rawIcon, 'bloom-blossom/categories') : rawIcon
 
     await CategoryModel.updateOne(
       { slug },
-      { $set: { slug, name, icon, label, blurb } },
+      { $set: { slug, name, icon, label, blurb, seoTitle, seoDescription } },
       { upsert: true },
     )
     revalidateStore()
@@ -174,19 +205,38 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
   if (disabled) return disabled
   try {
     await connectToDatabase()
+    const rawBanners = String(formData.get('banners') || '').split('\n').map(s => s.trim()).filter(Boolean)
+    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
+    for (const img of rawBanners) {
+      if (img.startsWith('data:') && img.length > MAX_BASE64_LENGTH) {
+        return { ok: false, message: 'One or more banner images are too large. Max 5MB.' }
+      }
+    }
+    const banners = await Promise.all(
+      rawBanners.map(img => img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/banners') : img)
+    )
+
     const value = {
       heroHeadline: String(formData.get('heroHeadline') || ''),
       heroSubtext: String(formData.get('heroSubtext') || ''),
       aboutTitle: String(formData.get('aboutTitle') || ''),
       aboutBody: String(formData.get('aboutBody') || ''),
       announcement: String(formData.get('announcement') || ''),
+      announcementEnabled: formData.get('announcementEnabled') === 'true',
+      banners,
       contactPhone: String(formData.get('contactPhone') || ''),
       contactEmail: String(formData.get('contactEmail') || ''),
       contactAddress: String(formData.get('contactAddress') || ''),
     }
-    await SiteContentModel.updateOne({ key: 'site' }, { $set: { key: 'site', value } }, { upsert: true })
+
+    await SiteContentModel.findOneAndUpdate(
+      { key: 'site' },
+      { value },
+      { upsert: true }
+    )
     revalidatePath('/')
     revalidatePath('/about')
+    revalidatePath('/shop')
     return { ok: true, message: 'Changes saved successfully.' }
   } catch (error) {
     console.error('[v0] saveSiteContent error:', error)
@@ -210,7 +260,6 @@ export async function updateOrderStatus(orderNumber: string, status: string): Pr
     return { ok: false, message: 'Could not update the order.' }
   }
 }
-
 /* ------------------------------- Seed ------------------------------- */
 
 export async function runSeed(): Promise<ActionResult> {

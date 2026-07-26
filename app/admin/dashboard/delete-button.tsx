@@ -38,15 +38,17 @@ export function DeleteButton({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Delete ${label}`}
-          className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      </DialogTrigger>
+      <DialogTrigger
+        render={
+          <button
+            type="button"
+            aria-label={`Delete ${label}`}
+            className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        }
+      />
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>Delete {label}?</DialogTitle>

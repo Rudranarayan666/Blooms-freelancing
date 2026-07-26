@@ -4,7 +4,10 @@ export type Category = {
   label: string
   /** Label without emojis, for compact contexts. */
   name: string
+  icon?: string
   blurb: string
+  seoTitle?: string
+  seoDescription?: string
 }
 
 export const categories: Category[] = [

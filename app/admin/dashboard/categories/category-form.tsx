@@ -34,7 +34,7 @@ export function CategoryForm({
   trigger,
 }: {
   category?: Category
-  trigger?: React.ReactNode
+  trigger?: React.ReactElement
 }) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
@@ -43,7 +43,16 @@ export function CategoryForm({
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length) return
-    const url = await fileToDataUrl(files[0])
+    const file = files[0]
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
+      return
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
+      return
+    }
+    const url = await fileToDataUrl(file)
     setIcon(url)
   }
 
@@ -65,15 +74,17 @@ export function CategoryForm({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-          <Button className="gap-2">
-            <Plus className="h-4 w-4" aria-hidden />
-            Add Category
-          </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogTrigger
+        render={
+          trigger ?? (
+            <Button className="gap-2">
+              <Plus className="h-4 w-4" aria-hidden />
+              Add Category
+            </Button>
+          )
+        }
+      />
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{category ? 'Edit category' : 'Add category'}</DialogTitle>
           <DialogDescription>Categories appear in the chip row and shop filters.</DialogDescription>
@@ -110,13 +121,13 @@ export function CategoryForm({
                   Upload
                 </button>
               )}
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleFiles(e.target.files)}
-              />
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg, image/png, image/webp"
+                  className="hidden"
+                  onChange={(e) => handleFiles(e.target.files)}
+                />
             </div>
             <p className="text-xs text-muted-foreground">Upload a small image to represent this category instead of emoji.</p>
           </div>
@@ -124,6 +135,18 @@ export function CategoryForm({
           <div className="flex flex-col gap-2">
             <Label htmlFor="cat-blurb">Short description</Label>
             <Textarea id="cat-blurb" name="blurb" rows={2} defaultValue={category?.blurb} />
+          </div>
+
+          <div className="flex flex-col gap-2 border-t pt-4">
+            <Label className="font-semibold">SEO Configuration</Label>
+            <div className="flex flex-col gap-2 mt-2">
+              <Label htmlFor="seoTitle" className="text-xs">SEO Title</Label>
+              <Input id="seoTitle" name="seoTitle" defaultValue={category?.seoTitle} placeholder="Custom page title for search engines" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="seoDescription" className="text-xs">SEO Description</Label>
+              <Textarea id="seoDescription" name="seoDescription" rows={2} defaultValue={category?.seoDescription} placeholder="Meta description for search engines" />
+            </div>
           </div>
           <DialogFooter>
             <Button type="submit" disabled={pending} className="gap-2">

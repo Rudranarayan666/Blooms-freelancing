@@ -18,6 +18,10 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   }
 
   const password = String(formData.get("password") ?? "")
+  console.log("HASH FROM ENV:", process.env.ADMIN_PASSWORD_HASH)
+  console.log("Input:", password)
+  console.log("Check:", checkPassword(password))
+  
   if (!checkPassword(password)) {
     return { error: "Incorrect password. Please try again." }
   }
