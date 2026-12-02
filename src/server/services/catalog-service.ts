@@ -1,4 +1,6 @@
 import 'server-only'
+import { cache } from 'react'
+import { unstable_cache } from 'next/cache'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel } from '@/server/database/models'
 import { isDbEnabled } from '@/config/env'
@@ -10,13 +12,41 @@ import {
 import type { Product, Category } from '@/types/catalog'
 import type { SiteContent } from '@/types/site'
 
-/**
- * Every getter below tries MongoDB first (when MONGODB_URI is set) and falls
- * back to the bundled seed data otherwise — or if the DB call fails — so the
- * app always renders. Docs are mapped to the same plain types the UI expects.
- */
+export const CATALOG_CACHE_TAGS = {
+  products: 'products',
+  categories: 'categories',
+  siteContent: 'site-content',
+} as const
 
-function toProduct(doc: any): Product {
+type RawProductDoc = {
+  slug: string
+  name: string
+  price: number
+  images?: string[]
+  categories?: string[]
+  description?: string
+  productDetails?: string[]
+  pleaseNote?: string
+  availability?: 'in-stock' | 'made-to-order'
+  bestSeller?: boolean
+  inStock?: boolean
+  stockQuantity?: number
+  originalPrice?: number
+  seoTitle?: string
+  seoDescription?: string
+}
+
+type RawCategoryDoc = {
+  slug: string
+  label: string
+  name: string
+  icon?: string
+  blurb?: string
+  seoTitle?: string
+  seoDescription?: string
+}
+
+function toProduct(doc: RawProductDoc): Product {
   return {
     slug: doc.slug,
     name: doc.name,
@@ -36,41 +66,68 @@ function toProduct(doc: any): Product {
   }
 }
 
-function toCategory(doc: any): Category {
+function toCategory(doc: RawCategoryDoc): Category {
   return {
     slug: doc.slug,
     label: doc.label,
     name: doc.name,
+    ...(doc.icon ? { icon: doc.icon } : {}),
     blurb: doc.blurb ?? '',
+    ...(doc.seoTitle ? { seoTitle: doc.seoTitle } : {}),
+    ...(doc.seoDescription ? { seoDescription: doc.seoDescription } : {}),
   }
 }
 
 /* ----------------------------- Products ----------------------------- */
 
-export async function getProducts(): Promise<Product[]> {
-  if (!isDbEnabled()) return seedProducts
-  try {
+const fetchCachedProducts = unstable_cache(
+  async (): Promise<Product[]> => {
     await connectToDatabase()
     const docs = await ProductModel.find({ active: { $ne: false } })
+      .select('-__v')
       .sort({ createdAt: -1 })
-      .lean()
+      .lean<RawProductDoc[]>()
     return docs.length ? docs.map(toProduct) : seedProducts
+  },
+  ['catalog-products-v1'],
+  { tags: [CATALOG_CACHE_TAGS.products], revalidate: 300 },
+)
+
+export const getProducts = cache(async (): Promise<Product[]> => {
+  if (!isDbEnabled()) return seedProducts
+  try {
+    return await fetchCachedProducts()
   } catch (error) {
-    console.error('[v0] getProducts fell back to seed:', error)
+    console.error('[catalog] getProducts fell back to seed:', error)
     return seedProducts
   }
-}
+})
 
-export async function getProductBySlug(slug: string): Promise<Product | null> {
+export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
+  const all = await getProducts()
+  const match = all.find((p) => p.slug === slug)
+  if (match) return match
   if (!isDbEnabled()) return seedProducts.find((p) => p.slug === slug) ?? null
   try {
     await connectToDatabase()
-    const doc = await ProductModel.findOne({ slug }).lean()
+    const doc = await ProductModel.findOne({ slug }).select('-__v').lean<RawProductDoc>()
     return doc ? toProduct(doc) : (seedProducts.find((p) => p.slug === slug) ?? null)
   } catch (error) {
-    console.error('[v0] getProductBySlug fell back to seed:', error)
+    console.error('[catalog] getProductBySlug fell back to seed:', error)
     return seedProducts.find((p) => p.slug === slug) ?? null
   }
+})
+
+/**
+ * Uncached live lookup for checkout price & stock verification.
+ */
+export async function getLiveProductForCheckout(slug: string): Promise<Product | null> {
+  if (!isDbEnabled()) return seedProducts.find((p) => p.slug === slug) ?? null
+  await connectToDatabase()
+  const doc = await ProductModel.findOne({ slug, active: { $ne: false } })
+    .select('-__v')
+    .lean<RawProductDoc>()
+  return doc ? toProduct(doc) : null
 }
 
 export async function getProductsByCategory(categorySlug: string): Promise<Product[]> {
@@ -93,17 +150,28 @@ export async function getRelatedProducts(product: Product, limit = 4): Promise<P
 
 /* ---------------------------- Categories ---------------------------- */
 
-export async function getCategories(): Promise<Category[]> {
+const fetchCachedCategories = unstable_cache(
+  async (): Promise<Category[]> => {
+    await connectToDatabase()
+    const docs = await CategoryModel.find()
+      .select('-__v')
+      .sort({ order: 1, createdAt: 1 })
+      .lean<RawCategoryDoc[]>()
+    return docs.length ? docs.map(toCategory) : seedCategories
+  },
+  ['catalog-categories-v1'],
+  { tags: [CATALOG_CACHE_TAGS.categories], revalidate: 300 },
+)
+
+export const getCategories = cache(async (): Promise<Category[]> => {
   if (!isDbEnabled()) return seedCategories
   try {
-    await connectToDatabase()
-    const docs = await CategoryModel.find().sort({ order: 1, createdAt: 1 }).lean()
-    return docs.length ? docs.map(toCategory) : seedCategories
+    return await fetchCachedCategories()
   } catch (error) {
-    console.error('[v0] getCategories fell back to seed:', error)
+    console.error('[catalog] getCategories fell back to seed:', error)
     return seedCategories
   }
-}
+})
 
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
   const all = await getCategories()
@@ -115,14 +183,24 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
 export type { SiteContent }
 export { defaultSiteContent }
 
-export async function getSiteContent(): Promise<SiteContent> {
+const fetchCachedSiteContent = unstable_cache(
+  async (): Promise<SiteContent> => {
+    await connectToDatabase()
+    const doc = await SiteContentModel.findOne({ key: 'site' })
+      .select('value -_id')
+      .lean<{ value: Partial<SiteContent> }>()
+    return { ...defaultSiteContent, ...(doc?.value ?? {}) }
+  },
+  ['catalog-site-content-v1'],
+  { tags: [CATALOG_CACHE_TAGS.siteContent], revalidate: 300 },
+)
+
+export const getSiteContent = cache(async (): Promise<SiteContent> => {
   if (!isDbEnabled()) return defaultSiteContent
   try {
-    await connectToDatabase()
-    const doc = await SiteContentModel.findOne({ key: 'site' }).lean<{ value: Partial<SiteContent> }>()
-    return { ...defaultSiteContent, ...(doc?.value ?? {}) }
+    return await fetchCachedSiteContent()
   } catch (error) {
-    console.error('[v0] getSiteContent fell back to default:', error)
+    console.error('[catalog] getSiteContent fell back to default:', error)
     return defaultSiteContent
   }
-}
+})

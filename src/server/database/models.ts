@@ -16,6 +16,7 @@ const CategorySchema = new Schema(
   },
   { timestamps: true },
 )
+CategorySchema.index({ order: 1, createdAt: 1 })
 
 /* ----------------------------- Product ------------------------------ */
 
@@ -44,6 +45,7 @@ const ProductSchema = new Schema(
   },
   { timestamps: true },
 )
+ProductSchema.index({ active: 1, createdAt: -1 })
 
 /* ----------------------------- User --------------------------------- */
 
@@ -114,6 +116,9 @@ const OrderSchema = new Schema(
   },
   { timestamps: true },
 )
+OrderSchema.index({ createdAt: -1 })
+OrderSchema.index({ 'customer.uid': 1, createdAt: -1 })
+OrderSchema.index({ 'customer.phone': 1, createdAt: -1 })
 
 export type CategoryDoc = InferSchemaType<typeof CategorySchema>
 export type ProductDoc = InferSchemaType<typeof ProductSchema>

@@ -1,7 +1,8 @@
 'use server'
 
-import { revalidatePath } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { isAuthenticated } from '@/server/auth/admin-auth'
+import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
 import {
   removeCategoryBySlug,
   removeProductBySlug,
@@ -22,6 +23,7 @@ async function ensureAdmin() {
 function revalidateStore() {
   revalidatePath('/')
   revalidatePath('/shop')
+  revalidatePath('/shop/[category]', 'page')
   revalidatePath('/admin/dashboard', 'layout')
 }
 
@@ -29,6 +31,7 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
   await ensureAdmin()
   const res = await upsertProductFromForm(formData)
   if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
     revalidateStore()
     if (res.slug) revalidatePath(`/product/${res.slug}`)
   }
@@ -39,6 +42,7 @@ export async function deleteProduct(slug: string): Promise<ActionResult> {
   await ensureAdmin()
   const res = await removeProductBySlug(slug)
   if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
     revalidateStore()
     revalidatePath(`/product/${slug}`)
   }
@@ -48,14 +52,20 @@ export async function deleteProduct(slug: string): Promise<ActionResult> {
 export async function saveCategory(formData: FormData): Promise<ActionResult> {
   await ensureAdmin()
   const res = await upsertCategoryFromForm(formData)
-  if (res.ok) revalidateStore()
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
   return res
 }
 
 export async function deleteCategory(slug: string): Promise<ActionResult> {
   await ensureAdmin()
   const res = await removeCategoryBySlug(slug)
-  if (res.ok) revalidateStore()
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
   return res
 }
 
@@ -63,8 +73,10 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
   await ensureAdmin()
   const res = await upsertSiteContentFromForm(formData)
   if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.siteContent)
     revalidatePath('/')
     revalidatePath('/about')
+    revalidatePath('/contact')
     revalidatePath('/shop')
   }
   return res
@@ -80,6 +92,10 @@ export async function updateOrderStatus(orderNumber: string, status: string): Pr
 export async function runSeed(): Promise<ActionResult> {
   await ensureAdmin()
   const res = await seedCatalogAction()
-  if (res.ok) revalidateStore()
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
   return res
 }

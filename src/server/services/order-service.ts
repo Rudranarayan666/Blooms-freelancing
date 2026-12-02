@@ -35,14 +35,25 @@ export async function createOrder(order: Omit<Order, 'orderNumber' | 'status' | 
   return toOrder(created)
 }
 
+export async function getOrderCount(): Promise<number> {
+  if (!isDbEnabled()) return 0
+  try {
+    await connectToDatabase()
+    return await OrderModel.countDocuments()
+  } catch (error) {
+    console.error('[orders] getOrderCount error:', error)
+    return 0
+  }
+}
+
 export async function getOrders(): Promise<Order[]> {
   if (!isDbEnabled()) return []
   try {
     await connectToDatabase()
-    const docs = await OrderModel.find().sort({ createdAt: -1 }).limit(200).lean()
+    const docs = await OrderModel.find().select('-__v').sort({ createdAt: -1 }).limit(200).lean()
     return docs.map(toOrder)
   } catch (error) {
-    console.error('[v0] getOrders error:', error)
+    console.error('[orders] getOrders error:', error)
     return []
   }
 }

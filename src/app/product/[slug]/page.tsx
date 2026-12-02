@@ -14,7 +14,7 @@ import { AddToCart } from '@/features/cart/components/add-to-cart'
 import {
   getProductBySlug,
   getRelatedProducts,
-  getCategoryBySlug,
+  getCategories,
   getProducts,
 } from '@/server/services/catalog-service'
 import { formatPrice } from '@/lib/format'
@@ -48,7 +48,11 @@ export default async function ProductPage({
   const product = await getProductBySlug(slug)
   if (!product) notFound()
 
-  const related = await getRelatedProducts(product)
+  const [related, allCategories] = await Promise.all([
+    getRelatedProducts(product),
+    getCategories(),
+  ])
+  const categoryMap = new Map(allCategories.map((c) => [c.slug, c]))
   const availabilityLabel =
     product.availability === 'in-stock' ? 'In Stock' : 'Made to Order'
 
@@ -84,21 +88,19 @@ export default async function ProductPage({
             <div className="flex flex-col">
               {/* Category tags */}
               <div className="mb-3 flex flex-wrap gap-2">
-                {await Promise.all(
-                  product.categories.map(async (c) => {
-                    const cat = await getCategoryBySlug(c)
-                    if (!cat) return null
-                    return (
-                      <Link
-                        key={c}
-                        href={`/shop/${cat.slug}`}
-                        className="rounded-full bg-blush px-3 py-1 text-xs font-medium text-secondary-foreground transition-colors hover:bg-brand hover:text-primary-foreground"
-                      >
-                        {cat.label}
-                      </Link>
-                    )
-                  })
-                )}
+                {product.categories.map((c) => {
+                  const cat = categoryMap.get(c)
+                  if (!cat) return null
+                  return (
+                    <Link
+                      key={c}
+                      href={`/shop/${cat.slug}`}
+                      className="rounded-full bg-blush px-3 py-1 text-xs font-medium text-secondary-foreground transition-colors hover:bg-brand hover:text-primary-foreground"
+                    >
+                      {cat.label}
+                    </Link>
+                  )
+                })}
               </div>
 
               <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight text-foreground md:text-4xl text-balance">

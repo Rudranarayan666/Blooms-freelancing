@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createOrder } from '@/server/services/order-service'
 import { getCustomerSession } from '@/server/auth/customer-auth'
-import { getProductBySlug } from '@/server/services/catalog-service'
+import { getLiveProductForCheckout } from '@/server/services/catalog-service'
 import { getClientIp, rateLimit } from '@/server/security/rate-limit'
 import { checkoutPayloadSchema, isAllowedOrigin } from '@/server/validation/schemas'
 
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       if (totalQty > 50) {
         return NextResponse.json({ error: `Maximum quantity per product is 50 ("${slug}").` }, { status: 400 })
       }
-      const product = await getProductBySlug(slug)
+      const product = await getLiveProductForCheckout(slug)
       if (!product) {
         return NextResponse.json({ error: `Product "${slug}" not found.` }, { status: 400 })
       }
