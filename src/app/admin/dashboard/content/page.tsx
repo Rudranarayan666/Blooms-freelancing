@@ -1,10 +1,12 @@
 import { getSiteContent } from '@/server/services/catalog-service'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { ContentForm } from '@/features/admin/components/content-form'
+import { requireAdminSession } from '@/server/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ContentAdminPage() {
+  await requireAdminSession()
   const content = await getSiteContent()
 
   return (

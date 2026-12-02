@@ -4,10 +4,12 @@ import { PageHeader } from '@/features/admin/components/page-header'
 import { CategoryForm } from '@/features/admin/components/category-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'
 import { deleteCategory } from '../actions'
+import { requireAdminSession } from '@/server/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
 export default async function CategoriesAdminPage() {
+  await requireAdminSession()
   const [categories, products] = await Promise.all([getCategories(), getProducts()])
 
   return (

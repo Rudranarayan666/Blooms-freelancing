@@ -2,12 +2,14 @@ import { PackageOpen } from 'lucide-react'
 import { getOrders } from '@/server/services/order-service'
 import { isDbEnabled } from '@/config/env'
 import { formatPrice } from '@/lib/format'
+import { requireAdminSession } from '@/server/auth/admin-auth'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { StatusSelect } from '@/features/admin/components/status-select'
 
 export const dynamic = 'force-dynamic'
 
 export default async function OrdersAdminPage() {
+  await requireAdminSession()
   const orders = await getOrders()
   const dbOn = isDbEnabled()
 

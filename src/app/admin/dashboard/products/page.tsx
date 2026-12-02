@@ -7,10 +7,12 @@ import { Badge } from '@/components/ui/badge'
 import { ProductForm } from '@/features/admin/components/product-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'
 import { deleteProduct } from '../actions'
+import { requireAdminSession } from '@/server/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ProductsAdminPage() {
+  await requireAdminSession()
   const [products, categories] = await Promise.all([getProducts(), getCategories()])
 
   return (

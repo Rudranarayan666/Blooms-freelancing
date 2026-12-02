@@ -4,8 +4,10 @@ import { SaveButton } from "@/features/admin/components/save-button"
 import { SettingsToggles } from "@/features/admin/components/settings-toggles"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { requireAdminSession } from "@/server/auth/admin-auth"
 
-export default function SettingsAdminPage() {
+export default async function SettingsAdminPage() {
+  await requireAdminSession()
   return (
     <div className="max-w-2xl">
       <PageHeader

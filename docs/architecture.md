@@ -6,6 +6,7 @@ Bloom Blossom uses a **Next.js App Router Modular Monolith** inside `src/`, keep
 
 ```text
 src/
+├── proxy.ts               # Next.js 16 proxy guard redirecting unauthenticated /admin/dashboard/* requests
 ├── app/                   # Next.js App Router pages, layouts, thin Server Actions, and API routes
 ├── components/
 │   ├── layout/            # Global shell (SiteHeader, Header, Footer, AnnouncementBar)

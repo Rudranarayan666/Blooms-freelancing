@@ -3,12 +3,14 @@ import { Package, Tag, ShoppingBag, ArrowUpRight, Sparkles } from 'lucide-react'
 import { getProducts, getCategories } from '@/server/services/catalog-service'
 import { getOrders } from '@/server/services/order-service'
 import { isDbEnabled } from '@/config/env'
+import { requireAdminSession } from '@/server/auth/admin-auth'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { SeedButton } from '@/features/admin/components/seed-button'
 
 export const dynamic = 'force-dynamic'
 
 export default async function DashboardPage() {
+  await requireAdminSession()
   const [products, categories, orders] = await Promise.all([
     getProducts(),
     getCategories(),
