@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from "react"
+import { createContext, useContext, useState, useCallback, useSyncExternalStore, type ReactNode } from "react"
 
 export type CartItem = {
   slug: string
@@ -25,55 +25,82 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null)
 const STORAGE_KEY = "bloom-blossom-cart"
+const CART_EVENT = "bb-cart-change"
+const EMPTY_CART: CartItem[] = []
+
+let cachedRaw: string | null = null
+let cachedItems: CartItem[] = EMPTY_CART
+
+function readCartSnapshot(): CartItem[] {
+  if (typeof window === "undefined") return EMPTY_CART
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw === cachedRaw) return cachedItems
+    cachedRaw = raw
+    if (!raw) {
+      cachedItems = EMPTY_CART
+      return cachedItems
+    }
+    const parsed = JSON.parse(raw)
+    cachedItems = Array.isArray(parsed) ? parsed : EMPTY_CART
+    return cachedItems
+  } catch {
+    return EMPTY_CART
+  }
+}
+
+function writeCart(next: CartItem[]) {
+  try {
+    const raw = JSON.stringify(next)
+    cachedRaw = raw
+    cachedItems = next
+    localStorage.setItem(STORAGE_KEY, raw)
+  } catch {
+    // storage full or unavailable — ignore
+  }
+  window.dispatchEvent(new Event(CART_EVENT))
+}
+
+function subscribeCart(callback: () => void) {
+  window.addEventListener("storage", callback)
+  window.addEventListener(CART_EVENT, callback)
+  return () => {
+    window.removeEventListener("storage", callback)
+    window.removeEventListener(CART_EVENT, callback)
+  }
+}
 
 export function CartProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<CartItem[]>([])
+  const items = useSyncExternalStore(subscribeCart, readCartSnapshot, () => EMPTY_CART)
   const [isOpen, setIsOpen] = useState(false)
-  const [hydrated, setHydrated] = useState(false)
-
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) setItems(JSON.parse(raw))
-    } catch {
-      // ignore malformed storage
-    }
-    setHydrated(true)
-  }, [])
-
-  useEffect(() => {
-    if (!hydrated) return
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items))
-    } catch {
-      // storage full or unavailable — ignore
-    }
-  }, [items, hydrated])
 
   const addItem = useCallback((item: Omit<CartItem, "qty">, qty = 1) => {
-    setItems((prev) => {
-      const existing = prev.find((i) => i.slug === item.slug)
-      if (existing) {
-        return prev.map((i) => (i.slug === item.slug ? { ...i, qty: i.qty + qty } : i))
-      }
-      return [...prev, { ...item, qty }]
-    })
+    const prev = readCartSnapshot()
+    const existing = prev.find((i) => i.slug === item.slug)
+    const next = existing
+      ? prev.map((i) => (i.slug === item.slug ? { ...i, qty: i.qty + qty } : i))
+      : [...prev, { ...item, qty }]
+    writeCart(next)
     setIsOpen(true)
   }, [])
 
   const removeItem = useCallback((slug: string) => {
-    setItems((prev) => prev.filter((i) => i.slug !== slug))
+    const next = readCartSnapshot().filter((i) => i.slug !== slug)
+    writeCart(next)
   }, [])
 
   const setQty = useCallback((slug: string, qty: number) => {
-    setItems((prev) =>
+    const prev = readCartSnapshot()
+    const next =
       qty <= 0
         ? prev.filter((i) => i.slug !== slug)
-        : prev.map((i) => (i.slug === slug ? { ...i, qty } : i)),
-    )
+        : prev.map((i) => (i.slug === slug ? { ...i, qty } : i))
+    writeCart(next)
   }, [])
 
-  const clear = useCallback(() => setItems([]), [])
+  const clear = useCallback(() => {
+    writeCart(EMPTY_CART)
+  }, [])
 
   const count = items.reduce((sum, i) => sum + i.qty, 0)
   const subtotal = items.reduce((sum, i) => sum + i.qty * i.price, 0)

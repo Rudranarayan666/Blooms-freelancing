@@ -28,19 +28,28 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: firstIssue }, { status: 400 })
     }
 
+    // Aggregate quantities by slug so duplicate line items cannot bypass stock limits.
+    const aggregatedBySlug = new Map<string, number>()
+    for (const item of parsed.data.items) {
+      aggregatedBySlug.set(item.slug, (aggregatedBySlug.get(item.slug) ?? 0) + item.qty)
+    }
+
     // Recompute all item prices and subtotal strictly on the server.
     const verifiedItems = []
     let subtotal = 0
 
-    for (const item of parsed.data.items) {
-      const product = await getProductBySlug(item.slug)
+    for (const [slug, totalQty] of aggregatedBySlug) {
+      if (totalQty > 50) {
+        return NextResponse.json({ error: `Maximum quantity per product is 50 ("${slug}").` }, { status: 400 })
+      }
+      const product = await getProductBySlug(slug)
       if (!product) {
-        return NextResponse.json({ error: `Product "${item.slug}" not found.` }, { status: 400 })
+        return NextResponse.json({ error: `Product "${slug}" not found.` }, { status: 400 })
       }
       if (product.inStock === false) {
         return NextResponse.json({ error: `"${product.name}" is currently out of stock.` }, { status: 400 })
       }
-      if (typeof product.stockQuantity === 'number' && product.stockQuantity > 0 && item.qty > product.stockQuantity) {
+      if (typeof product.stockQuantity === 'number' && product.stockQuantity > 0 && totalQty > product.stockQuantity) {
         return NextResponse.json(
           { error: `Only ${product.stockQuantity} left for "${product.name}".` },
           { status: 400 },
@@ -51,10 +60,10 @@ export async function POST(req: Request) {
         slug: product.slug,
         name: product.name,
         price: product.price,
-        quantity: item.qty,
+        quantity: totalQty,
         image: product.images[0] || '/products/red-rose-bouquet.png',
       })
-      subtotal += product.price * item.qty
+      subtotal += product.price * totalQty
     }
 
     const order = await createOrder({

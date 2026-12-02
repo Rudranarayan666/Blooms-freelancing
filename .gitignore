@@ -10,11 +10,13 @@ __v0_jsx-dev-runtime.ts
 .env
 .env.*
 .env*.local
+!.env.example
 
 # Common ignores
 node_modules
 .next/
 .DS_Store
+tsconfig.tsbuildinfo
 
 # Sensitive keys
 *-firebase-adminsdk-*.json

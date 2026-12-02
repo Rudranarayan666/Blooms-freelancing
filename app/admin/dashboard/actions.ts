@@ -100,6 +100,9 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     )
 
     const slug = originalSlug || slugify(name)
+    if (!slug) {
+      return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
+    }
     await ProductModel.updateOne(
       { slug },
       {
@@ -168,6 +171,9 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
     if (!name) return { ok: false, message: 'Category name is required.' }
 
     const slug = originalSlug || slugify(name)
+    if (!slug) {
+      return { ok: false, message: 'Category name must include letters or numbers to create a URL slug.' }
+    }
     const label = name // Label matches name; emojis are added in the seed data
     
     if (rawIcon && !isSafeImageSource(rawIcon)) {
