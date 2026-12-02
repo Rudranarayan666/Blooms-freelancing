@@ -2,12 +2,21 @@
 
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Search } from 'lucide-react'
+import Link from 'next/link'
+import { Search, Sparkles } from 'lucide-react'
 import { CategoryChips } from '@/features/catalog/components/category-chips'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
+import {
+  BUDGETS,
+  OCCASIONS,
+  matchesBudget,
+  type BudgetId,
+  type OccasionId,
+} from '@/features/catalog/discovery-config'
 import type { Product, Category } from '@/types/catalog'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
+import { cn } from '@/lib/utils'
 
 export function ShopCatalog({
   products = [],
@@ -19,13 +28,24 @@ export function ShopCatalog({
   const searchParams = useSearchParams()
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
+  const [activeOccasion, setActiveOccasion] = useState<OccasionId | null>(
+    (searchParams.get('occasion') as OccasionId) || null,
+  )
+  const [activeBudget, setActiveBudget] = useState<BudgetId>(
+    (searchParams.get('budget') as BudgetId) || 'any',
+  )
   const [sort, setSort] = useState<string>(searchParams.get('sort') ?? 'newest')
 
   const filteredAndSorted = useMemo(() => {
     const q = query.trim().toLowerCase()
+    const occConfig = OCCASIONS.find((o) => o.id === activeOccasion)
+
     const filtered = products.filter((p) => {
-      const matchesCategory = !activeCategory || p.categories.includes(activeCategory)
-      if (!matchesCategory) return false
+      if (activeCategory && !p.categories.includes(activeCategory)) return false
+      if (occConfig && !p.categories.some((c) => occConfig.categorySlugs.includes(c))) {
+        return false
+      }
+      if (!matchesBudget(p.price, activeBudget)) return false
       if (!q) return true
       const inName = p.name.toLowerCase().includes(q)
       const inCats = p.categories.some((slug) => {
@@ -34,46 +54,106 @@ export function ShopCatalog({
       })
       return inName || inCats
     })
-    
+
     return filtered.sort((a, b) => {
       if (sort === 'price-asc') return a.price - b.price
       if (sort === 'price-desc') return b.price - a.price
-      // default/newest
       return 0
     })
-  }, [query, activeCategory, sort, products, categories])
+  }, [query, activeCategory, activeOccasion, activeBudget, sort, products, categories])
+
+  const fallbackPopular = useMemo(
+    () => products.filter((p) => p.bestSeller && p.inStock !== false).slice(0, 4),
+    [products],
+  )
+
+  function clearFilters() {
+    setQuery('')
+    setActiveCategory(null)
+    setActiveOccasion(null)
+    setActiveBudget('any')
+  }
 
   return (
-    <div>
-      {/* Sticky sub-header: search + chips */}
-      <div className="sticky top-16 z-30 border-b border-border bg-background/95 py-4 backdrop-blur-md md:top-20">
-        <div className="mx-auto max-w-7xl px-4 md:px-8">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-1 items-center gap-3 rounded-full border border-border bg-card px-4 py-2.5 shadow-soft">
-              <Search className="h-5 w-5 shrink-0 text-muted-foreground" strokeWidth={1.5} />
+    <div className="bg-blush/50">
+      {/* Filter & category toolbar */}
+      <div className="border-b border-border bg-white py-3.5">
+        <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-1 items-center gap-2.5 rounded-full border border-border bg-white px-4 py-2 focus-within:border-foreground">
+              <Search className="h-4 w-4 shrink-0 text-muted-foreground" strokeWidth={1.6} />
               <input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search bouquets, hampers, gifts..."
-                className="w-full bg-transparent text-base outline-none placeholder:text-muted-foreground"
+                placeholder="Search bouquets, chocolates, hampers..."
+                className="w-full bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
               />
             </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <label htmlFor="sort" className="text-sm text-muted-foreground">Sort by:</label>
-              <select
-                id="sort"
-                value={sort}
-                onChange={(e) => setSort(e.target.value)}
-                className="rounded-full border border-border bg-card px-3 py-2 text-sm text-foreground outline-none focus:border-brand"
-              >
-                <option value="newest">Newest</option>
-                <option value="price-asc">Price: Low to High</option>
-                <option value="price-desc">Price: High to Low</option>
-              </select>
+            <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {filteredAndSorted.length} products
+              </span>
+              <div className="flex items-center gap-2">
+                <label htmlFor="sort" className="text-xs text-muted-foreground">
+                  Sort:
+                </label>
+                <select
+                  id="sort"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                  className="rounded-full border border-border bg-white px-3 py-1.5 text-xs font-medium text-foreground outline-none focus:border-foreground"
+                >
+                  <option value="newest">Featured</option>
+                  <option value="price-asc">Price: Low to High</option>
+                  <option value="price-desc">Price: High to Low</option>
+                </select>
+              </div>
             </div>
           </div>
+
+          {/* Occasion & Budget quick filter pills */}
+          <div className="no-scrollbar mt-3 flex flex-wrap items-center gap-1.5">
+            {OCCASIONS.map((occ) => {
+              const selected = activeOccasion === occ.id
+              return (
+                <button
+                  key={occ.id}
+                  type="button"
+                  onClick={() => setActiveOccasion(selected ? null : occ.id)}
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    selected
+                      ? 'border-plum bg-blush-soft text-plum'
+                      : 'border-border bg-white text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+                  )}
+                >
+                  {occ.label}
+                </button>
+              )
+            })}
+            <span className="mx-1 hidden h-4 w-[1px] bg-border sm:inline-block" aria-hidden />
+            {BUDGETS.filter((b) => b.id !== 'any').map((b) => {
+              const selected = activeBudget === b.id
+              return (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() => setActiveBudget(selected ? 'any' : b.id)}
+                  className={cn(
+                    'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                    selected
+                      ? 'border-foreground bg-foreground text-white'
+                      : 'border-border bg-white text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+                  )}
+                >
+                  {b.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
-        <div className="mt-4">
+
+        <div className="mt-3">
           <CategoryChips
             active={activeCategory ?? undefined}
             onSelect={setActiveCategory}
@@ -82,27 +162,53 @@ export function ShopCatalog({
         </div>
       </div>
 
-      <div className="mx-auto max-w-7xl px-4 py-10 md:px-8 md:py-14">
+      <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
         {filteredAndSorted.length > 0 ? (
           <ProductGrid products={filteredAndSorted} />
         ) : (
-          <div className="mx-auto flex max-w-md flex-col items-center gap-5 py-16 text-center">
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-blush">
-              <Search className="h-9 w-9 text-brand" strokeWidth={1.5} />
+          <div className="space-y-8">
+            <div className="mx-auto flex max-w-lg flex-col items-center gap-4 border border-border bg-white p-8 text-center">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-blush-soft">
+                <Search className="h-6 w-6 text-plum" strokeWidth={1.5} />
+              </div>
+              <p className="text-base leading-relaxed text-foreground/85 text-pretty">
+                No gifts matched those exact filters. Reset filters, try our Gift Finder, or
+                message our Thane studio directly.
+              </p>
+              <div className="flex flex-wrap justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="rounded-full bg-foreground px-5 py-2 text-xs font-medium text-white"
+                >
+                  Reset filters
+                </button>
+                <Link
+                  href="/gift-finder"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-foreground px-5 py-2 text-xs font-medium text-foreground"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Try Gift Finder
+                </Link>
+                <a
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-whatsapp px-5 py-2 text-xs font-medium text-white"
+                >
+                  <WhatsAppIcon className="h-3.5 w-3.5" />
+                  WhatsApp Studio
+                </a>
+              </div>
             </div>
-            <p className="text-lg leading-relaxed text-foreground/80 text-pretty">
-              No results found. Try a different search, or message us on WhatsApp and
-              we&apos;ll help you find the perfect gift.
-            </p>
-            <a
-              href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-full bg-whatsapp px-6 py-3 text-sm font-medium text-white"
-            >
-              <WhatsAppIcon className="h-4 w-4" />
-              Message us on WhatsApp
-            </a>
+
+            {fallbackPopular.length > 0 && (
+              <div>
+                <h2 className="mb-4 text-lg font-medium text-foreground">
+                  Popular picks you might like instead
+                </h2>
+                <ProductGrid products={fallbackPopular} />
+              </div>
+            )}
           </div>
         )}
       </div>

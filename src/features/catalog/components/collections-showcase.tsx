@@ -1,0 +1,105 @@
+'use client'
+
+import { useRef, useState } from 'react'
+import Link from 'next/link'
+import Image from 'next/image'
+import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import type { Category } from '@/types/catalog'
+
+export type CollectionTile = {
+  category: Category
+  image: string
+}
+
+export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [page, setPage] = useState(1)
+
+  if (tiles.length === 0) return null
+
+  const totalPages = Math.max(1, tiles.length)
+
+  function scrollByDir(dir: -1 | 1) {
+    const el = trackRef.current
+    if (!el) return
+    const step = Math.max(240, el.clientWidth * 0.7)
+    el.scrollBy({ left: dir * step, behavior: 'smooth' })
+  }
+
+  function handleScroll() {
+    const el = trackRef.current
+    if (!el || el.scrollWidth <= el.clientWidth) return
+    const ratio = el.scrollLeft / Math.max(1, el.scrollWidth - el.clientWidth)
+    setPage(Math.min(totalPages, Math.max(1, Math.round(ratio * (totalPages - 1)) + 1)))
+  }
+
+  return (
+    <div>
+      {/* Mobile 2-tile slider + Desktop 6-column square grid */}
+      <div
+        ref={trackRef}
+        onScroll={handleScroll}
+        className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth pb-1 md:grid md:grid-cols-4 md:gap-x-3 md:gap-y-5 md:overflow-visible lg:grid-cols-6"
+      >
+        {tiles.map(({ category, image }) => (
+          <Link
+            key={category.slug}
+            href={`/shop/${category.slug}`}
+            className="group w-[calc(46%-4px)] shrink-0 snap-start md:w-auto"
+          >
+            <div className="relative aspect-square w-full overflow-hidden bg-blush-soft">
+              <Image
+                src={image}
+                alt={category.name}
+                fill
+                loading="lazy"
+                sizes="(max-width: 767px) 46vw, (max-width: 1023px) 24vw, 16vw"
+                className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+              />
+            </div>
+            <div className="mt-2.5 flex items-center gap-1.5 text-sm font-medium text-foreground sm:text-[15px]">
+              <span className="truncate group-hover:underline">{category.name}</span>
+              <ArrowRight
+                className="h-3.5 w-3.5 shrink-0 text-foreground/75 transition-transform group-hover:translate-x-0.5"
+                strokeWidth={1.6}
+              />
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      {/* Mobile slider controls */}
+      <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground md:hidden">
+        <button
+          type="button"
+          aria-label="Previous collections"
+          onClick={() => scrollByDir(-1)}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-foreground/75 hover:bg-blush-soft"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <span className="tabular-nums">
+          {page} / {totalPages}
+        </span>
+        <button
+          type="button"
+          aria-label="Next collections"
+          onClick={() => scrollByDir(1)}
+          className="flex h-8 w-8 items-center justify-center rounded-full text-foreground/75 hover:bg-blush-soft"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Desktop centered View all pill */}
+      <div className="mt-7 hidden justify-center md:flex">
+        <Link
+          href="/shop"
+          className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-foreground px-7 py-2 text-sm font-medium text-white transition-colors hover:bg-black/85"
+        >
+          View all
+        </Link>
+      </div>
+    </div>
+  )
+}

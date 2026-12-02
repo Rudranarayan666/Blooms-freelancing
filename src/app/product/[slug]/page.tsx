@@ -1,16 +1,19 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { Phone, ChevronRight } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { ProductGallery } from '@/features/catalog/components/product-gallery'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
-import { SectionHeading } from '@/components/shared/section-heading'
+import {
+  RecentlyViewedSection,
+  RecordRecentlyViewed,
+} from '@/features/catalog/components/recently-viewed'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
-import { BackButton } from '@/components/shared/back-button'
 import { AddToCart } from '@/features/cart/components/add-to-cart'
+import { ProductWishlistButton } from '@/features/wishlist/components/product-wishlist-button'
 import {
   getProductBySlug,
   getRelatedProducts,
@@ -18,7 +21,7 @@ import {
   getProducts,
 } from '@/server/services/catalog-service'
 import { formatPrice } from '@/lib/format'
-import { site, whatsappLink, productInquiryMessage } from '@/config/site'
+import { whatsappLink, productInquiryMessage } from '@/config/site'
 
 export async function generateStaticParams() {
   const products = await getProducts()
@@ -56,151 +59,217 @@ export default async function ProductPage({
   const availabilityLabel =
     product.availability === 'in-stock' ? 'In Stock' : 'Made to Order'
 
-  const hasDiscount = product.originalPrice && product.originalPrice > product.price
-  const discountPercent = hasDiscount
-    ? Math.round(((product.originalPrice! - product.price) / product.originalPrice!) * 100)
-    : 0
+  const hasDiscount = Boolean(product.originalPrice && product.originalPrice > product.price)
   const isOutOfStock = product.inStock === false
+  const primaryImage = product.images[0] || '/products/red-rose-bouquet.png'
+  const isFreshFlower = product.categories.some((c) =>
+    ['real', 'single-rose', 'cake'].includes(c),
+  )
 
   return (
     <>
       <SiteHeader />
-      <main>
-        <div className="mx-auto max-w-7xl px-4 py-8 md:px-8 md:py-12">
-          {/* Breadcrumb */}
-          <nav className="mb-6 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-            <Link href="/" className="hover:text-brand">
+      <RecordRecentlyViewed product={product} />
+      <main className="bg-white">
+        <div className="mx-auto max-w-[1280px] px-3 py-6 sm:px-6 md:py-10 lg:px-10">
+          {/* Clean breadcrumb */}
+          <nav
+            aria-label="Breadcrumb"
+            className="mb-5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground sm:text-sm"
+          >
+            <Link href="/" className="hover:text-foreground">
               Home
             </Link>
-            <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
-            <Link href="/shop" className="hover:text-brand">
-              Shop
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+            <Link href="/shop" className="hover:text-foreground">
+              All Products
             </Link>
-            <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
+            <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.6} />
             <span className="text-foreground">{product.name}</span>
           </nav>
 
-          <BackButton />
+          {/* 2-col PDP */}
+          <div className="grid gap-8 lg:grid-cols-12 lg:gap-12">
+            <div className="lg:col-span-7">
+              <ProductGallery images={product.images} name={product.name} />
+            </div>
 
-          <div className="mt-8 grid gap-10 lg:grid-cols-2 lg:gap-14">
-            <ProductGallery images={product.images} name={product.name} />
+            <div className="flex flex-col lg:col-span-5">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                BLOOM BLOSSOM
+              </span>
 
-            <div className="flex flex-col">
-              {/* Category tags */}
-              <div className="mb-3 flex flex-wrap gap-2">
-                {product.categories.map((c) => {
-                  const cat = categoryMap.get(c)
-                  if (!cat) return null
-                  return (
-                    <Link
-                      key={c}
-                      href={`/shop/${cat.slug}`}
-                      className="rounded-full bg-blush px-3 py-1 text-xs font-medium text-secondary-foreground transition-colors hover:bg-brand hover:text-primary-foreground"
-                    >
-                      {cat.label}
-                    </Link>
-                  )
-                })}
-              </div>
-
-              <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight text-foreground md:text-4xl text-balance">
+              <h1 className="mt-1.5 text-2xl font-normal leading-tight tracking-tight text-foreground sm:text-3xl">
                 {product.name}
               </h1>
 
-              <div className="mt-4 flex items-center gap-4">
-                <div className="flex items-center gap-2">
-                  <span className="text-2xl font-semibold text-cta">
-                    {formatPrice(product.price)}
-                  </span>
-                  {hasDiscount && (
-                    <span className="text-lg text-muted-foreground line-through">
-                      {formatPrice(product.originalPrice!)}
-                    </span>
-                  )}
-                </div>
-                
-                {hasDiscount && !isOutOfStock && (
-                  <span className="rounded-full bg-red-500/10 px-3 py-1 text-xs font-bold text-red-600">
-                    {discountPercent}% OFF
+              {/* Price + Sale pill */}
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                {hasDiscount && (
+                  <span className="text-base text-[#767676] line-through sm:text-lg">
+                    {formatPrice(product.originalPrice!)}
                   </span>
                 )}
-
+                <span className="text-xl font-bold tracking-wide text-sale sm:text-2xl">
+                  {formatPrice(product.price)}
+                </span>
                 {isOutOfStock ? (
-                  <span className="rounded-full bg-zinc-800/10 px-3 py-1 text-xs font-medium text-zinc-800">
-                    Out of Stock
+                  <span className="rounded-full bg-[#484848] px-3 py-0.5 text-xs font-medium text-white">
+                    Sold out
                   </span>
-                ) : (
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-medium ${
-                      product.availability === 'in-stock'
-                        ? 'bg-whatsapp/15 text-[#1a8a48]'
-                        : 'bg-gold/20 text-brand-dark'
-                    }`}
-                  >
-                    {availabilityLabel}
+                ) : hasDiscount ? (
+                  <span className="rounded-full bg-foreground px-3 py-0.5 text-xs font-medium text-white">
+                    Sale
                   </span>
-                )}
+                ) : null}
               </div>
 
-              <p className="mt-5 text-base leading-relaxed text-foreground/85 text-pretty">
-                {product.description}
+              <p className="mt-1.5 text-xs text-muted-foreground">
+                Handcrafted to order ({availabilityLabel}) ·{' '}
+                {isFreshFlower
+                  ? 'Fresh flower delivery across Mumbai & Thane (24–48 hrs)'
+                  : 'Pan-India hamper & keepsake delivery (3–7 working days)'}
               </p>
 
-              <div className="mt-8">
+              {/* Collection links */}
+              {product.categories.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {product.categories.map((c) => {
+                    const cat = categoryMap.get(c)
+                    if (!cat) return null
+                    return (
+                      <Link
+                        key={c}
+                        href={`/shop/${cat.slug}`}
+                        className="rounded-full border border-border bg-blush-soft px-3 py-1 text-xs font-medium text-plum transition-colors hover:border-foreground"
+                      >
+                        {cat.name}
+                      </Link>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Actions */}
+              <div className="mt-6 space-y-2.5">
                 {isOutOfStock ? (
                   <button
+                    type="button"
                     disabled
-                    className="flex w-full items-center justify-center gap-2 rounded-full border border-muted bg-muted px-8 py-3.5 text-base font-semibold text-muted-foreground cursor-not-allowed"
+                    className="flex h-11 w-full cursor-not-allowed items-center justify-center rounded-full border border-border bg-muted text-sm font-medium text-muted-foreground"
                   >
-                    Out of Stock
+                    Sold out
                   </button>
                 ) : (
                   <AddToCart
                     slug={product.slug}
                     name={product.name}
                     price={product.price}
-                    image={product.images[0] || '/products/red-rose-bouquet.png'}
+                    image={primaryImage}
                   />
                 )}
+
+                <ProductWishlistButton
+                  slug={product.slug}
+                  name={product.name}
+                  price={product.price}
+                  originalPrice={product.originalPrice}
+                  image={primaryImage}
+                />
+
+                <a
+                  href={whatsappLink(productInquiryMessage(product.name))}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border bg-white text-sm font-medium text-foreground transition-colors hover:border-foreground"
+                >
+                  <WhatsAppIcon className="h-4 w-4 text-whatsapp" />
+                  Customise on WhatsApp
+                </a>
               </div>
 
-              {product.productDetails && product.productDetails.length > 0 && (
-                <div className="mt-8 border-t border-border pt-6">
-                  <h3 className="font-serif text-lg font-medium text-foreground">
-                    Product Details
-                  </h3>
-                  <ul className="mt-4 list-inside list-disc space-y-2 text-sm text-foreground/80">
-                    {product.productDetails.map((detail, idx) => (
-                      <li key={idx}>{detail}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              {/* Description & Details */}
+              <div className="mt-7 space-y-4 border-t border-border pt-6">
+                <p className="text-sm leading-relaxed text-foreground/85 sm:text-[15px]">
+                  {product.description}
+                </p>
 
-              {product.pleaseNote && (
-                <div className="mt-6 rounded-2xl border border-border bg-muted/60 p-4 text-sm leading-relaxed text-muted-foreground">
-                  <p className="font-semibold text-foreground/90">Please note:</p>
-                  <p className="mt-1">{product.pleaseNote}</p>
-                </div>
-              )}
+                {product.productDetails && product.productDetails.length > 0 && (
+                  <div className="border-t border-border pt-4">
+                    <h2 className="text-sm font-bold uppercase tracking-wide text-foreground">
+                      What&apos;s Included
+                    </h2>
+                    <ul className="mt-2.5 list-inside list-disc space-y-1.5 text-sm text-foreground/80">
+                      {product.productDetails.map((detail, idx) => (
+                        <li key={idx}>{detail}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
 
-              <div className="mt-6 rounded-2xl border border-border bg-muted/60 p-4 text-sm leading-relaxed text-muted-foreground">
-                Handmade to order in our Thane boutique. Message us on WhatsApp for
-                customisation, colour options, and delivery details.
+                {product.pleaseNote && (
+                  <div className="bg-blush-soft p-3.5 text-xs leading-relaxed text-plum">
+                    <span className="font-bold">Please note: </span>
+                    {product.pleaseNote}
+                  </div>
+                )}
+
+                {/* Interactive Care, Shipping & Substitution Disclosure Accordions */}
+                <div className="divide-y divide-border border-y border-border">
+                  <details className="group py-3">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-foreground">
+                      <span>Delivery &amp; Prepaid Confirmation</span>
+                      <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                      Orders are handcrafted prepaid only (UPI / WhatsApp payment confirmation, no
+                      Cash on Delivery). Fresh bouquets deliver within Mumbai &amp; Thane in 24–48
+                      hours; hampers and keepsakes ship across India in 3–7 working days.
+                    </p>
+                  </details>
+
+                  <details className="group py-3">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-foreground">
+                      <span>Handmade Substitution Assurance</span>
+                      <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                      Because natural stems and artisan wrapping materials vary subtly, minor
+                      flower or ribbon substitutions of equal or higher value may occur. Choose your
+                      approval preference inside the gift note section or cart drawer.
+                    </p>
+                  </details>
+
+                  <details className="group py-3">
+                    <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-foreground">
+                      <span>Care Instructions</span>
+                      <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                      {isFreshFlower
+                        ? 'Keep fresh flowers in a cool room away from direct afternoon sunlight and trim stem tips lightly if placing in a vase.'
+                        : 'Store hampers, chocolate arrangements, and crochet keepsakes in a cool, dry place away from direct heat or moisture.'}
+                    </p>
+                  </details>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Related */}
           {related.length > 0 && (
-            <section className="mt-20 md:mt-28">
-              <SectionHeading title="You May Also Like" center={false} />
-              <div className="mt-8">
+            <section className="mt-14 border-t border-border pt-10 md:mt-20">
+              <h2 className="text-xl font-normal tracking-tight text-foreground sm:text-2xl">
+                You may also like
+              </h2>
+              <div className="mt-5">
                 <ProductGrid products={related} />
               </div>
             </section>
           )}
         </div>
+
+        <RecentlyViewedSection excludeSlug={product.slug} />
       </main>
       <Footer />
       <FloatingWhatsApp />
