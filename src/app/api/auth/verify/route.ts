@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { verifyIdToken } from '@/lib/firebase-admin'
-import { createCustomerSession } from '@/lib/customer-auth'
-import { getClientIp, rateLimit } from '@/lib/rate-limit'
-import { authVerifySchema, isAllowedOrigin } from '@/lib/validation'
+import { verifyIdToken } from '@/server/integrations/firebase-admin'
+import { createCustomerSession } from '@/server/auth/customer-auth'
+import { getClientIp, rateLimit } from '@/server/security/rate-limit'
+import { authVerifySchema, isAllowedOrigin } from '@/server/validation/schemas'
 
 export async function POST(req: Request) {
   try {

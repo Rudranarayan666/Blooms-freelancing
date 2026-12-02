@@ -7,7 +7,7 @@ import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { Reveal } from '@/components/shared/reveal'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
-import { getSiteContent } from '@/lib/data'
+import { getSiteContent } from '@/server/services/catalog-service'
 import { BackButton } from '@/components/shared/back-button'
 
 export const metadata: Metadata = {

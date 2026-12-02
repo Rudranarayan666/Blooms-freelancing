@@ -6,7 +6,7 @@ import { Footer } from '@/components/layout/footer'
 import { CategoryChips } from '@/features/catalog/components/category-chips'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
-import { getCategories, getCategoryBySlug, getProductsByCategory } from '@/lib/data'
+import { getCategories, getCategoryBySlug, getProductsByCategory } from '@/server/services/catalog-service'
 
 export const dynamic = 'force-dynamic'
 

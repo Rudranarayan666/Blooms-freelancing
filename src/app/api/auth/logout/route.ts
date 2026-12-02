@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
-import { destroyCustomerSession } from '@/lib/customer-auth'
-import { isAllowedOrigin } from '@/lib/validation'
+import { destroyCustomerSession } from '@/server/auth/customer-auth'
+import { isAllowedOrigin } from '@/server/validation/schemas'
 
 export async function POST(req: Request) {
   if (!isAllowedOrigin(req)) {

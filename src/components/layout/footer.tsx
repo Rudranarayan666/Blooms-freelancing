@@ -4,7 +4,7 @@ import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/components/shared/social-icons'
 import { site } from '@/lib/site'
 import { policies } from '@/lib/policies'
-import { getSiteContent } from '@/lib/data'
+import { getSiteContent } from '@/server/services/catalog-service'
 
 const shopLinks = [
   { label: 'Best Sellers', href: '/shop/best-seller' },

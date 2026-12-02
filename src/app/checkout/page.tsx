@@ -1,4 +1,4 @@
-import { getCustomerSession } from '@/lib/customer-auth'
+import { getCustomerSession } from '@/server/auth/customer-auth'
 import { CheckoutClient } from '@/features/checkout/components/checkout-client'
 import { redirect } from 'next/navigation'
 

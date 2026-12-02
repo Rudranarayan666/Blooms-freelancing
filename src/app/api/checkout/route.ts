@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
-import { createOrder } from '@/lib/orders'
-import { getCustomerSession } from '@/lib/customer-auth'
-import { getProductBySlug } from '@/lib/data'
-import { getClientIp, rateLimit } from '@/lib/rate-limit'
-import { checkoutPayloadSchema, isAllowedOrigin } from '@/lib/validation'
+import { createOrder } from '@/server/services/order-service'
+import { getCustomerSession } from '@/server/auth/customer-auth'
+import { getProductBySlug } from '@/server/services/catalog-service'
+import { getClientIp, rateLimit } from '@/server/security/rate-limit'
+import { checkoutPayloadSchema, isAllowedOrigin } from '@/server/validation/schemas'
 
 export async function POST(req: Request) {
   try {

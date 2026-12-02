@@ -10,7 +10,7 @@ import { Testimonials } from '@/features/catalog/components/testimonials'
 import { MapEmbed } from '@/components/shared/map-embed'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { Reveal } from '@/components/shared/reveal'
-import { getBestSellers, getCategories, getSiteContent } from '@/lib/data'
+import { getBestSellers, getCategories, getSiteContent } from '@/server/services/catalog-service'
 import { site } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'

@@ -1,6 +1,6 @@
 import 'server-only'
-import { connectToDatabase } from '@/lib/mongodb'
-import { CategoryModel, ProductModel } from '@/lib/models'
+import { connectToDatabase } from '@/server/database/mongodb'
+import { CategoryModel, ProductModel } from '@/server/database/models'
 import { isDbEnabled } from '@/lib/config'
 import { products as seedProducts } from '@/lib/products'
 import { categories as seedCategories } from '@/lib/categories'

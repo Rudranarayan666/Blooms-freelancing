@@ -16,7 +16,7 @@ import {
   getRelatedProducts,
   getCategoryBySlug,
   getProducts,
-} from '@/lib/data'
+} from '@/server/services/catalog-service'
 import { formatPrice } from '@/lib/products'
 import { site, whatsappLink, productInquiryMessage } from '@/lib/site'
 

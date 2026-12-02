@@ -1,6 +1,6 @@
 import 'dotenv/config'
-import { connectToDatabase } from '../lib/mongodb'
-import { ProductModel, CategoryModel, SiteContentModel } from '../lib/models'
+import { connectToDatabase } from '../src/server/database/mongodb'
+import { ProductModel, CategoryModel, SiteContentModel } from '../src/server/database/models'
 import { products as seedProducts } from '../lib/products'
 import { categories as seedCategories } from '../lib/categories'
 

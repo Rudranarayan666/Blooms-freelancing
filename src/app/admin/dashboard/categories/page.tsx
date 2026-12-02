@@ -1,5 +1,5 @@
 import { Pencil, Tag } from 'lucide-react'
-import { getCategories, getProducts } from '@/lib/data'
+import { getCategories, getProducts } from '@/server/services/catalog-service'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { CategoryForm } from '@/features/admin/components/category-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'

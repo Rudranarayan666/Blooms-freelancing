@@ -4,7 +4,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { ShopCatalog } from '@/features/catalog/components/shop-catalog'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
-import { getProducts, getCategories } from '@/lib/data'
+import { getProducts, getCategories } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
   title: 'Our Collection — Bloom Blossom',

@@ -1,5 +1,5 @@
 import { PackageOpen } from 'lucide-react'
-import { getOrders } from '@/lib/orders'
+import { getOrders } from '@/server/services/order-service'
 import { isDbEnabled } from '@/lib/config'
 import { formatPrice } from '@/lib/products'
 import { PageHeader } from '@/features/admin/components/page-header'

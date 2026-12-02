@@ -1,4 +1,4 @@
-import { getCategories, getSiteContent } from '@/lib/data'
+import { getCategories, getSiteContent } from '@/server/services/catalog-service'
 import { Header } from '@/components/layout/header'
 import { AnnouncementBar } from '@/components/layout/announcement-bar'
 

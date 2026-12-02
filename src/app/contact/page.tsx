@@ -15,7 +15,7 @@ export const metadata: Metadata = {
     "Get in touch with Bloom Blossom for handmade bouquets, hampers and custom gifts. Message us on WhatsApp, call, or email — we're happy to help.",
 }
 
-import { getSiteContent } from "@/lib/data"
+import { getSiteContent } from "@/server/services/catalog-service"
 
 export default async function ContactPage() {
   const content = await getSiteContent()

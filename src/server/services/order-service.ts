@@ -1,6 +1,6 @@
 import 'server-only'
-import { connectToDatabase } from '@/lib/mongodb'
-import { OrderModel } from '@/lib/models'
+import { connectToDatabase } from '@/server/database/mongodb'
+import { OrderModel } from '@/server/database/models'
 import { isDbEnabled } from '@/lib/config'
 import { type Order, type OrderItem, type OrderStatus, ORDER_STATUSES } from '@/types/order'
 

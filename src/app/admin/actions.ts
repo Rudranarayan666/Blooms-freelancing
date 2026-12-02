@@ -2,8 +2,8 @@
 
 import { redirect } from "next/navigation"
 import { headers } from "next/headers"
-import { checkPassword, createSession, destroySession } from "@/lib/admin-auth"
-import { getClientIp, rateLimit, getRemainingTime } from "@/lib/rate-limit"
+import { checkPassword, createSession, destroySession } from "@/server/auth/admin-auth"
+import { getClientIp, rateLimit, getRemainingTime } from "@/server/security/rate-limit"
 
 export type LoginState = { error?: string }
 

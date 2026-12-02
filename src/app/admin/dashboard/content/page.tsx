@@ -1,4 +1,4 @@
-import { getSiteContent } from '@/lib/data'
+import { getSiteContent } from '@/server/services/catalog-service'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { ContentForm } from '@/features/admin/components/content-form'
 

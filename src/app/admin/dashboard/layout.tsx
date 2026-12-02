@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { redirect } from "next/navigation"
-import { isAuthenticated } from "@/lib/admin-auth"
+import { isAuthenticated } from "@/server/auth/admin-auth"
 import { AdminSidebar } from "@/features/admin/components/sidebar"
 import { Toaster } from "@/components/ui/sonner"
 

@@ -1,3 +1,5 @@
+import 'server-only'
+
 const MAX_ENTRIES = 10_000
 const rateLimits = new Map<string, { count: number; expires: number }>()
 

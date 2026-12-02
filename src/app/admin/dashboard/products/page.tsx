@@ -1,6 +1,6 @@
 import Image from 'next/image'
 import { Pencil } from 'lucide-react'
-import { getProducts, getCategories } from '@/lib/data'
+import { getProducts, getCategories } from '@/server/services/catalog-service'
 import { formatPrice } from '@/lib/products'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { Badge } from '@/components/ui/badge'
