@@ -1,5 +1,5 @@
 import { Star } from 'lucide-react'
-import { Reveal } from '@/components/reveal'
+import { Reveal } from '@/components/shared/reveal'
 
 const testimonials = [
   {

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { AnimatePresence, motion } from 'framer-motion'
-import { WhatsAppIcon } from '@/components/whatsapp-icon'
+import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { SkyParticles } from '@/components/sky-particles'
 

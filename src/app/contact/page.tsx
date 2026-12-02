@@ -1,13 +1,13 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { Mail, MapPin, Phone } from "lucide-react"
-import { InstagramIcon, YoutubeIcon } from "@/components/social-icons"
+import { InstagramIcon, YoutubeIcon } from "@/components/shared/social-icons"
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from "@/lib/site"
 import { ContactForm } from "@/components/contact-form"
-import { MapEmbed } from "@/components/map-embed"
-import { SectionHeading } from "@/components/section-heading"
-import { WhatsAppIcon } from "@/components/whatsapp-icon"
-import { BackButton } from "@/components/back-button"
+import { MapEmbed } from "@/components/shared/map-embed"
+import { SectionHeading } from "@/components/shared/section-heading"
+import { WhatsAppIcon } from "@/components/shared/whatsapp-icon"
+import { BackButton } from "@/components/shared/back-button"
 
 export const metadata: Metadata = {
   title: "Contact Us",

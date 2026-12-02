@@ -1,14 +1,14 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { SiteHeader } from '@/components/site-header'
-import { Footer } from '@/components/footer'
-import { FloatingWhatsApp } from '@/components/whatsapp-button'
-import { WhatsAppIcon } from '@/components/whatsapp-icon'
-import { Reveal } from '@/components/reveal'
+import { SiteHeader } from '@/components/layout/site-header'
+import { Footer } from '@/components/layout/footer'
+import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
+import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
+import { Reveal } from '@/components/shared/reveal'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { getSiteContent } from '@/lib/data'
-import { BackButton } from '@/components/back-button'
+import { BackButton } from '@/components/shared/back-button'
 
 export const metadata: Metadata = {
   title: 'Our Story — Bloom Blossom',

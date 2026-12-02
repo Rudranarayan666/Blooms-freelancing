@@ -1,9 +1,9 @@
 import { Suspense } from 'react'
 import type { Metadata } from 'next'
-import { SiteHeader } from '@/components/site-header'
-import { Footer } from '@/components/footer'
+import { SiteHeader } from '@/components/layout/site-header'
+import { Footer } from '@/components/layout/footer'
 import { ShopCatalog } from '@/components/shop-catalog'
-import { FloatingWhatsApp } from '@/components/whatsapp-button'
+import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { getProducts, getCategories } from '@/lib/data'
 
 export const metadata: Metadata = {

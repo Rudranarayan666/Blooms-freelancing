@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import Image from 'next/image'
 import { MapPin, Phone, Mail } from 'lucide-react'
-import { InstagramIcon, YoutubeIcon } from '@/components/social-icons'
+import { InstagramIcon, YoutubeIcon } from '@/components/shared/social-icons'
 import { site } from '@/lib/site'
 import { policies } from '@/lib/policies'
 import { getSiteContent } from '@/lib/data'

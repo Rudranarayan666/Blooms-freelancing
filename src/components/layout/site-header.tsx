@@ -1,6 +1,6 @@
 import { getCategories, getSiteContent } from '@/lib/data'
-import { Header } from '@/components/header'
-import { AnnouncementBar } from '@/components/announcement-bar'
+import { Header } from '@/components/layout/header'
+import { AnnouncementBar } from '@/components/layout/announcement-bar'
 
 /** Server wrapper that loads live categories and feeds them to the client header. */
 export async function SiteHeader() {

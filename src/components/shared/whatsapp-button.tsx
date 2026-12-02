@@ -1,7 +1,7 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { WhatsAppIcon } from '@/components/whatsapp-icon'
+import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 
 /** Floating WhatsApp button shown on every public page (safe-area aware). */

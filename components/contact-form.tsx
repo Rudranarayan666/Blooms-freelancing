@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { WhatsAppIcon } from '@/components/whatsapp-icon'
+import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink } from '@/lib/site'
 
 export function ContactForm() {
