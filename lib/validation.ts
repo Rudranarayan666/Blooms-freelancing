@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { ORDER_STATUSES } from '@/lib/order-types'
+import { ORDER_STATUSES } from '@/types/order'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5MB
 const DATA_IMAGE_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i

@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
 import { isAuthenticated } from "@/lib/admin-auth"
-import { LoginForm } from "./login-form"
+import { LoginForm } from "@/features/admin/components/login-form"
 
 export const metadata: Metadata = {
   title: "Bloom Blossom Admin",

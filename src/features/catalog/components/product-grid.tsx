@@ -1,4 +1,4 @@
-import { ProductCard } from '@/components/product-card'
+import { ProductCard } from '@/features/catalog/components/product-card'
 import type { Product } from '@/lib/products'
 
 export function ProductGrid({ products }: { products: Product[] }) {

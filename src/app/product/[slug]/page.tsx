@@ -4,13 +4,13 @@ import { notFound } from 'next/navigation'
 import { Phone, ChevronRight } from 'lucide-react'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
-import { ProductGallery } from '@/components/product-gallery'
-import { ProductGrid } from '@/components/product-grid'
+import { ProductGallery } from '@/features/catalog/components/product-gallery'
+import { ProductGrid } from '@/features/catalog/components/product-grid'
 import { SectionHeading } from '@/components/shared/section-heading'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { BackButton } from '@/components/shared/back-button'
-import { AddToCart } from '@/components/cart/add-to-cart'
+import { AddToCart } from '@/features/cart/components/add-to-cart'
 import {
   getProductBySlug,
   getRelatedProducts,

@@ -6,7 +6,7 @@ import Image from 'next/image'
 import { AnimatePresence, motion } from 'framer-motion'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
-import { SkyParticles } from '@/components/sky-particles'
+import { SkyParticles } from '@/features/catalog/components/sky-particles'
 
 export function Hero({
   headline = 'Flowers, Crafted by Hand. Gifts, Made with Love.',

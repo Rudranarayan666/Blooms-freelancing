@@ -3,8 +3,8 @@ import { Package, Tag, ShoppingBag, ArrowUpRight, Sparkles } from 'lucide-react'
 import { getProducts, getCategories } from '@/lib/data'
 import { getOrders } from '@/lib/orders'
 import { isDbEnabled } from '@/lib/config'
-import { PageHeader } from './page-header'
-import { SeedButton } from './seed-button'
+import { PageHeader } from '@/features/admin/components/page-header'
+import { SeedButton } from '@/features/admin/components/seed-button'
 
 export const dynamic = 'force-dynamic'
 

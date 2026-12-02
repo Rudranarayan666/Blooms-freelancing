@@ -10,8 +10,8 @@ import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { categories as seedCategories, type Category } from '@/lib/categories'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
 import { cn } from '@/lib/utils'
-import { CartButton } from '@/components/cart/cart-button'
-import { AuthModal } from '@/components/auth-modal'
+import { CartButton } from '@/features/cart/components/cart-button'
+import { AuthModal } from '@/features/auth/components/auth-modal'
 
 const navLinks = [
   { label: 'Home', href: '/' },

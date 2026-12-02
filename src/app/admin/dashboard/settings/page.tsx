@@ -1,7 +1,7 @@
 import { site } from "@/lib/site"
-import { PageHeader } from "../page-header"
-import { SaveButton } from "../save-button"
-import { SettingsToggles } from "./toggles"
+import { PageHeader } from "@/features/admin/components/page-header"
+import { SaveButton } from "@/features/admin/components/save-button"
+import { SettingsToggles } from "@/features/admin/components/settings-toggles"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 

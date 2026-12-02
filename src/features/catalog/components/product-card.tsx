@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { motion } from 'framer-motion'
 import { ShoppingBag } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
-import { useCart } from '@/components/cart/cart-context'
+import { useCart } from '@/features/cart/cart-context'
 import { type Product, formatPrice } from '@/lib/products'
 import { whatsappLink, productInquiryMessage } from '@/lib/site'
 

@@ -9,8 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ORDER_STATUSES, type OrderStatus } from '@/lib/order-types'
-import { updateOrderStatus } from '../actions'
+import { ORDER_STATUSES, type OrderStatus } from '@/types/order'
+import { updateOrderStatus } from '@/app/admin/dashboard/actions'
 
 const LABELS: Record<OrderStatus, string> = {
   pending: 'Pending',

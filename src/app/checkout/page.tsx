@@ -1,5 +1,5 @@
 import { getCustomerSession } from '@/lib/customer-auth'
-import { CheckoutClient } from './checkout-client'
+import { CheckoutClient } from '@/features/checkout/components/checkout-client'
 import { redirect } from 'next/navigation'
 
 export const metadata = {

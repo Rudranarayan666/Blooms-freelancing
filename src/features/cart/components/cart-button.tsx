@@ -1,7 +1,7 @@
 "use client"
 
 import { ShoppingBag } from "lucide-react"
-import { useCart } from "./cart-context"
+import { useCart } from "../cart-context"
 
 export function CartButton() {
   const { count, open } = useCart()

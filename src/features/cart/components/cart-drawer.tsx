@@ -10,7 +10,7 @@ import {
   SheetTitle,
   SheetFooter,
 } from "@/components/ui/sheet"
-import { useCart } from "./cart-context"
+import { useCart } from "../cart-context"
 import { formatPrice } from "@/lib/products"
 
 export function CartDrawer() {

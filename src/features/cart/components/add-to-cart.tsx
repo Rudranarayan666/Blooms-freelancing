@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { Minus, Plus, ShoppingBag } from "lucide-react"
-import { useCart } from "./cart-context"
+import { useCart } from "../cart-context"
 
 type AddToCartProps = {
   slug: string

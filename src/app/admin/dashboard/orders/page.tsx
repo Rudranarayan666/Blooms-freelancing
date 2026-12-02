@@ -2,8 +2,8 @@ import { PackageOpen } from 'lucide-react'
 import { getOrders } from '@/lib/orders'
 import { isDbEnabled } from '@/lib/config'
 import { formatPrice } from '@/lib/products'
-import { PageHeader } from '../page-header'
-import { StatusSelect } from './status-select'
+import { PageHeader } from '@/features/admin/components/page-header'
+import { StatusSelect } from '@/features/admin/components/status-select'
 
 export const dynamic = 'force-dynamic'
 

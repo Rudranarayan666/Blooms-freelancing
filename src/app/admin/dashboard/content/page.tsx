@@ -1,6 +1,6 @@
 import { getSiteContent } from '@/lib/data'
-import { PageHeader } from '../page-header'
-import { ContentForm } from './content-form'
+import { PageHeader } from '@/features/admin/components/page-header'
+import { ContentForm } from '@/features/admin/components/content-form'
 
 export const dynamic = 'force-dynamic'
 

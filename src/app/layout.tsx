@@ -2,8 +2,8 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Playfair_Display, Poppins } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
-import { CartProvider } from '@/components/cart/cart-context'
-import { CartDrawer } from '@/components/cart/cart-drawer'
+import { CartProvider } from '@/features/cart/cart-context'
+import { CartDrawer } from '@/features/cart/components/cart-drawer'
 import './globals.css'
 
 const playfair = Playfair_Display({

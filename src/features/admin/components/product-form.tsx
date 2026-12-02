@@ -18,9 +18,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
-import type { Product } from '@/lib/products'
-import type { Category } from '@/lib/categories'
-import { saveProduct } from '../actions'
+import type { Product, Category } from '@/types/catalog'
+import { saveProduct } from '@/app/admin/dashboard/actions'
 
 function fileToDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {

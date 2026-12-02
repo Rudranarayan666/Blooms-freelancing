@@ -3,10 +3,10 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
-import { useCart } from '@/components/cart/cart-context'
-import { AuthModal } from '@/components/auth-modal'
+import { useCart } from '@/features/cart/cart-context'
+import { AuthModal } from '@/features/auth/components/auth-modal'
 import { formatPrice } from '@/lib/products'
-import type { CustomerSession } from '@/lib/customer-auth'
+import type { CustomerSession } from '@/types/auth'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
 

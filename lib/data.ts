@@ -2,6 +2,7 @@ import 'server-only'
 import { connectToDatabase } from '@/lib/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel } from '@/lib/models'
 import { isDbEnabled } from '@/lib/config'
+import type { SiteContent } from '@/types/site'
 import {
   products as seedProducts,
   type Product,
@@ -110,18 +111,7 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
 
 /* --------------------------- Site content --------------------------- */
 
-export type SiteContent = {
-  heroHeadline: string
-  heroSubtext: string
-  aboutTitle: string
-  aboutBody: string
-  announcement: string
-  announcementEnabled?: boolean
-  banners?: string[]
-  contactPhone: string
-  contactEmail: string
-  contactAddress: string
-}
+export type { SiteContent }
 
 export const defaultSiteContent: SiteContent = {
   heroHeadline: 'Handmade bouquets & gifts, crafted with love',

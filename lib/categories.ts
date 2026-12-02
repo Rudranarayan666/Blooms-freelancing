@@ -1,14 +1,5 @@
-export type Category = {
-  slug: string
-  /** Full display label exactly as the client uses it (now with emojis). */
-  label: string
-  /** Label without emojis, for compact contexts. */
-  name: string
-  icon?: string
-  blurb: string
-  seoTitle?: string
-  seoDescription?: string
-}
+import type { Category } from '@/types/catalog'
+export type { Category }
 
 export const categories: Category[] = [
   {

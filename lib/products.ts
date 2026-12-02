@@ -1,23 +1,5 @@
-export type Availability = 'in-stock' | 'made-to-order'
-
-export type Product = {
-  slug: string
-  name: string
-  price: number
-  images: string[]
-  /** Category slugs — a product can belong to several. */
-  categories: string[]
-  description: string
-  productDetails?: string[]
-  pleaseNote?: string
-  availability: Availability
-  bestSeller?: boolean
-  inStock?: boolean
-  stockQuantity?: number
-  originalPrice?: number
-  seoTitle?: string
-  seoDescription?: string
-}
+import type { Availability, Product } from '@/types/catalog'
+export type { Availability, Product }
 
 export const products: Product[] = [
   {

@@ -1,8 +1,8 @@
 import { Pencil, Tag } from 'lucide-react'
 import { getCategories, getProducts } from '@/lib/data'
-import { PageHeader } from '../page-header'
-import { CategoryForm } from './category-form'
-import { DeleteButton } from '../delete-button'
+import { PageHeader } from '@/features/admin/components/page-header'
+import { CategoryForm } from '@/features/admin/components/category-form'
+import { DeleteButton } from '@/features/admin/components/delete-button'
 import { deleteCategory } from '../actions'
 
 export const dynamic = 'force-dynamic'

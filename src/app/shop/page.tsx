@@ -2,7 +2,7 @@ import { Suspense } from 'react'
 import type { Metadata } from 'next'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
-import { ShopCatalog } from '@/components/shop-catalog'
+import { ShopCatalog } from '@/features/catalog/components/shop-catalog'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { getProducts, getCategories } from '@/lib/data'
 

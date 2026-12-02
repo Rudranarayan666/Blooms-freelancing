@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth'
 import { X, Loader2 } from 'lucide-react'
-import { getFirebaseAuth } from '@/lib/firebase-client'
+import { getFirebaseAuth } from '@/features/auth/firebase-client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 
