@@ -22,7 +22,7 @@ export async function uploadImage(dataUrl: string, folder = 'bloom-blossom'): Pr
   const result = await cloudinary.uploader.upload(dataUrl, {
     folder,
     resource_type: 'image',
-    transformation: [{ width: 1200, height: 1200, crop: 'limit' }, { quality: 'auto' }],
+    transformation: [{ width: 1200, height: 1200, crop: 'limit' }, { quality: 'auto', fetch_format: 'auto' }],
   })
   console.log(`[Cloudinary] Upload complete! URL: ${result.secure_url}`)
   return result.secure_url

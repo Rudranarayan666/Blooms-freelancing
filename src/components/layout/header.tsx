@@ -46,8 +46,8 @@ export function Header({ categories = [] }: { categories?: Category[] }) {
             alt="Bloom Blossom logo"
             width={44}
             height={44}
+            sizes="44px"
             className="h-10 w-10 rounded-full object-cover md:h-11 md:w-11"
-            priority
           />
           <span className="font-serif text-xl font-semibold tracking-tight text-foreground md:text-2xl">
             Bloom Blossom

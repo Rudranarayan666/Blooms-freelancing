@@ -45,20 +45,21 @@ export function Hero({
       onMouseLeave={() => setPaused(false)}
     >
       {/* Slides */}
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         <motion.div
           key={index}
-          initial={{ opacity: 0, scale: 1.04 }}
+          initial={{ opacity: 0, scale: 1.02 }}
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.9, ease: 'easeOut' }}
+          transition={{ duration: 0.7, ease: 'easeOut' }}
           className="absolute inset-0"
         >
           <Image
             src={slides[index].src}
             alt={slides[index].alt}
             fill
-            priority
+            priority={index === 0}
+            fetchPriority={index === 0 ? 'high' : undefined}
             sizes="100vw"
             className="object-cover"
           />

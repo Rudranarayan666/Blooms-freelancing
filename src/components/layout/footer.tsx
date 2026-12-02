@@ -32,6 +32,7 @@ export async function Footer() {
             alt="Bloom Blossom logo"
             width={72}
             height={72}
+            sizes="72px"
             className="h-16 w-16 rounded-full object-cover"
           />
           <p className="mt-3 font-serif text-2xl font-semibold text-foreground">
