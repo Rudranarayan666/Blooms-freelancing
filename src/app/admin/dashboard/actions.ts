@@ -1,0 +1,101 @@
+'use server'
+
+import { revalidatePath, updateTag } from 'next/cache'
+import { isAuthenticated } from '@/server/auth/admin-auth'
+import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
+import {
+  removeCategoryBySlug,
+  removeProductBySlug,
+  seedCatalogAction,
+  setOrderStatus,
+  upsertCategoryFromForm,
+  upsertProductFromForm,
+  upsertSiteContentFromForm,
+  type ActionResult,
+} from '@/server/services/admin-service'
+
+async function ensureAdmin() {
+  if (!(await isAuthenticated())) {
+    throw new Error('Not authorized')
+  }
+}
+
+function revalidateStore() {
+  revalidatePath('/')
+  revalidatePath('/shop')
+  revalidatePath('/shop/[category]', 'page')
+  revalidatePath('/admin/dashboard', 'layout')
+}
+
+export async function saveProduct(formData: FormData): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await upsertProductFromForm(formData)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+    if (res.slug) revalidatePath(`/product/${res.slug}`)
+  }
+  return res
+}
+
+export async function deleteProduct(slug: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await removeProductBySlug(slug)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+    revalidatePath(`/product/${slug}`)
+  }
+  return res
+}
+
+export async function saveCategory(formData: FormData): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await upsertCategoryFromForm(formData)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
+  return res
+}
+
+export async function deleteCategory(slug: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await removeCategoryBySlug(slug)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
+  return res
+}
+
+export async function saveSiteContent(formData: FormData): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await upsertSiteContentFromForm(formData)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.siteContent)
+    revalidatePath('/')
+    revalidatePath('/about')
+    revalidatePath('/contact')
+    revalidatePath('/shop')
+  }
+  return res
+}
+
+export async function updateOrderStatus(orderNumber: string, status: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await setOrderStatus(orderNumber, status)
+  if (res.ok) revalidatePath('/admin/dashboard/orders')
+  return res
+}
+
+export async function runSeed(): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await seedCatalogAction()
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
+  return res
+}

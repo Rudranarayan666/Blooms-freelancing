@@ -1,0 +1,153 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  /* Storefront palette tokens */
+  --color-brand: var(--brand);
+  --color-brand-dark: var(--brand-dark);
+  --color-blush: var(--blush);
+  --color-blush-soft: var(--blush-soft);
+  --color-blush-banner: var(--blush-banner);
+  --color-plum: var(--plum);
+  --color-cta: var(--cta);
+  --color-cta-hover: var(--cta-hover);
+  --color-sale: var(--sale);
+  --color-gold: var(--gold);
+  --color-whatsapp: var(--whatsapp);
+  --color-bg-alt: var(--bg-alt);
+
+  --font-sans: var(--font-assistant), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-assistant), ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  --radius-sm: 0.25rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-3xl: 1.5rem;
+
+  --shadow-soft: 0 2px 10px rgba(18, 18, 18, 0.05);
+  --shadow-soft-lg: 0 12px 32px rgba(18, 18, 18, 0.12);
+}
+
+:root {
+  color-scheme: light;
+
+  --background: #ffffff;
+  --foreground: #121212;
+  --card: #ffffff;
+  --card-foreground: #121212;
+  --popover: #ffffff;
+  --popover-foreground: #121212;
+
+  --primary: #121212;
+  --primary-foreground: #ffffff;
+  --secondary: #f6ebf1;
+  --secondary-foreground: #121212;
+  --muted: #f6ebf1;
+  --muted-foreground: #5c5358;
+  --accent: #f8dce8;
+  --accent-foreground: #54263d;
+  --destructive: #c9184a;
+
+  --border: #eadce3;
+  --input: #dcd0d6;
+  --ring: #121212;
+
+  --radius: 0.5rem;
+
+  /* Bold Petals-aligned retail tokens for Bloom Blossom */
+  --brand: #121212;
+  --brand-dark: #000000;
+  --blush: #f6ebf1;
+  --blush-soft: #fdf4f7;
+  --blush-banner: #f8dce8;
+  --plum: #54263d;
+  --cta: #e5005a;
+  --cta-hover: #c4004d;
+  --sale: #e5005a;
+  --gold: #8c2d4f;
+  --whatsapp: #25d366;
+  --bg-alt: #f6ebf1;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    overflow-x: clip;
+  }
+}
+
+@utility shadow-soft {
+  box-shadow: var(--shadow-soft);
+}
+@utility shadow-soft-lg {
+  box-shadow: var(--shadow-soft-lg);
+}
+
+/* Hide scrollbar for horizontal shelves and chips */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@utility right-safe {
+  right: max(1rem, env(safe-area-inset-right));
+}
+@utility bottom-safe {
+  bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+@keyframes marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 28s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
