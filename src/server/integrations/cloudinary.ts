@@ -1,6 +1,6 @@
 import 'server-only'
 import { v2 as cloudinary } from 'cloudinary'
-import { isCloudinaryEnabled } from '@/lib/config'
+import { isCloudinaryEnabled } from '@/config/env'
 
 if (isCloudinaryEnabled()) {
   cloudinary.config({

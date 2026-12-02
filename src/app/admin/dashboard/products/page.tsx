@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import { Pencil } from 'lucide-react'
 import { getProducts, getCategories } from '@/server/services/catalog-service'
-import { formatPrice } from '@/lib/products'
+import { formatPrice } from '@/lib/format'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { Badge } from '@/components/ui/badge'
 import { ProductForm } from '@/features/admin/components/product-form'

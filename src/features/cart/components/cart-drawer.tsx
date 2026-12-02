@@ -11,7 +11,7 @@ import {
   SheetFooter,
 } from "@/components/ui/sheet"
 import { useCart } from "../cart-context"
-import { formatPrice } from "@/lib/products"
+import { formatPrice } from "@/lib/format"
 
 export function CartDrawer() {
   const { items, isOpen, close, setQty, removeItem, subtotal, count } = useCart()

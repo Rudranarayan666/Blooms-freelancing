@@ -1,4 +1,4 @@
-import { site } from '@/lib/site'
+import { site } from '@/config/site'
 import { cn } from '@/lib/utils'
 
 export function MapEmbed({ className }: { className?: string }) {

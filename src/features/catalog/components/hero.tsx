@@ -5,7 +5,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { AnimatePresence, motion } from 'framer-motion'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
-import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
+import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
 import { SkyParticles } from '@/features/catalog/components/sky-particles'
 
 export function Hero({

@@ -1,4 +1,4 @@
-import { site } from "@/lib/site"
+import { site } from "@/config/site"
 import { PageHeader } from "@/features/admin/components/page-header"
 import { SaveButton } from "@/features/admin/components/save-button"
 import { SettingsToggles } from "@/features/admin/components/settings-toggles"

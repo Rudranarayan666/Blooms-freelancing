@@ -1,9 +1,8 @@
 import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel } from '@/server/database/models'
-import { isDbEnabled } from '@/lib/config'
-import { products as seedProducts } from '@/lib/products'
-import { categories as seedCategories } from '@/lib/categories'
+import { isDbEnabled } from '@/config/env'
+import { products as seedProducts, categories as seedCategories } from '@/server/seed/catalog-data'
 
 /**
  * Upserts the bundled seed catalogue into MongoDB. Safe to run multiple times —

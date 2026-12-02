@@ -1,7 +1,7 @@
 import 'server-only'
 import { cert, getApp, getApps, initializeApp } from 'firebase-admin/app'
 import { getAuth } from 'firebase-admin/auth'
-import { isFirebaseAdminEnabled } from '@/lib/config'
+import { isFirebaseAdminEnabled } from '@/config/env'
 
 function getAdminApp() {
   if (!isFirebaseAdminEnabled()) return null

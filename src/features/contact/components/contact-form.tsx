@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
-import { whatsappLink } from '@/lib/site'
+import { whatsappLink } from '@/config/site'
 
 export function ContactForm() {
   const [name, setName] = useState('')

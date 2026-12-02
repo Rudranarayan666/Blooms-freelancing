@@ -1,13 +1,14 @@
 import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel } from '@/server/database/models'
-import { isDbEnabled } from '@/lib/config'
-import type { SiteContent } from '@/types/site'
+import { isDbEnabled } from '@/config/env'
 import {
   products as seedProducts,
-  type Product,
-} from '@/lib/products'
-import { categories as seedCategories, type Category } from '@/lib/categories'
+  categories as seedCategories,
+  defaultSiteContent,
+} from '@/server/seed/catalog-data'
+import type { Product, Category } from '@/types/catalog'
+import type { SiteContent } from '@/types/site'
 
 /**
  * Every getter below tries MongoDB first (when MONGODB_URI is set) and falls
@@ -112,21 +113,7 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
 /* --------------------------- Site content --------------------------- */
 
 export type { SiteContent }
-
-export const defaultSiteContent: SiteContent = {
-  heroHeadline: 'Handmade bouquets & gifts, crafted with love',
-  heroSubtext:
-    'Fresh flowers, chocolate bouquets, hampers and more — handcrafted in Mumbra Kausa and delivered with care.',
-  aboutTitle: 'Crafted with patience, delivered with love',
-  aboutBody:
-    'Bloom Blossom began as a small home boutique in Mumbra Kausa with a simple belief: every gift should feel personal. Today we handcraft bouquets, hampers, and keepsakes for birthdays, weddings, and every little celebration in between.',
-  announcement: 'Free delivery on orders above ₹999 in Mumbra & Kausa',
-  announcementEnabled: true,
-  banners: [],
-  contactPhone: '7208912982',
-  contactEmail: 'bloomblossom.customercare@gmail.com',
-  contactAddress: 'Bloom Blossom, Halima Apt, 104, Near Gazi Tower, Kismat Colony, Mumbra Kausa, Thane – 400612',
-}
+export { defaultSiteContent }
 
 export async function getSiteContent(): Promise<SiteContent> {
   if (!isDbEnabled()) return defaultSiteContent

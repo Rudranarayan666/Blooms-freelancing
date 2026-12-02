@@ -1,7 +1,7 @@
 import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel, OrderModel } from '@/server/database/models'
-import { isDbEnabled } from '@/lib/config'
+import { isDbEnabled } from '@/config/env'
 import { uploadImage } from '@/server/integrations/cloudinary'
 import { seedDatabase } from '@/server/seed/seed-service'
 import { isSafeImageSource, orderStatusSchema } from '@/server/validation/schemas'

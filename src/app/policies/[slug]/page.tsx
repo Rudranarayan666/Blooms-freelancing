@@ -2,7 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { ChevronRight } from "lucide-react"
-import { policies, getPolicy } from "@/lib/policies"
+import { policies, getPolicy } from "@/config/policies"
 
 export function generateStaticParams() {
   return policies.map((p) => ({ slug: p.slug }))

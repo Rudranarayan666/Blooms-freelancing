@@ -7,8 +7,8 @@ import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Search, Menu, X, ChevronDown, User } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
-import { categories as seedCategories, type Category } from '@/lib/categories'
-import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
+import type { Category } from '@/types/catalog'
+import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
 import { cn } from '@/lib/utils'
 import { CartButton } from '@/features/cart/components/cart-button'
 import { AuthModal } from '@/features/auth/components/auth-modal'
@@ -20,7 +20,7 @@ const navLinks = [
   { label: 'Contact', href: '/contact' },
 ]
 
-export function Header({ categories = seedCategories }: { categories?: Category[] }) {
+export function Header({ categories = [] }: { categories?: Category[] }) {
   const router = useRouter()
   const [menuOpen, setMenuOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)

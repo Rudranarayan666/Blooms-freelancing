@@ -1,7 +1,7 @@
 import { PackageOpen } from 'lucide-react'
 import { getOrders } from '@/server/services/order-service'
-import { isDbEnabled } from '@/lib/config'
-import { formatPrice } from '@/lib/products'
+import { isDbEnabled } from '@/config/env'
+import { formatPrice } from '@/lib/format'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { StatusSelect } from '@/features/admin/components/status-select'
 

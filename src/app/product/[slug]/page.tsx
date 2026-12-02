@@ -17,8 +17,8 @@ import {
   getCategoryBySlug,
   getProducts,
 } from '@/server/services/catalog-service'
-import { formatPrice } from '@/lib/products'
-import { site, whatsappLink, productInquiryMessage } from '@/lib/site'
+import { formatPrice } from '@/lib/format'
+import { site, whatsappLink, productInquiryMessage } from '@/config/site'
 
 export async function generateStaticParams() {
   const products = await getProducts()

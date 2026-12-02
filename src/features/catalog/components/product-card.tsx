@@ -6,8 +6,9 @@ import { motion } from 'framer-motion'
 import { ShoppingBag } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { useCart } from '@/features/cart/cart-context'
-import { type Product, formatPrice } from '@/lib/products'
-import { whatsappLink, productInquiryMessage } from '@/lib/site'
+import type { Product } from '@/types/catalog'
+import { formatPrice } from '@/lib/format'
+import { whatsappLink, productInquiryMessage } from '@/config/site'
 
 import { cn } from '@/lib/utils'
 

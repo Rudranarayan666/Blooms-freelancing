@@ -6,13 +6,12 @@ import { Search } from 'lucide-react'
 import { CategoryChips } from '@/features/catalog/components/category-chips'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
-import { products as seedProducts, type Product } from '@/lib/products'
-import { categories as seedCategories, type Category } from '@/lib/categories'
-import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/lib/site'
+import type { Product, Category } from '@/types/catalog'
+import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
 
 export function ShopCatalog({
-  products = seedProducts,
-  categories = seedCategories,
+  products = [],
+  categories = [],
 }: {
   products?: Product[]
   categories?: Category[]

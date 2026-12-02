@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { categories as seedCategories, type Category } from '@/lib/categories'
+import type { Category } from '@/types/catalog'
 import { cn } from '@/lib/utils'
 
 type CategoryChipsProps = {
@@ -18,7 +18,7 @@ type CategoryChipsProps = {
 export function CategoryChips({
   active,
   onSelect,
-  categories = seedCategories,
+  categories = [],
   className,
 }: CategoryChipsProps) {
   const router = useRouter()

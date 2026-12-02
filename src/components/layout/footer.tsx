@@ -2,8 +2,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/components/shared/social-icons'
-import { site } from '@/lib/site'
-import { policies } from '@/lib/policies'
+import { site } from '@/config/site'
+import { policies } from '@/config/policies'
 import { getSiteContent } from '@/server/services/catalog-service'
 
 const shopLinks = [

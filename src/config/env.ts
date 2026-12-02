@@ -1,3 +1,5 @@
+import 'server-only'
+
 /**
  * Central feature-flag helpers. The whole app is designed to run with seed data
  * so it previews perfectly, and transparently switches to the live services as

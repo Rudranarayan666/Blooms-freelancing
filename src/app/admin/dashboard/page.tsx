@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { Package, Tag, ShoppingBag, ArrowUpRight, Sparkles } from 'lucide-react'
 import { getProducts, getCategories } from '@/server/services/catalog-service'
 import { getOrders } from '@/server/services/order-service'
-import { isDbEnabled } from '@/lib/config'
+import { isDbEnabled } from '@/config/env'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { SeedButton } from '@/features/admin/components/seed-button'
 
