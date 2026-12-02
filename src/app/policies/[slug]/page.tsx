@@ -1,8 +1,11 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { notFound } from "next/navigation"
-import { ChevronRight } from "lucide-react"
-import { policies, getPolicy } from "@/config/policies"
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { ChevronRight } from 'lucide-react'
+import { policies, getPolicy } from '@/config/policies'
+import { SiteHeader } from '@/components/layout/site-header'
+import { Footer } from '@/components/layout/footer'
+import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 
 export function generateStaticParams() {
   return policies.map((p) => ({ slug: p.slug }))
@@ -15,9 +18,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params
   const policy = getPolicy(slug)
-  if (!policy) return { title: "Policy" }
+  if (!policy) return { title: 'Policy — Bloom Blossom' }
   return {
-    title: policy.title,
+    title: `${policy.title} — Bloom Blossom`,
     description: `${policy.title} for Bloom Blossom handmade bouquets and gifts.`,
   }
 }
@@ -32,67 +35,83 @@ export default async function PolicyPage({
   if (!policy) notFound()
 
   return (
-    <div className="bg-background">
-      <div className="mx-auto max-w-3xl px-4 py-14 md:py-20">
-        <nav className="flex items-center gap-1 text-sm text-muted-foreground" aria-label="Breadcrumb">
-          <Link href="/" className="transition-colors hover:text-primary">
-            Home
-          </Link>
-          <ChevronRight className="h-4 w-4" aria-hidden />
-          <span className="text-foreground">{policy.title}</span>
-        </nav>
-
-        <header className="mt-6 border-b border-border pb-8">
-          <h1 className="text-balance font-serif text-4xl text-foreground md:text-5xl">{policy.title}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">Last updated: {policy.lastUpdated}</p>
-        </header>
-
-        <article className="mt-10 flex flex-col gap-10">
-          {policy.sections.map((section, i) => (
-            <section key={i}>
-              {section.heading ? (
-                <h2 className="font-serif text-xl text-foreground md:text-2xl">{section.heading}</h2>
-              ) : null}
-              <div className="mt-3 flex flex-col gap-4">
-                {section.body.map((p, j) => (
-                  <p key={j} className="leading-relaxed text-muted-foreground">
-                    {p}
-                  </p>
-                ))}
-              </div>
-            </section>
-          ))}
-        </article>
-
-        <div className="mt-14 rounded-2xl border border-border bg-secondary/40 p-6 text-center">
-          <p className="text-pretty leading-relaxed text-muted-foreground">
-            Have a question about this policy? We&apos;re always happy to help.
-          </p>
-          <Link
-            href="/contact"
-            className="mt-4 inline-flex items-center justify-center rounded-full bg-primary px-6 py-3 font-medium text-primary-foreground transition-transform hover:scale-[1.02]"
+    <>
+      <SiteHeader />
+      <main className="bg-white">
+        <div className="mx-auto max-w-3xl px-4 py-10 md:py-16">
+          <nav
+            className="flex items-center gap-1.5 text-xs text-muted-foreground sm:text-sm"
+            aria-label="Breadcrumb"
           >
-            Contact us
-          </Link>
-        </div>
+            <Link href="/" className="hover:text-foreground">
+              Home
+            </Link>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+            <span className="text-foreground">{policy.title}</span>
+          </nav>
 
-        <div className="mt-12 border-t border-border pt-8">
-          <h3 className="font-serif text-lg text-foreground">More policies</h3>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {policies
-              .filter((p) => p.slug !== policy.slug)
-              .map((p) => (
-                <Link
-                  key={p.slug}
-                  href={`/policies/${p.slug}`}
-                  className="rounded-full border border-border bg-card px-4 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
-                >
-                  {p.title}
-                </Link>
-              ))}
+          <header className="mt-5 border-b border-border pb-6">
+            <h1 className="text-2xl font-normal tracking-tight text-foreground sm:text-4xl">
+              {policy.title}
+            </h1>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Last updated: {policy.lastUpdated}
+            </p>
+          </header>
+
+          <article className="mt-8 flex flex-col gap-8">
+            {policy.sections.map((section, i) => (
+              <section key={i}>
+                {section.heading ? (
+                  <h2 className="text-lg font-semibold text-foreground sm:text-xl">
+                    {section.heading}
+                  </h2>
+                ) : null}
+                <div className="mt-2.5 flex flex-col gap-3">
+                  {section.body.map((p, j) => (
+                    <p key={j} className="text-sm leading-relaxed text-foreground/80 sm:text-[15px]">
+                      {p}
+                    </p>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </article>
+
+          <div className="mt-12 bg-blush-soft p-6 text-center">
+            <p className="text-sm leading-relaxed text-foreground/85 text-pretty">
+              Have a question about this policy? Message our Thane boutique team anytime.
+            </p>
+            <Link
+              href="/contact"
+              className="mt-4 inline-flex items-center justify-center rounded-full bg-foreground px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-black/85"
+            >
+              Contact us
+            </Link>
+          </div>
+
+          <div className="mt-10 border-t border-border pt-7">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-foreground">
+              More policies
+            </h3>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {policies
+                .filter((p) => p.slug !== policy.slug)
+                .map((p) => (
+                  <Link
+                    key={p.slug}
+                    href={`/policies/${p.slug}`}
+                    className="rounded-full border border-border bg-white px-4 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+                  >
+                    {p.title}
+                  </Link>
+                ))}
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+      </main>
+      <Footer />
+      <FloatingWhatsApp />
+    </>
   )
 }

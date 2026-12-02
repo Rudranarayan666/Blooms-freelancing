@@ -1,14 +1,27 @@
-import { getCategories, getSiteContent } from '@/server/services/catalog-service'
-import { Header } from '@/components/layout/header'
+import { getCategories, getProducts, getSiteContent } from '@/server/services/catalog-service'
+import { Header, type SearchProductSummary } from '@/components/layout/header'
 import { AnnouncementBar } from '@/components/layout/announcement-bar'
 
-/** Server wrapper that loads live categories and feeds them to the client header. */
+/** Server wrapper that places the Header above the Announcement Bar with lightweight search data. */
 export async function SiteHeader() {
-  const [categories, content] = await Promise.all([getCategories(), getSiteContent()])
+  const [categories, allProducts, content] = await Promise.all([
+    getCategories(),
+    getProducts(),
+    getSiteContent(),
+  ])
+
+  const searchProducts: SearchProductSummary[] = allProducts.map((p) => ({
+    slug: p.slug,
+    name: p.name,
+    price: p.price,
+    image: p.images[0] || '/products/red-rose-bouquet.png',
+    categories: p.categories,
+  }))
+
   return (
     <>
-      {content.announcementEnabled && content.announcement && <AnnouncementBar text={content.announcement} />}
-      <Header categories={categories} />
+      <Header categories={categories} searchProducts={searchProducts} />
+      {content.announcementEnabled && <AnnouncementBar text={content.announcement} />}
     </>
   )
 }
