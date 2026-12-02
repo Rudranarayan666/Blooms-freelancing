@@ -1,12 +1,10 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { AnimatePresence, motion } from 'framer-motion'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
-import { SkyParticles } from '@/features/catalog/components/sky-particles'
 
 export function Hero({
   headline = 'Flowers, Crafted by Hand. Gifts, Made with Love.',
@@ -17,26 +15,24 @@ export function Hero({
   subtext?: string
   banners?: string[]
 }) {
-  const slides = banners.length > 0 
-    ? banners.map(b => ({ src: b, alt: headline }))
-    : [
-        { src: '/products/red-rose-bouquet.png', alt: 'Handmade red rose bouquet' },
-        { src: '/products/chocolate-bouquet.png', alt: 'Premium chocolate bouquet' },
-        { src: '/products/pink-bouquet.png', alt: 'Blush pink flower bouquet' },
-      ]
+  const slides =
+    banners.length > 0
+      ? banners.map((b) => ({ src: b, alt: headline }))
+      : [
+          { src: '/products/red-rose-bouquet.png', alt: 'Handmade red rose bouquet' },
+          { src: '/products/chocolate-bouquet.png', alt: 'Premium chocolate bouquet' },
+          { src: '/products/pink-bouquet.png', alt: 'Blush pink flower bouquet' },
+        ]
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
-    if (paused) return
-    timer.current = setInterval(() => {
+    if (paused || slides.length <= 1) return
+    const timer = setInterval(() => {
       setIndex((i) => (i + 1) % slides.length)
     }, 5000)
-    return () => {
-      if (timer.current) clearInterval(timer.current)
-    }
-  }, [paused])
+    return () => clearInterval(timer)
+  }, [paused, slides.length])
 
   return (
     <section
@@ -44,42 +40,38 @@ export function Hero({
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
-      {/* Slides */}
-      <AnimatePresence initial={false}>
-        <motion.div
-          key={index}
-          initial={{ opacity: 0, scale: 1.02 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.7, ease: 'easeOut' }}
-          className="absolute inset-0"
-        >
-          <Image
-            src={slides[index].src}
-            alt={slides[index].alt}
-            fill
-            priority={index === 0}
-            fetchPriority={index === 0 ? 'high' : undefined}
-            sizes="100vw"
-            className="object-cover"
-          />
-        </motion.div>
-      </AnimatePresence>
+      {/* Slides — active slide 0 renders immediately for fast mobile LCP */}
+      <div className="absolute inset-0">
+        {slides.map((slide, i) => {
+          const isActive = i === index
+          if (i !== 0 && !isActive) return null
+          return (
+            <div
+              key={`${slide.src}-${i}`}
+              className={`absolute inset-0 transition-opacity duration-700 ease-out ${
+                isActive ? 'opacity-100' : 'pointer-events-none opacity-0'
+              }`}
+            >
+              <Image
+                src={slide.src}
+                alt={slide.alt}
+                fill
+                priority={i === 0}
+                fetchPriority={i === 0 ? 'high' : undefined}
+                sizes="100vw"
+                className="object-cover"
+              />
+            </div>
+          )
+        })}
+      </div>
 
       {/* Gradient overlay bottom-left */}
       <div className="absolute inset-0 bg-gradient-to-tr from-black/70 via-black/30 to-transparent" />
 
-      {/* Magical Sky Particles */}
-      <SkyParticles />
-
       {/* Content */}
       <div className="relative z-10 mx-auto flex h-full max-w-7xl flex-col justify-end px-4 pb-14 md:px-8 md:pb-20">
-        <motion.div
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1, delay: 0.2, ease: [0.21, 0.47, 0.32, 0.98] }}
-          className="max-w-2xl"
-        >
+        <div className="max-w-2xl">
           <span className="inline-flex items-center rounded-full bg-white/15 px-3 py-1 text-xs font-medium uppercase tracking-wide text-white backdrop-blur-sm">
             Thane&apos;s #1 Handmade Bouquet Boutique
           </span>
@@ -106,21 +98,23 @@ export function Hero({
               Browse Collection
             </Link>
           </div>
-        </motion.div>
+        </div>
 
         {/* Dots */}
-        <div className="mt-8 flex gap-2">
-          {slides.map((s, i) => (
-            <button
-              key={s.src}
-              aria-label={`Go to slide ${i + 1}`}
-              onClick={() => setIndex(i)}
-              className={`h-2 rounded-full transition-all ${
-                i === index ? 'w-8 bg-white' : 'w-2 bg-white/50 hover:bg-white/80'
-              }`}
-            />
-          ))}
-        </div>
+        {slides.length > 1 && (
+          <div className="mt-8 flex gap-2">
+            {slides.map((s, i) => (
+              <button
+                key={`${s.src}-${i}`}
+                aria-label={`Go to slide ${i + 1}`}
+                onClick={() => setIndex(i)}
+                className={`h-2 rounded-full transition-all ${
+                  i === index ? 'w-8 bg-white' : 'w-2 bg-white/50 hover:bg-white/80'
+                }`}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </section>
   )

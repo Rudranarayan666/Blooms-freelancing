@@ -2,17 +2,15 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { motion } from 'framer-motion'
 import { ShoppingBag } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { useCart } from '@/features/cart/cart-context'
 import type { Product } from '@/types/catalog'
 import { formatPrice } from '@/lib/format'
 import { whatsappLink, productInquiryMessage } from '@/config/site'
-
 import { cn } from '@/lib/utils'
 
-export function ProductCard({ product, index = 0 }: { product: Product; index?: number }) {
+export function ProductCard({ product }: { product: Product; index?: number }) {
   const { addItem } = useCart()
 
   const hasDiscount = product.originalPrice && product.originalPrice > product.price
@@ -22,13 +20,7 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
   const isOutOfStock = product.inStock === false
 
   return (
-    <motion.article
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 0.5, ease: 'easeOut', delay: (index % 4) * 0.08 }}
-      className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-soft transition-shadow hover:shadow-soft-lg"
-    >
+    <article className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-soft transition-shadow hover:shadow-soft-lg">
       <Link
         href={`/product/${product.slug}`}
         className="relative block aspect-square overflow-hidden bg-muted"
@@ -83,10 +75,10 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
               })
             }
             className={cn(
-              "flex flex-1 items-center justify-center gap-2 rounded-full border px-3 py-2.5 text-sm font-medium transition-colors",
-              isOutOfStock 
-                ? "border-muted bg-muted text-muted-foreground cursor-not-allowed" 
-                : "border-brand bg-brand/5 text-brand hover:bg-brand hover:text-primary-foreground"
+              'flex flex-1 items-center justify-center gap-2 rounded-full border px-3 py-2.5 text-sm font-medium transition-colors',
+              isOutOfStock
+                ? 'border-muted bg-muted text-muted-foreground cursor-not-allowed'
+                : 'border-brand bg-brand/5 text-brand hover:bg-brand hover:text-primary-foreground',
             )}
           >
             <ShoppingBag className="h-4 w-4 shrink-0" strokeWidth={1.5} />
@@ -103,7 +95,6 @@ export function ProductCard({ product, index = 0 }: { product: Product; index?: 
           </a>
         </div>
       </div>
-    </motion.article>
+    </article>
   )
 }
-

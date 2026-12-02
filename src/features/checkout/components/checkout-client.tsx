@@ -3,12 +3,17 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
+import dynamic from 'next/dynamic'
 import { useCart } from '@/features/cart/cart-context'
-import { AuthModal } from '@/features/auth/components/auth-modal'
 import { formatPrice } from '@/lib/format'
 import type { CustomerSession } from '@/types/auth'
 import { toast } from 'sonner'
 import { Loader2 } from 'lucide-react'
+
+const AuthModal = dynamic(
+  () => import('@/features/auth/components/auth-modal').then((m) => m.AuthModal),
+  { ssr: false },
+)
 
 export function CheckoutClient({ session }: { session: CustomerSession | null }) {
   const { items, subtotal, clear } = useCart()
@@ -206,11 +211,13 @@ export function CheckoutClient({ session }: { session: CustomerSession | null })
         </div>
       </div>
 
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={handlePlaceOrder}
-      />
+      {authModalOpen && (
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={handlePlaceOrder}
+        />
+      )}
     </>
   )
 }

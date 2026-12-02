@@ -3,7 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import { Playfair_Display, Poppins } from 'next/font/google'
 import { Toaster } from '@/components/ui/sonner'
 import { CartProvider } from '@/features/cart/cart-context'
-import { CartDrawer } from '@/features/cart/components/cart-drawer'
+import { CartDrawerHost } from '@/features/cart/components/cart-drawer-host'
 import './globals.css'
 
 const playfair = Playfair_Display({
@@ -57,7 +57,7 @@ export default function RootLayout({
       <body className="antialiased">
         <CartProvider>
           {children}
-          <CartDrawer />
+          <CartDrawerHost />
         </CartProvider>
         <Toaster position="top-center" />
         {process.env.NODE_ENV === 'production' && <Analytics />}

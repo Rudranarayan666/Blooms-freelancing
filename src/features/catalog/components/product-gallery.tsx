@@ -2,7 +2,6 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
-import { motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 
 export function ProductGallery({ images, name }: { images: string[]; name: string }) {
@@ -11,22 +10,17 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
 
   return (
     <div className="flex flex-col gap-4">
-      <motion.div
-        key={active}
-        initial={{ opacity: 0.4, scale: 1.01 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="relative aspect-square w-full overflow-hidden rounded-2xl border border-border bg-muted shadow-soft"
-      >
+      <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-border bg-muted shadow-soft">
         <Image
           src={gallery[active]}
           alt={name}
           fill
           priority
+          fetchPriority="high"
           sizes="(max-width: 1024px) 100vw, 50vw"
-          className="object-cover"
+          className="object-cover transition-opacity duration-200"
         />
-      </motion.div>
+      </div>
 
       {gallery.length > 1 && (
         <div className="no-scrollbar flex gap-3 overflow-x-auto">
@@ -44,6 +38,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
                 src={img}
                 alt={`${name} thumbnail ${i + 1}`}
                 fill
+                loading="lazy"
                 sizes="80px"
                 className="object-cover"
               />
