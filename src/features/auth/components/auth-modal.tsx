@@ -116,39 +116,40 @@ export function AuthModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="relative w-full max-w-sm rounded-2xl border border-border bg-background p-6 shadow-xl">
+    <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+      <div className="relative w-full max-w-sm border border-border bg-white p-6 shadow-soft-lg">
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label="Close login modal"
+          className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-blush-soft hover:text-foreground"
         >
           <X className="h-5 w-5" strokeWidth={1.5} />
         </button>
 
-        <h2 className="mb-2 font-serif text-2xl font-semibold text-foreground">
+        <h2 className="mb-1.5 text-xl font-bold text-foreground">
           {step === 'phone' ? 'Login or Sign Up' : 'Enter OTP'}
         </h2>
-        <p className="mb-6 text-sm text-muted-foreground">
+        <p className="mb-5 text-sm text-muted-foreground">
           {step === 'phone'
-            ? 'Enter your mobile number to proceed.'
-            : `We sent a code to ${phone}`}
+            ? 'Enter your mobile number to verify.'
+            : `We sent a code to +91 ${phone}`}
         </p>
 
         {step === 'phone' ? (
           <form onSubmit={handleSendOtp} className="flex flex-col gap-4">
             <div>
-              <label htmlFor="phone" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="phone" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
                 Phone Number
               </label>
-              <div className="flex rounded-lg border border-input shadow-sm focus-within:border-brand focus-within:ring-1 focus-within:ring-brand">
-                <span className="flex items-center px-3 text-muted-foreground">+91</span>
+              <div className="flex border border-input bg-white focus-within:border-foreground">
+                <span className="flex items-center px-3 text-sm text-muted-foreground">+91</span>
                 <input
                   id="phone"
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                  className="flex-1 rounded-r-lg border-0 bg-transparent py-2.5 pr-3 outline-none"
+                  className="h-11 flex-1 border-0 bg-transparent pr-3 text-sm outline-none"
                   placeholder="Enter 10-digit number"
                   maxLength={10}
                 />
@@ -157,7 +158,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={loading || phone.length !== 10}
-              className="mt-2 flex w-full items-center justify-center rounded-lg bg-brand py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Continue'}
             </button>
@@ -165,7 +166,7 @@ export function AuthModal({
         ) : (
           <form onSubmit={handleVerifyOtp} className="flex flex-col gap-4">
             <div>
-              <label htmlFor="otp" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="otp" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
                 One Time Password (OTP)
               </label>
               <input
@@ -174,7 +175,7 @@ export function AuthModal({
                 required
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                className="w-full rounded-lg border border-input bg-transparent px-3 py-2.5 outline-none focus:border-brand focus:ring-1 focus:ring-brand"
+                className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
                 placeholder="Enter 6-digit OTP"
                 maxLength={6}
               />
@@ -182,7 +183,7 @@ export function AuthModal({
             <button
               type="submit"
               disabled={loading || otp.length !== 6}
-              className="mt-2 flex w-full items-center justify-center rounded-lg bg-brand py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Verify & Login'}
             </button>

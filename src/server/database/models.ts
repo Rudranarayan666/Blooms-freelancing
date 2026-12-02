@@ -106,7 +106,7 @@ const OrderSchema = new Schema(
       pincode: String,
       notes: String,
     },
-    paymentMethod: { type: String, default: 'cod' },
+    paymentMethod: { type: String, default: 'prepaid-whatsapp' },
     status: {
       type: String,
       enum: ['pending', 'confirmed', 'preparing', 'out-for-delivery', 'delivered', 'cancelled', 'sent-via-whatsapp'],

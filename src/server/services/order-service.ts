@@ -1,11 +1,18 @@
 import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
-import { OrderModel } from '@/server/database/models'
+import { OrderModel, UserModel } from '@/server/database/models'
 import { isDbEnabled } from '@/config/env'
 import { type Order, type OrderItem, type OrderStatus, ORDER_STATUSES } from '@/types/order'
 
 export type { Order, OrderItem, OrderStatus }
 export { ORDER_STATUSES }
+
+export type SavedAddress = {
+  label?: string
+  address: string
+  city: string
+  pincode: string
+}
 
 function toOrder(doc: any): Order {
   return {
@@ -13,9 +20,85 @@ function toOrder(doc: any): Order {
     items: doc.items ?? [],
     subtotal: doc.subtotal,
     customer: doc.customer ?? {},
-    paymentMethod: doc.paymentMethod ?? 'cod',
+    paymentMethod: doc.paymentMethod ?? 'prepaid-whatsapp',
     status: doc.status ?? 'pending',
     createdAt: (doc.createdAt ? new Date(doc.createdAt) : new Date()).toISOString(),
+  }
+}
+
+export async function getSavedAddresses(uid: string): Promise<SavedAddress[]> {
+  if (!isDbEnabled()) return []
+  try {
+    await connectToDatabase()
+    const user = await UserModel.findOne({ uid }).select('addresses').lean()
+    const raw = (user?.addresses ?? []) as Array<{
+      label?: string | null
+      address?: string | null
+      city?: string | null
+      pincode?: string | null
+    }>
+    return raw
+      .filter((a) => a.address && a.city && a.pincode)
+      .map((a) => ({
+        label: a.label || 'Saved Address',
+        address: String(a.address),
+        city: String(a.city),
+        pincode: String(a.pincode),
+      }))
+  } catch (error) {
+    console.error('[orders] getSavedAddresses error:', error)
+    return []
+  }
+}
+
+export async function upsertCustomerAddress(
+  uid: string,
+  phone: string | null | undefined,
+  name: string,
+  addr: SavedAddress,
+) {
+  if (!isDbEnabled()) return
+  try {
+    await connectToDatabase()
+    const existing = await UserModel.findOne({ uid })
+    const normalized = {
+      label: addr.label || 'Delivery Address',
+      address: addr.address.trim(),
+      city: addr.city.trim(),
+      pincode: addr.pincode.trim(),
+    }
+    if (!existing) {
+      if (!phone) return
+      await UserModel.create({
+        uid,
+        phone,
+        name: name.trim(),
+        addresses: [normalized],
+      })
+      return
+    }
+
+    const current = (existing.addresses ?? []) as Array<{
+      label?: string
+      address?: string
+      city?: string
+      pincode?: string
+    }>
+    const alreadySaved = current.some(
+      (a) =>
+        a.address?.toLowerCase() === normalized.address.toLowerCase() &&
+        a.pincode === normalized.pincode,
+    )
+    if (!alreadySaved) {
+      const updated = [normalized, ...current].slice(0, 3)
+      existing.set('addresses', updated)
+    }
+    if (name.trim() && !existing.name) {
+      existing.name = name.trim()
+    }
+    await existing.save()
+  } catch (error) {
+    console.error('[orders] upsertCustomerAddress error:', error)
   }
 }
 

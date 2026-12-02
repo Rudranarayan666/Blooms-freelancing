@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createOrder } from '@/server/services/order-service'
+import { createOrder, upsertCustomerAddress } from '@/server/services/order-service'
 import { getCustomerSession } from '@/server/auth/customer-auth'
 import { getLiveProductForCheckout } from '@/server/services/catalog-service'
 import { getClientIp, rateLimit } from '@/server/security/rate-limit'
@@ -74,7 +74,13 @@ export async function POST(req: Request) {
         phone: session.phone ?? undefined,
         uid: session.uid,
       },
-      paymentMethod: 'cod', // Replaced by Razorpay prepaid flow in Stage 6
+      paymentMethod: 'prepaid-whatsapp',
+    })
+
+    await upsertCustomerAddress(session.uid, session.phone, parsed.data.customer.name, {
+      address: parsed.data.customer.address,
+      city: parsed.data.customer.city,
+      pincode: parsed.data.customer.pincode,
     })
 
     return NextResponse.json({ orderNumber: order.orderNumber })
