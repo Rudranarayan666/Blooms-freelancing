@@ -4,19 +4,40 @@ import { createHmac, timingSafeEqual } from 'crypto'
 
 const COOKIE_NAME = 'bb_customer'
 const SESSION_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
+let warnedMissingDevSecret = false
 
 export type CustomerSession = { uid: string; phone: string | null; name?: string }
 
-function getSecret() {
-  return process.env.SESSION_SECRET ?? 'bloom-blossom-customer-session'
+type CustomerTokenPayload = CustomerSession & {
+  iat: number
+  exp: number
+}
+
+function getSecret(): string {
+  const secret = (process.env.CUSTOMER_SESSION_SECRET || process.env.SESSION_SECRET)?.trim()
+  if (secret) return secret
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('CUSTOMER_SESSION_SECRET or SESSION_SECRET must be set in production.')
+  }
+  if (!warnedMissingDevSecret) {
+    warnedMissingDevSecret = true
+    console.warn('[auth] SESSION_SECRET is not set; using an ephemeral dev-only customer secret.')
+  }
+  return 'dev-only-customer-session-secret-change-me'
 }
 
 function sign(payload: string) {
-  return createHmac('sha256', getSecret()).update(payload).digest('hex')
+  return createHmac('sha256', getSecret()).update(`customer:${payload}`).digest('hex')
 }
 
 function encode(session: CustomerSession) {
-  const payload = Buffer.from(JSON.stringify(session)).toString('base64url')
+  const now = Date.now()
+  const data: CustomerTokenPayload = {
+    ...session,
+    iat: now,
+    exp: now + SESSION_MAX_AGE * 1000,
+  }
+  const payload = Buffer.from(JSON.stringify(data)).toString('base64url')
   return `${payload}.${sign(payload)}`
 }
 
@@ -28,7 +49,20 @@ function decode(token: string): CustomerSession | null {
   const b = Buffer.from(expected)
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null
   try {
-    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Partial<CustomerTokenPayload>
+    if (
+      typeof parsed.uid !== 'string' ||
+      !parsed.uid ||
+      typeof parsed.exp !== 'number' ||
+      parsed.exp <= Date.now()
+    ) {
+      return null
+    }
+    return {
+      uid: parsed.uid,
+      phone: typeof parsed.phone === 'string' ? parsed.phone : null,
+      ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
+    }
   } catch {
     return null
   }

@@ -1,31 +1,76 @@
 import { NextResponse } from 'next/server'
 import { createOrder } from '@/lib/orders'
 import { getCustomerSession } from '@/lib/customer-auth'
+import { getProductBySlug } from '@/lib/data'
+import { getClientIp, rateLimit } from '@/lib/rate-limit'
+import { checkoutPayloadSchema, isAllowedOrigin } from '@/lib/validation'
 
 export async function POST(req: Request) {
   try {
+    if (!isAllowedOrigin(req)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+
     const session = await getCustomerSession()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const data = await req.json()
-    const { items, subtotal, customer } = data
+    const ip = getClientIp(req.headers)
+    if (!rateLimit(`checkout_${session.uid}_${ip}`, 10, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: 'Too many checkout attempts. Please wait a moment.' }, { status: 429 })
+    }
 
-    if (!items || items.length === 0) {
-      return NextResponse.json({ error: 'Cart is empty' }, { status: 400 })
+    const rawBody = await req.json().catch(() => null)
+    const parsed = checkoutPayloadSchema.safeParse(rawBody)
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message || 'Invalid checkout payload'
+      return NextResponse.json({ error: firstIssue }, { status: 400 })
+    }
+
+    // Recompute all item prices and subtotal strictly on the server.
+    const verifiedItems = []
+    let subtotal = 0
+
+    for (const item of parsed.data.items) {
+      const product = await getProductBySlug(item.slug)
+      if (!product) {
+        return NextResponse.json({ error: `Product "${item.slug}" not found.` }, { status: 400 })
+      }
+      if (product.inStock === false) {
+        return NextResponse.json({ error: `"${product.name}" is currently out of stock.` }, { status: 400 })
+      }
+      if (typeof product.stockQuantity === 'number' && product.stockQuantity > 0 && item.qty > product.stockQuantity) {
+        return NextResponse.json(
+          { error: `Only ${product.stockQuantity} left for "${product.name}".` },
+          { status: 400 },
+        )
+      }
+
+      verifiedItems.push({
+        slug: product.slug,
+        name: product.name,
+        price: product.price,
+        quantity: item.qty,
+        image: product.images[0] || '/products/red-rose-bouquet.png',
+      })
+      subtotal += product.price * item.qty
     }
 
     const order = await createOrder({
-      items,
+      items: verifiedItems,
       subtotal,
-      customer,
-      paymentMethod: 'cod', // Hardcoded to cash on delivery for now
+      customer: {
+        ...parsed.data.customer,
+        phone: session.phone ?? undefined,
+        uid: session.uid,
+      },
+      paymentMethod: 'cod', // Replaced by Razorpay prepaid flow in Stage 6
     })
 
     return NextResponse.json({ orderNumber: order.orderNumber })
   } catch (err) {
-    console.error(err)
+    console.error('[checkout] error:', err)
     return NextResponse.json({ error: 'Failed to create order' }, { status: 500 })
   }
 }

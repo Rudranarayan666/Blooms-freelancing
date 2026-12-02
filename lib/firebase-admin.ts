@@ -19,20 +19,24 @@ function getAdminApp() {
 export type VerifiedUser = { uid: string; phone: string | null }
 
 /**
- * Verifies a Firebase ID token from a phone-OTP sign-in. When Firebase Admin is
- * not configured (preview), it returns a demo user so the checkout/account flow
- * can still be exercised end to end.
+ * Verifies a Firebase ID token from a phone-OTP sign-in. Fails closed unless
+ * explicit local development bypass (`ALLOW_DEMO_AUTH=true` in non-production)
+ * is enabled.
  */
 export async function verifyIdToken(idToken: string): Promise<VerifiedUser | null> {
   const app = getAdminApp()
   if (!app) {
-    return { uid: 'demo-user', phone: '+910000000000' }
+    if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEMO_AUTH === 'true') {
+      return { uid: 'demo-user', phone: '+910000000000' }
+    }
+    console.error('[auth] Firebase Admin is not configured; rejecting token verification.')
+    return null
   }
   try {
     const decoded = await getAuth(app).verifyIdToken(idToken)
     return { uid: decoded.uid, phone: decoded.phone_number ?? null }
   } catch (error) {
-    console.error('[v0] verifyIdToken failed:', error)
+    console.error('[auth] verifyIdToken failed:', error)
     return null
   }
 }

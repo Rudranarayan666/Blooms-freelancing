@@ -1,7 +1,33 @@
+const MAX_ENTRIES = 10_000
 const rateLimits = new Map<string, { count: number; expires: number }>()
+
+function pruneExpired(now: number) {
+  for (const [key, entry] of rateLimits) {
+    if (entry.expires < now) {
+      rateLimits.delete(key)
+    }
+  }
+}
+
+export function getClientIp(reqHeaders: Headers): string {
+  const forwarded = reqHeaders.get('x-forwarded-for')
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim()
+    if (first) return first
+  }
+  return reqHeaders.get('x-real-ip')?.trim() || '127.0.0.1'
+}
 
 export function rateLimit(identifier: string, limit: number, windowMs: number): boolean {
   const now = Date.now()
+  if (rateLimits.size > MAX_ENTRIES) {
+    pruneExpired(now)
+    if (rateLimits.size > MAX_ENTRIES) {
+      const oldestKey = rateLimits.keys().next().value
+      if (oldestKey) rateLimits.delete(oldestKey)
+    }
+  }
+
   const record = rateLimits.get(identifier)
 
   if (!record || record.expires < now) {

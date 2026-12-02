@@ -7,6 +7,7 @@ import { CategoryModel, ProductModel, SiteContentModel, OrderModel } from '@/lib
 import { isDbEnabled } from '@/lib/config'
 import { uploadImage } from '@/lib/cloudinary'
 import { seedDatabase } from '@/lib/seed'
+import { isSafeImageSource, orderStatusSchema } from '@/lib/validation'
 
 type ActionResult = { ok: boolean; message: string }
 
@@ -72,19 +73,25 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     const inStock = formData.get('inStock') === 'true'
     const stockQuantity = Number(formData.get('stockQuantity') || 0)
 
-    if (!name || !price) return { ok: false, message: 'Name and price are required.' }
+    if (!name || !Number.isFinite(price) || price <= 0) {
+      return { ok: false, message: 'Valid product name and price are required.' }
+    }
+    if (originalPrice !== undefined && (!Number.isFinite(originalPrice) || originalPrice < 0)) {
+      return { ok: false, message: 'Original price must be a positive number.' }
+    }
+    if (!Number.isFinite(stockQuantity) || stockQuantity < 0) {
+      return { ok: false, message: 'Stock quantity cannot be negative.' }
+    }
 
     // Images arrive as data URLs / existing URLs, newline-separated.
     const rawImages = String(formData.get('images') || '')
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
-      
-    // Enforce 5MB limit (approx 7MB in base64 encoding)
-    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
+
     for (const img of rawImages) {
-      if (img.startsWith('data:') && img.length > MAX_BASE64_LENGTH) {
-        return { ok: false, message: 'Image too large. Please upload files under 5MB.' }
+      if (!isSafeImageSource(img)) {
+        return { ok: false, message: 'Invalid image format or file exceeds 5MB (JPG, PNG, WebP only).' }
       }
     }
       
@@ -163,10 +170,8 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
     const slug = originalSlug || slugify(name)
     const label = name // Label matches name; emojis are added in the seed data
     
-    // Enforce 5MB limit
-    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
-    if (rawIcon.startsWith('data:') && rawIcon.length > MAX_BASE64_LENGTH) {
-      return { ok: false, message: 'Image too large. Please upload a file under 5MB.' }
+    if (rawIcon && !isSafeImageSource(rawIcon)) {
+      return { ok: false, message: 'Invalid icon image or file exceeds 5MB (JPG, PNG, WebP only).' }
     }
     
     const icon = rawIcon.startsWith('data:') ? await uploadImage(rawIcon, 'bloom-blossom/categories') : rawIcon
@@ -208,10 +213,9 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
   try {
     await connectToDatabase()
     const rawBanners = String(formData.get('banners') || '').split('\n').map(s => s.trim()).filter(Boolean)
-    const MAX_BASE64_LENGTH = 7 * 1024 * 1024
     for (const img of rawBanners) {
-      if (img.startsWith('data:') && img.length > MAX_BASE64_LENGTH) {
-        return { ok: false, message: 'One or more banner images are too large. Max 5MB.' }
+      if (!isSafeImageSource(img)) {
+        return { ok: false, message: 'One or more banner images are invalid or exceed 5MB (JPG, PNG, WebP only).' }
       }
     }
     const banners = await Promise.all(
@@ -252,9 +256,13 @@ export async function updateOrderStatus(orderNumber: string, status: string): Pr
   await ensureAdmin()
   const disabled = requireDb()
   if (disabled) return disabled
+  const parsedStatus = orderStatusSchema.safeParse(status)
+  if (!parsedStatus.success) {
+    return { ok: false, message: 'Invalid order status.' }
+  }
   try {
     await connectToDatabase()
-    await OrderModel.updateOne({ orderNumber }, { $set: { status } })
+    await OrderModel.updateOne({ orderNumber }, { $set: { status: parsedStatus.data } })
     revalidatePath('/admin/dashboard/orders')
     return { ok: true, message: 'Order status updated.' }
   } catch (error) {
