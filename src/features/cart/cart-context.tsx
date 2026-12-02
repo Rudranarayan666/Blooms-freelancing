@@ -1,6 +1,13 @@
-"use client"
+'use client'
 
-import { createContext, useContext, useState, useCallback, useSyncExternalStore, type ReactNode } from "react"
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react'
 
 export type CartItem = {
   slug: string
@@ -10,29 +17,37 @@ export type CartItem = {
   qty: number
 }
 
+export type SubstitutionPreference = 'artist-choice' | 'confirm-whatsapp'
+
 type CartContextValue = {
   items: CartItem[]
   count: number
   subtotal: number
   isOpen: boolean
+  giftNote: string
+  substitutionPreference: SubstitutionPreference
+  setGiftNote: (note: string) => void
+  setSubstitutionPreference: (pref: SubstitutionPreference) => void
   open: () => void
   close: () => void
-  addItem: (item: Omit<CartItem, "qty">, qty?: number) => void
+  addItem: (item: Omit<CartItem, 'qty'>, qty?: number) => void
   removeItem: (slug: string) => void
   setQty: (slug: string, qty: number) => void
   clear: () => void
 }
 
 const CartContext = createContext<CartContextValue | null>(null)
-const STORAGE_KEY = "bloom-blossom-cart"
-const CART_EVENT = "bb-cart-change"
+const STORAGE_KEY = 'bloom-blossom-cart'
+const NOTE_STORAGE_KEY = 'bloom-blossom-gift-note'
+const SUB_STORAGE_KEY = 'bloom-blossom-sub-pref'
+const CART_EVENT = 'bb-cart-change'
 const EMPTY_CART: CartItem[] = []
 
 let cachedRaw: string | null = null
 let cachedItems: CartItem[] = EMPTY_CART
 
 function readCartSnapshot(): CartItem[] {
-  if (typeof window === "undefined") return EMPTY_CART
+  if (typeof window === 'undefined') return EMPTY_CART
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw === cachedRaw) return cachedItems
@@ -56,25 +71,66 @@ function writeCart(next: CartItem[]) {
     cachedItems = next
     localStorage.setItem(STORAGE_KEY, raw)
   } catch {
-    // storage full or unavailable — ignore
+    // ignore storage quota errors
   }
   window.dispatchEvent(new Event(CART_EVENT))
 }
 
 function subscribeCart(callback: () => void) {
-  window.addEventListener("storage", callback)
+  window.addEventListener('storage', callback)
   window.addEventListener(CART_EVENT, callback)
   return () => {
-    window.removeEventListener("storage", callback)
+    window.removeEventListener('storage', callback)
     window.removeEventListener(CART_EVENT, callback)
+  }
+}
+
+function readGiftNote(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return localStorage.getItem(NOTE_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function readSubPref(): SubstitutionPreference {
+  if (typeof window === 'undefined') return 'confirm-whatsapp'
+  try {
+    const val = localStorage.getItem(SUB_STORAGE_KEY)
+    return val === 'artist-choice' ? 'artist-choice' : 'confirm-whatsapp'
+  } catch {
+    return 'confirm-whatsapp'
   }
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const items = useSyncExternalStore(subscribeCart, readCartSnapshot, () => EMPTY_CART)
   const [isOpen, setIsOpen] = useState(false)
+  const [giftNote, setGiftNoteState] = useState<string>(readGiftNote)
+  const [substitutionPreference, setSubPrefState] =
+    useState<SubstitutionPreference>(readSubPref)
 
-  const addItem = useCallback((item: Omit<CartItem, "qty">, qty = 1) => {
+  const setGiftNote = useCallback((note: string) => {
+    setGiftNoteState(note)
+    try {
+      if (note) localStorage.setItem(NOTE_STORAGE_KEY, note)
+      else localStorage.removeItem(NOTE_STORAGE_KEY)
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [])
+
+  const setSubstitutionPreference = useCallback((pref: SubstitutionPreference) => {
+    setSubPrefState(pref)
+    try {
+      localStorage.setItem(SUB_STORAGE_KEY, pref)
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  const addItem = useCallback((item: Omit<CartItem, 'qty'>, qty = 1) => {
     const prev = readCartSnapshot()
     const existing = prev.find((i) => i.slug === item.slug)
     const next = existing
@@ -100,7 +156,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => {
     writeCart(EMPTY_CART)
-  }, [])
+    setGiftNote('')
+  }, [setGiftNote])
 
   const count = items.reduce((sum, i) => sum + i.qty, 0)
   const subtotal = items.reduce((sum, i) => sum + i.qty * i.price, 0)
@@ -112,6 +169,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
         count,
         subtotal,
         isOpen,
+        giftNote,
+        substitutionPreference,
+        setGiftNote,
+        setSubstitutionPreference,
         open: () => setIsOpen(true),
         close: () => setIsOpen(false),
         addItem,
@@ -127,6 +188,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
 export function useCart() {
   const ctx = useContext(CartContext)
-  if (!ctx) throw new Error("useCart must be used within a CartProvider")
+  if (!ctx) throw new Error('useCart must be used inside CartProvider')
   return ctx
 }
