@@ -142,10 +142,17 @@ export async function getBestSellers(): Promise<Product[]> {
 
 export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
   const all = await getProducts()
-  const primary = product.categories[0]
+  const cats = new Set(product.categories)
   return all
-    .filter((p) => p.slug !== product.slug && p.categories.includes(primary))
+    .filter((p) => p.slug !== product.slug && p.inStock !== false)
+    .map((p) => ({
+      product: p,
+      shared: p.categories.filter((c) => cats.has(c)).length,
+      best: p.bestSeller ? 1 : 0,
+    }))
+    .sort((a, b) => b.shared - a.shared || b.best - a.best)
     .slice(0, limit)
+    .map((entry) => entry.product)
 }
 
 /* ---------------------------- Categories ---------------------------- */

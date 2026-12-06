@@ -15,9 +15,18 @@ export const site = {
   },
 } as const
 
-/** Build a wa.me click-to-chat deep link with a pre-filled message. */
-export function whatsappLink(message: string) {
-  return `https://wa.me/${site.phoneIntl}?text=${encodeURIComponent(message)}`
+/** Normalizes an Indian/international phone string to digits with country code. */
+export function normalizeWhatsAppDigits(phone?: string): string {
+  const digits = (phone || site.phoneIntl).replace(/\D/g, '')
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length > 10) return digits
+  return site.phoneIntl
+}
+
+/** Build a wa.me click-to-chat deep link using live studio phone or site fallback. */
+export function whatsappLink(message: string, phoneOverride?: string) {
+  const target = normalizeWhatsAppDigits(phoneOverride)
+  return `https://wa.me/${target}?text=${encodeURIComponent(message)}`
 }
 
 export const DEFAULT_WHATSAPP_MESSAGE =

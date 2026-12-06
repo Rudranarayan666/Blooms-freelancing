@@ -1,5 +1,5 @@
 import 'server-only'
-import { updateTag } from 'next/cache'
+import { revalidatePath, updateTag } from 'next/cache'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { ProductModel } from '@/server/database/models'
 import { isDbEnabled } from '@/config/env'
@@ -117,6 +117,13 @@ export async function decrementTrackedStock(items: OrderItem[]) {
     }
     if (updatedAny) {
       updateTag(CATALOG_CACHE_TAGS.products)
+      revalidatePath('/')
+      revalidatePath('/shop')
+      revalidatePath('/gift-finder')
+      revalidatePath('/build-hamper')
+      for (const item of items) {
+        revalidatePath(`/product/${item.slug}`)
+      }
     }
   } catch (error) {
     console.error('[checkout] decrementTrackedStock error:', error)

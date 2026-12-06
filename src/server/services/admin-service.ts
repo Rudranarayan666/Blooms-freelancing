@@ -207,19 +207,26 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
     )
 
     const existing = await SiteContentModel.findOne({ key: 'site' }).select('value').lean<{ value?: Record<string, unknown> }>()
+    const contactPhone = String(formData.get('contactPhone') || '').trim().slice(0, 30)
+    const contactEmail = String(formData.get('contactEmail') || '').trim().slice(0, 120)
+    const contactAddress = String(formData.get('contactAddress') || '').trim().slice(0, 400)
+    if (!contactPhone || !contactEmail || !contactAddress) {
+      return { ok: false, message: 'Phone, email, and studio address are required.' }
+    }
+
     const value = {
       ...defaultSiteContent,
       ...(existing?.value ?? {}),
-      heroHeadline: String(formData.get('heroHeadline') || ''),
-      heroSubtext: String(formData.get('heroSubtext') || ''),
-      aboutTitle: String(formData.get('aboutTitle') || ''),
-      aboutBody: String(formData.get('aboutBody') || ''),
-      announcement: String(formData.get('announcement') || ''),
+      heroHeadline: String(formData.get('heroHeadline') || '').trim().slice(0, 160),
+      heroSubtext: String(formData.get('heroSubtext') || '').trim().slice(0, 400),
+      aboutTitle: String(formData.get('aboutTitle') || '').trim().slice(0, 160),
+      aboutBody: String(formData.get('aboutBody') || '').trim().slice(0, 3000),
+      announcement: String(formData.get('announcement') || '').trim().slice(0, 180),
       announcementEnabled: formData.get('announcementEnabled') === 'true',
       banners,
-      contactPhone: String(formData.get('contactPhone') || ''),
-      contactEmail: String(formData.get('contactEmail') || ''),
-      contactAddress: String(formData.get('contactAddress') || ''),
+      contactPhone,
+      contactEmail,
+      contactAddress,
     }
 
     await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })

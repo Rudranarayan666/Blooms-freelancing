@@ -34,6 +34,9 @@ export function isSafeImageSource(value: string): boolean {
  * Defense-in-depth same-origin check for browser-facing JSON POST endpoints.
  */
 export function isAllowedOrigin(req: Request): boolean {
+  const fetchSite = req.headers.get('sec-fetch-site')
+  if (fetchSite === 'cross-site') return false
+
   const origin = req.headers.get('origin')
   if (!origin) return true
   const host = req.headers.get('x-forwarded-host') || req.headers.get('host')
