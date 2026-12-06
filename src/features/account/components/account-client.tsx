@@ -5,7 +5,17 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
-import { CheckCircle2, Heart, LogOut, MapPin, Package, RefreshCw } from 'lucide-react'
+import {
+  CheckCircle2,
+  ExternalLink,
+  Heart,
+  LogOut,
+  MapPin,
+  Package,
+  Plus,
+  RefreshCw,
+  Trash2,
+} from 'lucide-react'
 import type { CustomerSession } from '@/types/auth'
 import type { Order } from '@/types/order'
 import type { Product } from '@/types/catalog'
@@ -34,14 +44,16 @@ const STATUS_LABELS: Record<string, { label: string; style: string }> = {
 
 export function AccountClient({
   session,
+  initialName = '',
   orders,
-  savedAddresses,
+  initialAddresses,
   catalogProducts,
   highlightedOrderNumber,
 }: {
   session: CustomerSession | null
+  initialName?: string
   orders: Order[]
-  savedAddresses: SavedAddress[]
+  initialAddresses: SavedAddress[]
   catalogProducts: Product[]
   highlightedOrderNumber?: string
 }) {
@@ -50,6 +62,12 @@ export function AccountClient({
   const { count: wishlistCount, open: openWishlist } = useWishlist()
   const [authOpen, setAuthOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
+
+  const [name, setName] = useState(initialName)
+  const [addresses, setAddresses] = useState<SavedAddress[]>(initialAddresses)
+  const [savingProfile, setSavingProfile] = useState(false)
+  const [addingAddr, setAddingAddr] = useState(false)
+  const [newAddr, setNewAddr] = useState({ label: 'Home', address: '', city: 'Thane', pincode: '' })
 
   const catalogBySlug = new Map(catalogProducts.map((p) => [p.slug, p]))
 
@@ -63,6 +81,7 @@ export function AccountClient({
           slug: live.slug,
           name: live.name,
           price: live.price,
+          originalPrice: live.originalPrice,
           image: live.images[0] || item.image || '/products/red-rose-bouquet.png',
         },
         item.quantity,
@@ -75,6 +94,47 @@ export function AccountClient({
     }
     toast.success('Available items added to your cart at current prices.')
     openCart()
+  }
+
+  async function persistProfile(nextName: string, nextAddresses: SavedAddress[]) {
+    setSavingProfile(true)
+    try {
+      const res = await fetch('/api/account/profile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: nextName, addresses: nextAddresses }),
+      })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        toast.error(body?.error || 'Could not save account details.')
+        return false
+      }
+      toast.success('Profile & addresses updated.')
+      return true
+    } finally {
+      setSavingProfile(false)
+    }
+  }
+
+  async function handleAddAddress(e: React.FormEvent) {
+    e.preventDefault()
+    if (!newAddr.address.trim() || !/^\d{6}$/.test(newAddr.pincode.trim())) {
+      toast.error('Enter a valid address and 6-digit pincode.')
+      return
+    }
+    const next = [newAddr, ...addresses].slice(0, 5)
+    const ok = await persistProfile(name || 'Customer', next)
+    if (ok) {
+      setAddresses(next)
+      setAddingAddr(false)
+      setNewAddr({ label: 'Home', address: '', city: 'Thane', pincode: '' })
+    }
+  }
+
+  async function handleRemoveAddress(idx: number) {
+    const next = addresses.filter((_, i) => i !== idx)
+    const ok = await persistProfile(name || 'Customer', next)
+    if (ok) setAddresses(next)
   }
 
   async function handleSignOut() {
@@ -133,7 +193,6 @@ export function AccountClient({
 
   return (
     <div className="space-y-8">
-      {/* Newly placed prepaid confirmation banner */}
       {newlyPlaced && (
         <div className="border border-plum/30 bg-gradient-to-r from-[#f8dce8] to-[#fdf4f7] p-5 sm:p-6">
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -141,37 +200,65 @@ export function AccountClient({
               <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-plum" />
               <div>
                 <h2 className="text-lg font-bold text-plum">
-                  Order #{newlyPlaced.orderNumber} Reserved!
+                  Order #{newlyPlaced.orderNumber}{' '}
+                  {newlyPlaced.paymentStatus === 'paid' ? 'Confirmed & Paid!' : 'Reserved!'}
                 </h2>
                 <p className="mt-1 text-sm text-foreground/85">
-                  Because Bloom Blossom crafts prepaid orders only, send your order number on
-                  WhatsApp to confirm delivery slot &amp; UPI payment with our Thane studio.
+                  {newlyPlaced.paymentStatus === 'paid'
+                    ? 'Thank you! Our Thane studio has received your prepaid payment and will craft your order shortly.'
+                    : 'Because Bloom Blossom crafts prepaid orders only, message your order number on WhatsApp to confirm delivery slot & UPI payment.'}
                 </p>
               </div>
             </div>
-            <a
-              href={whatsappLink(
-                `Hi Bloom Blossom! I just placed prepaid order #${newlyPlaced.orderNumber} (${formatPrice(newlyPlaced.subtotal)}). Please share UPI payment details and confirm delivery.`,
-              )}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-whatsapp px-5 text-sm font-medium text-white shadow-sm"
-            >
-              <WhatsAppIcon className="h-4 w-4" /> Complete Prepaid UPI on WhatsApp
-            </a>
+            {newlyPlaced.paymentStatus !== 'paid' && (
+              <a
+                href={whatsappLink(
+                  `Hi Bloom Blossom! I placed prepaid order #${newlyPlaced.orderNumber} (${formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)}). Please share UPI payment details and confirm delivery.`,
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-whatsapp px-5 text-sm font-medium text-white shadow-sm"
+              >
+                <WhatsAppIcon className="h-4 w-4" /> Complete Prepaid UPI on WhatsApp
+              </a>
+            )}
           </div>
         </div>
       )}
 
-      {/* Account Header Strip */}
+      {/* Account Header & Name Strip */}
       <div className="flex flex-wrap items-center justify-between gap-4 border border-border bg-white p-5">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-            Signed in mobile
-          </p>
-          <p className="mt-0.5 text-base font-bold text-foreground">
-            {session.phone || session.uid}
-          </p>
+        <div className="flex flex-wrap items-center gap-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              Signed in mobile
+            </p>
+            <p className="mt-0.5 text-base font-bold text-foreground">
+              {session.phone || session.uid}
+            </p>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (name.trim()) persistProfile(name.trim(), addresses)
+            }}
+            className="flex items-center gap-2"
+          >
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Your name"
+              className="h-9 w-40 border border-border px-2.5 text-xs outline-none focus:border-foreground"
+            />
+            <button
+              type="submit"
+              disabled={savingProfile || !name.trim()}
+              className="h-9 rounded-full border border-foreground px-3.5 text-xs font-medium text-foreground hover:bg-foreground hover:text-white disabled:opacity-50"
+            >
+              Save name
+            </button>
+          </form>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -226,10 +313,7 @@ export function AccountClient({
                 })
 
                 return (
-                  <article
-                    key={order.orderNumber}
-                    className="border border-border bg-white p-5"
-                  >
+                  <article key={order.orderNumber} className="border border-border bg-white p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                       <div>
                         <span className="text-sm font-bold text-foreground">
@@ -237,11 +321,22 @@ export function AccountClient({
                         </span>
                         <span className="ml-2 text-xs text-muted-foreground">{dateLabel}</span>
                       </div>
-                      <span
-                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${badge.style}`}
-                      >
-                        {badge.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                            order.paymentStatus === 'paid'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-zinc-100 text-muted-foreground'
+                          }`}
+                        >
+                          {order.paymentStatus === 'paid' ? 'Paid' : 'Payment Pending'}
+                        </span>
+                        <span
+                          className={`rounded-full px-3 py-1 text-[11px] font-semibold ${badge.style}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </div>
                     </div>
 
                     <ul className="mt-4 space-y-3">
@@ -275,13 +370,43 @@ export function AccountClient({
                       </p>
                     )}
 
+                    {order.substitutionNote && (
+                      <p className="mt-2 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                        <span className="font-semibold">Studio update: </span>
+                        {order.substitutionNote}
+                      </p>
+                    )}
+
+                    {(order.trackingUrl || order.awbCode) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 bg-blue-50 px-3 py-2 text-xs text-blue-900">
+                        <span>
+                          {order.courierName ? `${order.courierName} · ` : ''}
+                          {order.awbCode ? `Ref: ${order.awbCode}` : ''}
+                        </span>
+                        {order.trackingUrl && (
+                          <a
+                            href={order.trackingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 font-bold underline"
+                          >
+                            Track shipment <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
                     <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
                       <div className="text-sm">
                         <span className="text-muted-foreground">Total: </span>
                         <span className="font-bold text-sale">
-                          {formatPrice(order.subtotal)}
+                          {formatPrice(order.totalAmount ?? order.subtotal)}
                         </span>
-                        <span className="ml-2 text-xs text-muted-foreground">(Prepaid)</span>
+                        {Boolean(order.shippingFee && order.shippingFee > 0) && (
+                          <span className="ml-1.5 text-xs text-muted-foreground">
+                            (incl. {formatPrice(order.shippingFee!)} shipping)
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-2">
@@ -313,17 +438,78 @@ export function AccountClient({
 
         {/* Saved Addresses */}
         <aside className="space-y-4 lg:col-span-4">
-          <h2 className="text-xl font-normal tracking-tight text-foreground">
-            Saved Addresses
-          </h2>
-          {savedAddresses.length === 0 ? (
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-normal tracking-tight text-foreground">
+              Saved Addresses
+            </h2>
+            <button
+              type="button"
+              onClick={() => setAddingAddr((v) => !v)}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-plum hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" /> {addingAddr ? 'Cancel' : 'Add'}
+            </button>
+          </div>
+
+          {addingAddr && (
+            <form onSubmit={handleAddAddress} className="space-y-2.5 border border-border bg-white p-4">
+              <input
+                type="text"
+                value={newAddr.label}
+                onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })}
+                placeholder="Label (Home / Work)"
+                className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+              />
+              <input
+                type="text"
+                required
+                value={newAddr.address}
+                onChange={(e) => setNewAddr({ ...newAddr, address: e.target.value })}
+                placeholder="Street, building, landmark *"
+                className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={newAddr.city}
+                  onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
+                  placeholder="City *"
+                  className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+                />
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  value={newAddr.pincode}
+                  onChange={(e) =>
+                    setNewAddr({ ...newAddr, pincode: e.target.value.replace(/\D/g, '') })
+                  }
+                  placeholder="6-digit Pincode *"
+                  className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingProfile}
+                className="h-9 w-full rounded-full bg-foreground text-xs font-medium text-white"
+              >
+                Save Address
+              </button>
+            </form>
+          )}
+
+          {addresses.length === 0 ? (
             <div className="border border-border bg-white p-5 text-xs text-muted-foreground">
-              Your delivery address is saved automatically when you place your first order.
+              No saved addresses yet. Add one above or place an order to save automatically.
             </div>
           ) : (
             <div className="space-y-3">
-              {savedAddresses.map((addr, idx) => (
-                <div key={`${addr.pincode}-${idx}`} className="border border-border bg-white p-4">
+              {addresses.map((addr, idx) => (
+                <div
+                  key={`${addr.pincode}-${idx}`}
+                  className="flex items-start justify-between gap-2 border border-border bg-white p-4"
+                >
                   <div className="flex items-start gap-2.5">
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
                     <div className="text-xs leading-relaxed text-foreground/85">
@@ -334,18 +520,18 @@ export function AccountClient({
                       </p>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    aria-label="Delete saved address"
+                    onClick={() => handleRemoveAddress(idx)}
+                    className="p-1 text-muted-foreground hover:text-sale"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               ))}
             </div>
           )}
-
-          <div className="border border-border bg-blush-soft p-4 text-xs leading-relaxed text-plum">
-            <p className="font-bold text-foreground">Delivery Status Updates</p>
-            <p className="mt-1 text-foreground/80">
-              Our studio shares preparation photos and dispatch confirmations directly via WhatsApp
-              for every local and pan-India order.
-            </p>
-          </div>
         </aside>
       </div>
     </div>

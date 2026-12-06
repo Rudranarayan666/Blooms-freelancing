@@ -1,7 +1,7 @@
 import Image from 'next/image'
 import { Pencil } from 'lucide-react'
 import { getProducts, getCategories } from '@/server/services/catalog-service'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { PageHeader } from '@/features/admin/components/page-header'
 import { Badge } from '@/components/ui/badge'
 import { ProductForm } from '@/features/admin/components/product-form'
@@ -36,7 +36,9 @@ export default async function ProductsAdminPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {products.map((p) => (
+              {products.map((p) => {
+                const { hasDiscount, percent } = getDiscountInfo(p.price, p.originalPrice)
+                return (
                 <tr key={p.slug} className="transition-colors hover:bg-muted/30">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -52,11 +54,32 @@ export default async function ProductsAdminPage() {
                       <span className="font-medium text-foreground">{p.name}</span>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-foreground">{formatPrice(p.price)}</td>
+                  <td className="px-4 py-3 text-foreground">
+                    <div className="flex flex-col">
+                      <span className="font-medium">{formatPrice(p.price)}</span>
+                      {hasDiscount && (
+                        <span className="text-[11px] text-muted-foreground">
+                          <span className="line-through">{formatPrice(p.originalPrice!)}</span> ·{' '}
+                          <span className="font-semibold text-primary">{percent}% OFF</span>
+                        </span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-4 py-3">
-                    <Badge variant={p.availability === 'in-stock' ? 'secondary' : 'outline'}>
-                      {p.availability === 'in-stock' ? 'In stock' : 'Made to order'}
-                    </Badge>
+                    <div className="flex flex-col items-start gap-1">
+                      <Badge variant={p.inStock === false ? 'outline' : 'secondary'}>
+                        {p.inStock === false
+                          ? 'Out of stock'
+                          : p.availability === 'in-stock'
+                            ? 'In stock'
+                            : 'Made to order'}
+                      </Badge>
+                      {typeof p.stockQuantity === 'number' && p.stockQuantity > 0 && (
+                        <span className="text-[11px] text-muted-foreground">
+                          Qty: {p.stockQuantity}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{p.categories.join(', ')}</td>
                   <td className="px-4 py-3">
@@ -78,7 +101,8 @@ export default async function ProductsAdminPage() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

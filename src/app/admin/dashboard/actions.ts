@@ -7,9 +7,11 @@ import {
   removeCategoryBySlug,
   removeProductBySlug,
   seedCatalogAction,
+  setOrderFulfillment,
   setOrderStatus,
   upsertCategoryFromForm,
   upsertProductFromForm,
+  upsertSettingsFromForm,
   upsertSiteContentFromForm,
   type ActionResult,
 } from '@/server/services/admin-service'
@@ -24,6 +26,8 @@ function revalidateStore() {
   revalidatePath('/')
   revalidatePath('/shop')
   revalidatePath('/shop/[category]', 'page')
+  revalidatePath('/gift-finder')
+  revalidatePath('/build-hamper')
   revalidatePath('/admin/dashboard', 'layout')
 }
 
@@ -82,10 +86,45 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
   return res
 }
 
+export async function saveSettings(formData: FormData): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await upsertSettingsFromForm(formData)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.siteContent)
+    revalidatePath('/')
+    revalidatePath('/checkout')
+    revalidatePath('/contact')
+    revalidatePath('/about')
+    revalidatePath('/admin/dashboard/settings')
+  }
+  return res
+}
+
 export async function updateOrderStatus(orderNumber: string, status: string): Promise<ActionResult> {
   await ensureAdmin()
   const res = await setOrderStatus(orderNumber, status)
-  if (res.ok) revalidatePath('/admin/dashboard/orders')
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function updateOrderFulfillment(formData: FormData): Promise<ActionResult> {
+  await ensureAdmin()
+  const orderNumber = String(formData.get('orderNumber') || '').trim()
+  if (!orderNumber) return { ok: false, message: 'Missing order number.' }
+  const res = await setOrderFulfillment(orderNumber, {
+    paymentStatus: formData.get('paymentStatus') || undefined,
+    courierName: formData.get('courierName') || '',
+    awbCode: formData.get('awbCode') || '',
+    trackingUrl: formData.get('trackingUrl') || '',
+    substitutionNote: formData.get('substitutionNote') || '',
+  })
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/account')
+  }
   return res
 }
 

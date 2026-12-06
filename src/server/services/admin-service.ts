@@ -4,7 +4,12 @@ import { CategoryModel, ProductModel, SiteContentModel, OrderModel } from '@/ser
 import { isDbEnabled } from '@/config/env'
 import { uploadImage } from '@/server/integrations/cloudinary'
 import { seedDatabase } from '@/server/seed/seed-service'
-import { isSafeImageSource, orderStatusSchema } from '@/server/validation/schemas'
+import {
+  isSafeImageSource,
+  orderFulfillmentSchema,
+  orderStatusSchema,
+} from '@/server/validation/schemas'
+import { defaultSiteContent } from '@/server/seed/catalog-data'
 
 export type ActionResult = { ok: boolean; message: string; slug?: string }
 
@@ -201,7 +206,10 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       rawBanners.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/banners') : img)),
     )
 
+    const existing = await SiteContentModel.findOne({ key: 'site' }).select('value').lean<{ value?: Record<string, unknown> }>()
     const value = {
+      ...defaultSiteContent,
+      ...(existing?.value ?? {}),
       heroHeadline: String(formData.get('heroHeadline') || ''),
       heroSubtext: String(formData.get('heroSubtext') || ''),
       aboutTitle: String(formData.get('aboutTitle') || ''),
@@ -219,6 +227,76 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
   } catch (error) {
     console.error('[admin] saveSiteContent error:', error)
     return { ok: false, message: 'Something went wrong saving your content.' }
+  }
+}
+
+export async function upsertSettingsFromForm(formData: FormData): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const contactPhone = String(formData.get('contactPhone') || '').trim()
+    const contactEmail = String(formData.get('contactEmail') || '').trim()
+    const contactAddress = String(formData.get('contactAddress') || '').trim()
+    const deliveryFee = Number(formData.get('deliveryFee') || 0)
+    const freeDeliveryAbove = Number(formData.get('freeDeliveryAbove') || 0)
+    const showFloatingWhatsApp = formData.get('showFloatingWhatsApp') === 'true'
+
+    if (!contactPhone || !contactEmail || !contactAddress) {
+      return { ok: false, message: 'Phone, email, and store address are required.' }
+    }
+    if (!Number.isFinite(deliveryFee) || deliveryFee < 0 || !Number.isFinite(freeDeliveryAbove) || freeDeliveryAbove < 0) {
+      return { ok: false, message: 'Delivery fee values cannot be negative.' }
+    }
+
+    const existing = await SiteContentModel.findOne({ key: 'site' }).select('value').lean<{ value?: Record<string, unknown> }>()
+    const value = {
+      ...defaultSiteContent,
+      ...(existing?.value ?? {}),
+      contactPhone,
+      contactEmail,
+      contactAddress,
+      deliveryFee,
+      freeDeliveryAbove,
+      showFloatingWhatsApp,
+    }
+
+    await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })
+    return { ok: true, message: 'Store settings saved.' }
+  } catch (error) {
+    console.error('[admin] saveSettings error:', error)
+    return { ok: false, message: 'Failed to save store settings.' }
+  }
+}
+
+export async function setOrderFulfillment(
+  orderNumber: string,
+  payload: Record<string, unknown>,
+): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  const parsed = orderFulfillmentSchema.safeParse(payload)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message || 'Invalid fulfillment details.' }
+  }
+  try {
+    await connectToDatabase()
+    await OrderModel.updateOne(
+      { orderNumber },
+      {
+        $set: {
+          ...(parsed.data.paymentStatus ? { paymentStatus: parsed.data.paymentStatus } : {}),
+          courierName: parsed.data.courierName,
+          awbCode: parsed.data.awbCode,
+          trackingUrl: parsed.data.trackingUrl,
+          substitutionNote: parsed.data.substitutionNote,
+        },
+      },
+    )
+    return { ok: true, message: 'Order payment & fulfillment updated.' }
+  } catch (error) {
+    console.error('[admin] setOrderFulfillment error:', error)
+    return { ok: false, message: 'Could not update fulfillment details.' }
   }
 }
 

@@ -4,7 +4,7 @@ import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { AccountClient } from '@/features/account/components/account-client'
 import { getCustomerSession } from '@/server/auth/customer-auth'
-import { getOrdersByCustomer, getSavedAddresses } from '@/server/services/order-service'
+import { getCustomerProfile, getOrdersByCustomer } from '@/server/services/order-service'
 import { getProducts } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
@@ -25,12 +25,12 @@ export default async function AccountPage({
     getProducts(),
   ])
 
-  const [orders, savedAddresses] = session
+  const [orders, profile] = session
     ? await Promise.all([
         getOrdersByCustomer(session.uid, session.phone),
-        getSavedAddresses(session.uid),
+        getCustomerProfile(session.uid),
       ])
-    : [[], []]
+    : [[], { name: '', addresses: [] }]
 
   return (
     <>
@@ -50,8 +50,9 @@ export default async function AccountPage({
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <AccountClient
             session={session}
+            initialName={profile.name}
             orders={orders}
-            savedAddresses={savedAddresses}
+            initialAddresses={profile.addresses}
             catalogProducts={catalogProducts}
             highlightedOrderNumber={order}
           />

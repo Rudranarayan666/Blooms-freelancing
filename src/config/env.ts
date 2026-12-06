@@ -1,9 +1,9 @@
 import 'server-only'
 
 /**
- * Central feature-flag helpers. The whole app is designed to run with seed data
- * so it previews perfectly, and transparently switches to the live services as
- * soon as the matching environment variables are present.
+ * Central feature-flag helpers. The store previews cleanly with seed data
+ * and activates live MongoDB, Cloudinary, Firebase, and Razorpay integrations
+ * as corresponding environment variables are configured.
  */
 
 export const isDbEnabled = () => Boolean(process.env.MONGODB_URI)
@@ -29,3 +29,9 @@ export const isFirebaseAdminEnabled = () =>
       process.env.FIREBASE_CLIENT_EMAIL &&
       process.env.FIREBASE_PRIVATE_KEY,
   )
+
+export const isRazorpayEnabled = () =>
+  Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
+
+export const isRazorpayWebhookEnabled = () =>
+  Boolean(process.env.RAZORPAY_WEBHOOK_SECRET)

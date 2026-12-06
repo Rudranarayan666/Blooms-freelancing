@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import { useCart } from '@/features/cart/cart-context'
-import { formatPrice } from '@/lib/format'
+import { computeShippingFee, formatPrice } from '@/lib/format'
 import type { CustomerSession } from '@/types/auth'
 import type { SavedAddress } from '@/server/services/order-service'
 import { toast } from 'sonner'
@@ -16,12 +16,54 @@ const AuthModal = dynamic(
   { ssr: false },
 )
 
+type RazorpaySuccessResponse = {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+
+type RazorpayConstructor = new (options: {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  prefill?: { name?: string; contact?: string }
+  theme?: { color?: string }
+  handler: (response: RazorpaySuccessResponse) => void
+  modal?: { ondismiss?: () => void }
+}) => { open: () => void }
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false)
+    if ((window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay) {
+      return resolve(true)
+    }
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => resolve(true)
+    script.onerror = () => resolve(false)
+    document.body.appendChild(script)
+  })
+}
+
 export function CheckoutClient({
   session,
+  savedName = '',
   savedAddresses = [],
+  deliveryFee = 0,
+  freeDeliveryAbove = 999,
+  razorpayEnabled = false,
 }: {
   session: CustomerSession | null
+  savedName?: string
   savedAddresses?: SavedAddress[]
+  deliveryFee?: number
+  freeDeliveryAbove?: number
+  razorpayEnabled?: boolean
 }) {
   const { items, subtotal, clear, giftNote, substitutionPreference } = useCart()
   const router = useRouter()
@@ -31,12 +73,15 @@ export function CheckoutClient({
 
   const defaultAddr = savedAddresses[0]
   const [formData, setFormData] = useState({
-    name: session?.name || '',
+    name: savedName || session?.name || '',
     address: defaultAddr?.address || '',
     city: defaultAddr?.city || 'Thane',
     pincode: defaultAddr?.pincode || '',
     notes: giftNote || '',
   })
+
+  const shippingCost = computeShippingFee(subtotal, deliveryFee, freeDeliveryAbove)
+  const orderTotal = subtotal + shippingCost
 
   function applySavedAddress(addr: SavedAddress) {
     setFormData((prev) => ({
@@ -52,12 +97,10 @@ export function CheckoutClient({
       toast.error('Your cart is empty')
       return
     }
-
     if (!session) {
       setAuthModalOpen(true)
       return
     }
-
     if (formData.name.trim().length < 2) {
       toast.error('Please enter recipient / full name')
       return
@@ -84,21 +127,80 @@ export function CheckoutClient({
       .join(' ')
       .slice(0, 500)
 
+    const customerPayload = {
+      name: formData.name.trim(),
+      address: formData.address.trim(),
+      city: formData.city.trim(),
+      pincode: formData.pincode.trim(),
+      notes: combinedNotes,
+    }
+
     setLoading(true)
     try {
+      if (razorpayEnabled) {
+        const sdkLoaded = await loadRazorpayScript()
+        if (!sdkLoaded) {
+          toast.error('Could not load Razorpay checkout. Please try again.')
+          return
+        }
+
+        const res = await fetch('/api/payments/razorpay/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items, customer: customerPayload }),
+        })
+
+        const data = await res.json().catch(() => null)
+        if (!res.ok || !data?.razorpayOrderId) {
+          toast.error(data?.error || 'Could not start prepaid payment.')
+          return
+        }
+
+        const RazorpayCtor = (window as unknown as { Razorpay: RazorpayConstructor }).Razorpay
+        const rzp = new RazorpayCtor({
+          key: data.keyId,
+          amount: data.amount,
+          currency: data.currency,
+          name: 'Bloom Blossom',
+          description: `Order #${data.orderNumber}`,
+          order_id: data.razorpayOrderId,
+          prefill: {
+            name: customerPayload.name,
+            contact: session.phone ?? undefined,
+          },
+          theme: { color: '#121212' },
+          handler: async (paymentResp) => {
+            const verifyRes = await fetch('/api/payments/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderNumber: data.orderNumber,
+                ...paymentResp,
+              }),
+            })
+            if (verifyRes.ok) {
+              clear()
+              toast.success('Payment verified and order confirmed!')
+              router.push(`/account?order=${encodeURIComponent(data.orderNumber)}`)
+            } else {
+              toast.error('Payment verification pending. Check your order history.')
+              router.push(`/account?order=${encodeURIComponent(data.orderNumber)}`)
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              toast.info('Payment paused. Your reserved order is visible under My Account.')
+            },
+          },
+        })
+        rzp.open()
+        return
+      }
+
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items,
-          customer: {
-            name: formData.name.trim(),
-            address: formData.address.trim(),
-            city: formData.city.trim(),
-            pincode: formData.pincode.trim(),
-            notes: combinedNotes,
-          },
-        }),
+        body: JSON.stringify({ items, customer: customerPayload }),
       })
 
       if (res.ok) {
@@ -271,24 +373,33 @@ export function CheckoutClient({
               </div>
               <div className="flex justify-between">
                 <span>Delivery Charges</span>
-                <span>Confirmed via WhatsApp by pincode</span>
+                <span>
+                  {deliveryFee > 0
+                    ? shippingCost === 0
+                      ? 'Free (threshold met)'
+                      : formatPrice(shippingCost)
+                    : 'Confirmed via WhatsApp by pincode'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Payment Method</span>
-                <span className="font-bold text-plum">Prepaid Only (UPI / WhatsApp)</span>
+                <span className="font-bold text-plum">
+                  {razorpayEnabled
+                    ? 'Prepaid Online (UPI / Cards / NetBanking)'
+                    : 'Prepaid Only (UPI / WhatsApp)'}
+                </span>
               </div>
             </div>
 
             <div className="my-4 flex items-baseline justify-between text-base font-bold text-foreground">
-              <span>Items Total</span>
-              <span className="text-lg text-sale">{formatPrice(subtotal)}</span>
+              <span>Total Payable</span>
+              <span className="text-lg text-sale">{formatPrice(orderTotal)}</span>
             </div>
 
             <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
               <span>
-                No Cash on Delivery. Crafting begins once prepaid payment is confirmed with our
-                Thane studio.
+                No Cash on Delivery. Crafting begins once prepaid payment is verified.
               </span>
             </div>
 
@@ -298,7 +409,13 @@ export function CheckoutClient({
               disabled={loading}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
-              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Confirm Prepaid Order'}
+              {loading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : razorpayEnabled ? (
+                `Pay ${formatPrice(orderTotal)} Now`
+              ) : (
+                'Confirm Prepaid Order'
+              )}
             </button>
             {!session && (
               <p className="mt-3 text-center text-xs text-muted-foreground">

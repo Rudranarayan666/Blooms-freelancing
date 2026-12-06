@@ -15,10 +15,14 @@ export type OrderStatus =
   | 'cancelled'
   | 'sent-via-whatsapp'
 
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded'
+
 export type Order = {
   orderNumber: string
   items: OrderItem[]
   subtotal: number
+  shippingFee?: number
+  totalAmount?: number
   customer: {
     name?: string
     phone?: string
@@ -29,6 +33,13 @@ export type Order = {
     notes?: string
   }
   paymentMethod: string
+  paymentStatus?: PaymentStatus
+  razorpayOrderId?: string
+  razorpayPaymentId?: string
+  courierName?: string
+  awbCode?: string
+  trackingUrl?: string
+  substitutionNote?: string
   status: OrderStatus
   createdAt: string
 }
@@ -42,3 +53,5 @@ export const ORDER_STATUSES: OrderStatus[] = [
   'cancelled',
   'sent-via-whatsapp',
 ]
+
+export const PAYMENT_STATUSES: PaymentStatus[] = ['pending', 'paid', 'failed', 'refunded']

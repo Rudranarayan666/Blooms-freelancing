@@ -1,6 +1,6 @@
 import 'server-only'
 import { z } from 'zod'
-import { ORDER_STATUSES } from '@/types/order'
+import { ORDER_STATUSES, PAYMENT_STATUSES } from '@/types/order'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5MB
 const DATA_IMAGE_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i
@@ -68,3 +68,32 @@ export const checkoutPayloadSchema = z.object({
 })
 
 export const orderStatusSchema = z.enum(ORDER_STATUSES as [string, ...string[]])
+export const paymentStatusSchema = z.enum(PAYMENT_STATUSES as [string, ...string[]])
+
+export const customerProfileUpdateSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required').max(100),
+  addresses: z
+    .array(
+      z.object({
+        label: z.string().trim().max(40).optional().default('Delivery Address'),
+        address: z.string().trim().min(5, 'Address too short').max(400),
+        city: z.string().trim().min(2, 'City is required').max(80),
+        pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode'),
+      }),
+    )
+    .max(5),
+})
+
+export const orderFulfillmentSchema = z.object({
+  paymentStatus: paymentStatusSchema.optional(),
+  courierName: z.string().trim().max(80).optional().default(''),
+  awbCode: z.string().trim().max(80).optional().default(''),
+  trackingUrl: z
+    .string()
+    .trim()
+    .max(400)
+    .refine((v) => !v || /^https?:\/\//i.test(v), 'Tracking URL must start with http:// or https://')
+    .optional()
+    .default(''),
+  substitutionNote: z.string().trim().max(300).optional().default(''),
+})

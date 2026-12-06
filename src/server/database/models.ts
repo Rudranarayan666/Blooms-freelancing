@@ -97,6 +97,8 @@ const OrderSchema = new Schema(
     orderNumber: { type: String, required: true, unique: true, index: true },
     items: { type: [OrderItemSchema], default: [] },
     subtotal: { type: Number, required: true },
+    shippingFee: { type: Number, default: 0 },
+    totalAmount: { type: Number },
     customer: {
       name: String,
       phone: { type: String, index: true },
@@ -107,6 +109,17 @@ const OrderSchema = new Schema(
       notes: String,
     },
     paymentMethod: { type: String, default: 'prepaid-whatsapp' },
+    paymentStatus: {
+      type: String,
+      enum: ['pending', 'paid', 'failed', 'refunded'],
+      default: 'pending',
+    },
+    razorpayOrderId: { type: String, index: true },
+    razorpayPaymentId: String,
+    courierName: String,
+    awbCode: String,
+    trackingUrl: String,
+    substitutionNote: String,
     status: {
       type: String,
       enum: ['pending', 'confirmed', 'preparing', 'out-for-delivery', 'delivered', 'cancelled', 'sent-via-whatsapp'],
