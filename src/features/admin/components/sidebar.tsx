@@ -3,7 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
-import { LayoutDashboard, Package, Tag, Image as ImageIcon, Settings, LogOut, ShoppingBag, ExternalLink } from "lucide-react"
+import { LayoutDashboard, Package, Tag, Image as ImageIcon, Settings, LogOut, ShoppingBag, ExternalLink, MessageSquareQuote } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { logout } from "@/app/admin/actions"
 
@@ -12,6 +12,7 @@ const items = [
   { href: "/admin/dashboard/orders", label: "Orders", icon: ShoppingBag },
   { href: "/admin/dashboard/products", label: "Products", icon: Package },
   { href: "/admin/dashboard/categories", label: "Categories", icon: Tag },
+  { href: "/admin/dashboard/reviews", label: "Reviews", icon: MessageSquareQuote },
   { href: "/admin/dashboard/content", label: "Site Content", icon: ImageIcon },
   { href: "/admin/dashboard/settings", label: "Settings", icon: Settings },
 ]

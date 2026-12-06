@@ -5,15 +5,19 @@ import { isAuthenticated } from '@/server/auth/admin-auth'
 import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
 import {
   cloneProductBySlug,
+  pushOrderToShiprocketService,
   quickUpdateProductBySlug,
   removeCategoryBySlug,
   removeOrderByNumber,
   removeProductBySlug,
+  removeReviewService,
   reorderCategoriesInOrder,
   seedCatalogAction,
   setOrderFulfillment,
   setOrderPaid,
   setOrderStatus,
+  setReviewModerationStatus,
+  syncOrderShiprocketTrackingService,
   upsertCategoryFromForm,
   upsertProductFromForm,
   upsertSettingsFromForm,
@@ -204,6 +208,53 @@ export async function runSeed(): Promise<ActionResult> {
     updateTag(CATALOG_CACHE_TAGS.products)
     updateTag(CATALOG_CACHE_TAGS.categories)
     revalidateStore()
+  }
+  return res
+}
+
+export async function pushOrderToShiprocket(orderNumber: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await pushOrderToShiprocketService(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function syncOrderShiprocketTracking(orderNumber: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await syncOrderShiprocketTrackingService(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function moderateReview(
+  reviewId: string,
+  status: string,
+  productSlug?: string,
+): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await setReviewModerationStatus(reviewId, status)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/reviews')
+    revalidatePath('/admin/dashboard')
+    if (productSlug) revalidatePath(`/product/${productSlug}`)
+  }
+  return res
+}
+
+export async function deleteReview(reviewId: string, productSlug?: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await removeReviewService(reviewId)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/reviews')
+    revalidatePath('/admin/dashboard')
+    if (productSlug) revalidatePath(`/product/${productSlug}`)
   }
   return res
 }

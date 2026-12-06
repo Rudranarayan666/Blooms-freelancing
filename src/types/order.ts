@@ -39,6 +39,10 @@ export type Order = {
   courierName?: string
   awbCode?: string
   trackingUrl?: string
+  shiprocketOrderId?: string
+  shiprocketShipmentId?: string
+  trackingStatus?: string
+  lastTrackedAt?: string
   substitutionNote?: string
   status: OrderStatus
   createdAt: string

@@ -35,3 +35,6 @@ export const isRazorpayEnabled = () =>
 
 export const isRazorpayWebhookEnabled = () =>
   Boolean(process.env.RAZORPAY_WEBHOOK_SECRET)
+
+export const isShiprocketEnabled = () =>
+  Boolean(process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD)

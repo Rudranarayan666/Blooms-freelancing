@@ -41,15 +41,26 @@ export function isAllowedOrigin(req: Request): boolean {
   const hostHeader = req.headers.get('host')?.split(',')[0]?.trim()
   if (hostHeader) allowedHosts.add(hostHeader)
   const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
-  if (forwardedHost && (!hostHeader || process.env.VERCEL === '1')) {
+  if (
+    forwardedHost &&
+    (!hostHeader ||
+      process.env.VERCEL === '1' ||
+      process.env.RENDER === 'true' ||
+      Boolean(req.headers.get('cf-ray')))
+  ) {
     allowedHosts.add(forwardedHost)
   }
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim()
-  if (appUrl) {
+  for (const rawUrl of [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.CF_PAGES_URL,
+  ]) {
+    const trimmedUrl = rawUrl?.trim()
+    if (!trimmedUrl) continue
     try {
-      allowedHosts.add(new URL(appUrl).host)
+      allowedHosts.add(new URL(trimmedUrl).host)
     } catch {
-      // ignore invalid app URL
+      // ignore invalid URL
     }
   }
 
@@ -126,3 +137,24 @@ export const orderFulfillmentSchema = z.object({
     .default(''),
   substitutionNote: z.string().trim().max(300).optional().default(''),
 })
+
+export const customerReviewInputSchema = z.object({
+  productSlug: z.string().trim().min(1).max(120),
+  customerName: z.string().trim().min(2, 'Please enter your name').max(80),
+  rating: z.coerce.number().int().min(1, 'Rating must be 1–5').max(5, 'Rating must be 1–5'),
+  title: z.string().trim().max(120).optional().default(''),
+  comment: z
+    .string()
+    .trim()
+    .min(8, 'Please write at least 8 characters about your experience')
+    .max(1000),
+  imageUrl: z
+    .string()
+    .trim()
+    .max(2048)
+    .refine((v) => !v || isSafeImageSource(v), 'Review photo must be a valid image URL or under 5MB.')
+    .optional()
+    .default(''),
+})
+
+export const reviewModerationSchema = z.enum(['pending', 'approved', 'rejected'])

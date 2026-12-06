@@ -50,9 +50,11 @@ function escapeCsvCell(value: string | number | undefined | null): string {
 export function OrdersAdminClient({
   orders,
   dbOn,
+  shiprocketOn = false,
 }: {
   orders: Order[]
   dbOn: boolean
+  shiprocketOn?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
@@ -359,16 +361,18 @@ export function OrdersAdminClient({
                     <td className="px-4 py-3">
                       <StatusSelect orderNumber={o.orderNumber} status={o.status} />
                       <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                        <OrderFulfillmentPopover order={o} />
+                        <OrderFulfillmentPopover order={o} shiprocketOn={shiprocketOn} />
                         <DeleteButton
                           label={`order #${o.orderNumber}`}
                           onDelete={deleteOrder.bind(null, o.orderNumber)}
                         />
                       </div>
-                      {o.awbCode && (
+                      {(o.awbCode || o.shiprocketOrderId || o.trackingStatus) && (
                         <span className="mt-1 block text-[11px] text-muted-foreground">
+                          {o.shiprocketOrderId ? `SR #${o.shiprocketOrderId} · ` : ''}
                           {o.courierName ? `${o.courierName}: ` : ''}
-                          {o.awbCode}
+                          {o.awbCode ? o.awbCode : ''}
+                          {o.trackingStatus ? ` (${o.trackingStatus})` : ''}
                         </span>
                       )}
                     </td>

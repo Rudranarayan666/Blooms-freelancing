@@ -32,3 +32,18 @@ export type Category = {
   seoTitle?: string
   seoDescription?: string
 }
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected'
+
+export type ProductReview = {
+  id: string
+  productSlug: string
+  customerName: string
+  rating: number
+  title: string
+  comment: string
+  imageUrl?: string
+  verifiedPurchase: boolean
+  status: ReviewStatus
+  createdAt: string
+}

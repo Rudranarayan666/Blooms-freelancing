@@ -53,6 +53,10 @@ type RawOrderDoc = {
   courierName?: string | null
   awbCode?: string | null
   trackingUrl?: string | null
+  shiprocketOrderId?: string | null
+  shiprocketShipmentId?: string | null
+  trackingStatus?: string | null
+  lastTrackedAt?: Date | string | null
   substitutionNote?: string | null
   status?: string | null
   createdAt?: Date | string | null
@@ -91,6 +95,10 @@ function toOrder(doc: RawOrderDoc): Order {
     ...(doc.courierName ? { courierName: String(doc.courierName) } : {}),
     ...(doc.awbCode ? { awbCode: String(doc.awbCode) } : {}),
     ...(doc.trackingUrl ? { trackingUrl: String(doc.trackingUrl) } : {}),
+    ...(doc.shiprocketOrderId ? { shiprocketOrderId: String(doc.shiprocketOrderId) } : {}),
+    ...(doc.shiprocketShipmentId ? { shiprocketShipmentId: String(doc.shiprocketShipmentId) } : {}),
+    ...(doc.trackingStatus ? { trackingStatus: String(doc.trackingStatus) } : {}),
+    ...(doc.lastTrackedAt ? { lastTrackedAt: new Date(doc.lastTrackedAt).toISOString() } : {}),
     ...(doc.substitutionNote ? { substitutionNote: String(doc.substitutionNote) } : {}),
     status: (doc.status ?? 'pending') as OrderStatus,
     createdAt: (doc.createdAt ? new Date(doc.createdAt) : new Date()).toISOString(),
@@ -288,6 +296,32 @@ export async function getOrderByNumber(orderNumber: string): Promise<Order | nul
     return doc ? toOrder(doc) : null
   } catch (error) {
     console.error('[orders] getOrderByNumber error:', error)
+    return null
+  }
+}
+
+export async function getCustomerOrderByNumber(
+  orderNumber: string,
+  uid: string,
+  phone?: string | null,
+): Promise<Order | null> {
+  if (!isDbEnabled()) return null
+  try {
+    await connectToDatabase()
+    const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
+    const phoneVariants =
+      cleanDigits.length === 10
+        ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`].filter(Boolean)
+        : phone
+          ? [phone]
+          : []
+    const ownerFilter = phoneVariants.length
+      ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
+      : { 'customer.uid': uid }
+    const doc = await OrderModel.findOne({ orderNumber, ...ownerFilter }).lean()
+    return doc ? toOrder(doc) : null
+  } catch (error) {
+    console.error('[orders] getCustomerOrderByNumber error:', error)
     return null
   }
 }

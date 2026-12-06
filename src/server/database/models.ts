@@ -119,6 +119,10 @@ const OrderSchema = new Schema(
     courierName: String,
     awbCode: String,
     trackingUrl: String,
+    shiprocketOrderId: String,
+    shiprocketShipmentId: String,
+    trackingStatus: String,
+    lastTrackedAt: Date,
     substitutionNote: String,
     status: {
       type: String,
@@ -153,3 +157,31 @@ export const OrderModel: Model<OrderDoc> =
 
 export const UserModel: Model<UserDoc> =
   mongoose.models.User || mongoose.model('User', UserSchema)
+
+/* ------------------------------ Review ------------------------------ */
+
+const ReviewSchema = new Schema(
+  {
+    productSlug: { type: String, required: true, index: true },
+    uid: { type: String, required: true, index: true },
+    customerName: { type: String, required: true },
+    rating: { type: Number, required: true, min: 1, max: 5 },
+    title: { type: String, default: '' },
+    comment: { type: String, required: true },
+    imageUrl: { type: String, default: '' },
+    verifiedPurchase: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
+      index: true,
+    },
+  },
+  { timestamps: true },
+)
+ReviewSchema.index({ productSlug: 1, status: 1, createdAt: -1 })
+
+export type ReviewDoc = InferSchemaType<typeof ReviewSchema>
+
+export const ReviewModel: Model<ReviewDoc> =
+  mongoose.models.Review || mongoose.model('Review', ReviewSchema)

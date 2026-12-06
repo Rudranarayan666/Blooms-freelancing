@@ -9,7 +9,8 @@ import {
 } from 'lucide-react'
 import { getAllProductsForAdmin, getCategories } from '@/server/services/catalog-service'
 import { getOrders } from '@/server/services/order-service'
-import { isDbEnabled } from '@/config/env'
+import { getAllReviewsForAdmin } from '@/server/services/review-service'
+import { isDbEnabled, isShiprocketEnabled } from '@/config/env'
 import { formatPrice } from '@/lib/format'
 import { requireAdminSession } from '@/server/auth/admin-auth'
 import { PageHeader } from '@/features/admin/components/page-header'
@@ -20,10 +21,11 @@ export const dynamic = 'force-dynamic'
 
 export default async function DashboardPage() {
   await requireAdminSession()
-  const [products, categories, orders] = await Promise.all([
+  const [products, categories, orders, reviews] = await Promise.all([
     getAllProductsForAdmin(),
     getCategories(),
     getOrders(),
+    getAllReviewsForAdmin(),
   ])
 
   const paidOrders = orders.filter((o) => o.paymentStatus === 'paid')
@@ -31,6 +33,10 @@ export default async function DashboardPage() {
   const pendingOrders = orders.filter(
     (o) => o.status === 'pending' || o.status === 'confirmed' || o.status === 'preparing',
   )
+  const shippedCount = orders.filter(
+    (o) => o.status === 'out-for-delivery' || o.status === 'delivered' || Boolean(o.awbCode),
+  ).length
+  const pendingReviews = reviews.filter((r) => r.status === 'pending').length
   const stockAlerts = products.filter(
     (p) =>
       p.active !== false &&
@@ -118,6 +124,34 @@ export default async function DashboardPage() {
         ))}
       </div>
 
+      <div className="grid gap-4 sm:grid-cols-3">
+        <div className="rounded-lg border border-border bg-card p-4 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Payment Split
+          </p>
+          <p className="mt-1 font-semibold text-foreground">
+            {paidOrders.length} Paid · {orders.length - paidOrders.length} Pending / Other
+          </p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-4 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Shipping Concierge
+          </p>
+          <p className="mt-1 font-semibold text-foreground">
+            {isShiprocketEnabled() ? 'Shiprocket API Ready' : 'Manual / WhatsApp Tracking'} ·{' '}
+            {shippedCount} Dispatched
+          </p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-4 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Customer Reviews
+          </p>
+          <p className="mt-1 font-semibold text-foreground">
+            {reviews.filter((r) => r.status === 'approved').length} Live · {pendingReviews} Pending Moderation
+          </p>
+        </div>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-2">
         <div className="rounded-lg border border-border bg-card p-5">
           <div className="flex items-center justify-between">
@@ -199,7 +233,13 @@ export default async function DashboardPage() {
             href="/admin/dashboard/orders"
             className="rounded-md border border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
           >
-            View Orders
+            View Orders ({shippedCount} dispatched)
+          </Link>
+          <Link
+            href="/admin/dashboard/reviews"
+            className="rounded-md border border-border px-3 py-2 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+          >
+            Moderate Reviews{pendingReviews > 0 ? ` (${pendingReviews} pending)` : ''}
           </Link>
           <Link
             href="/admin/dashboard/content"

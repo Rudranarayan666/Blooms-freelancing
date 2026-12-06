@@ -1,14 +1,21 @@
 import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel, OrderModel } from '@/server/database/models'
-import { isDbEnabled } from '@/config/env'
+import { isDbEnabled, isShiprocketEnabled } from '@/config/env'
 import { isAuthenticated } from '@/server/auth/admin-auth'
 import { uploadImage } from '@/server/integrations/cloudinary'
+import {
+  createShiprocketOrder,
+  trackShiprocketShipment,
+} from '@/server/integrations/shiprocket'
+import { getOrderByNumber } from '@/server/services/order-service'
+import { deleteReviewById, moderateReviewStatus } from '@/server/services/review-service'
 import { seedDatabase } from '@/server/seed/seed-service'
 import {
   isSafeImageSource,
   orderFulfillmentSchema,
   orderStatusSchema,
+  reviewModerationSchema,
 } from '@/server/validation/schemas'
 import { defaultSiteContent } from '@/server/seed/catalog-data'
 
@@ -584,5 +591,121 @@ export async function seedCatalogAction(): Promise<ActionResult> {
   } catch (error) {
     console.error('[admin] runSeed error:', error)
     return { ok: false, message: 'Seeding failed. Check your MongoDB connection.' }
+  }
+}
+
+export async function pushOrderToShiprocketService(orderNumber: string): Promise<ActionResult> {
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
+  if (!isShiprocketEnabled()) {
+    return {
+      ok: false,
+      message: 'Configure SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Render to sync shipments.',
+    }
+  }
+  try {
+    const order = await getOrderByNumber(orderNumber)
+    if (!order) return { ok: false, message: 'Order not found.' }
+    if (order.shiprocketOrderId) {
+      return {
+        ok: true,
+        message: `Already pushed to Shiprocket (Order ID: ${order.shiprocketOrderId}).`,
+      }
+    }
+    const res = await createShiprocketOrder(order)
+    if (!res.ok) return { ok: false, message: res.message }
+
+    await connectToDatabase()
+    await OrderModel.updateOne(
+      { orderNumber },
+      {
+        $set: {
+          shiprocketOrderId: res.shiprocketOrderId,
+          ...(res.shiprocketShipmentId ? { shiprocketShipmentId: res.shiprocketShipmentId } : {}),
+          ...(res.awbCode ? { awbCode: res.awbCode } : {}),
+          ...(res.courierName ? { courierName: res.courierName } : {}),
+          ...(res.trackingStatus ? { trackingStatus: res.trackingStatus } : {}),
+          lastTrackedAt: new Date(),
+        },
+      },
+    )
+    return {
+      ok: true,
+      message: `Created Shiprocket order #${res.shiprocketOrderId}. Assign courier/AWB inside Shiprocket when dispatching manually.`,
+    }
+  } catch (error) {
+    console.error('[admin] pushOrderToShiprocketService error:', error)
+    return { ok: false, message: 'Could not push order to Shiprocket.' }
+  }
+}
+
+export async function syncOrderShiprocketTrackingService(
+  orderNumber: string,
+): Promise<ActionResult> {
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
+  if (!isShiprocketEnabled()) {
+    return {
+      ok: false,
+      message: 'Configure SHIPROCKET_EMAIL and SHIPROCKET_PASSWORD in Render to sync tracking.',
+    }
+  }
+  try {
+    const order = await getOrderByNumber(orderNumber)
+    if (!order) return { ok: false, message: 'Order not found.' }
+    const track = await trackShiprocketShipment({
+      awbCode: order.awbCode,
+      shipmentId: order.shiprocketShipmentId,
+    })
+    if (!track.ok) return { ok: false, message: track.message }
+
+    await connectToDatabase()
+    await OrderModel.updateOne(
+      { orderNumber },
+      {
+        $set: {
+          ...(track.awbCode ? { awbCode: track.awbCode } : {}),
+          ...(track.courierName ? { courierName: track.courierName } : {}),
+          ...(track.trackingUrl ? { trackingUrl: track.trackingUrl } : {}),
+          trackingStatus: track.currentStatus,
+          lastTrackedAt: new Date(),
+        },
+      },
+    )
+    return { ok: true, message: `Synced Shiprocket status: ${track.currentStatus}` }
+  } catch (error) {
+    console.error('[admin] syncOrderShiprocketTrackingService error:', error)
+    return { ok: false, message: 'Failed to sync Shiprocket tracking.' }
+  }
+}
+
+export async function setReviewModerationStatus(
+  reviewId: string,
+  status: string,
+): Promise<ActionResult> {
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
+  const parsed = reviewModerationSchema.safeParse(status)
+  if (!parsed.success) return { ok: false, message: 'Invalid review status.' }
+  try {
+    const updated = await moderateReviewStatus(reviewId, parsed.data)
+    if (!updated) return { ok: false, message: 'Review not found.' }
+    return { ok: true, message: `Review marked ${parsed.data}.` }
+  } catch (error) {
+    console.error('[admin] setReviewModerationStatus error:', error)
+    return { ok: false, message: 'Could not update review status.' }
+  }
+}
+
+export async function removeReviewService(reviewId: string): Promise<ActionResult> {
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
+  try {
+    const removed = await deleteReviewById(reviewId)
+    if (!removed) return { ok: false, message: 'Review not found.' }
+    return { ok: true, message: 'Review deleted.' }
+  } catch (error) {
+    console.error('[admin] removeReviewService error:', error)
+    return { ok: false, message: 'Could not delete review.' }
   }
 }
