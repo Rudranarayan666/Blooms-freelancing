@@ -5,10 +5,12 @@ import { policies } from '@/config/policies'
 export const dynamic = 'force-dynamic'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = (process.env.NEXT_PUBLIC_APP_URL || 'https://blossomblooms.vercel.app').replace(
-    /\/+$/,
-    '',
-  )
+  const base = (
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    process.env.CF_PAGES_URL ||
+    'https://bloomblossom.in'
+  ).replace(/\/+$/, '')
 
   const [products, categories] = await Promise.all([getProducts(), getCategories()])
 

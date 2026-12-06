@@ -12,13 +12,13 @@ function pruneExpired(now: number) {
 }
 
 export function getClientIp(reqHeaders: Headers): string {
-  // Prefer platform-set non-spoofable headers before falling back to x-forwarded-for.
-  const vercelIp = reqHeaders.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
-  if (vercelIp) return vercelIp
+  // Prefer edge/proxy-verified client IP headers (Cloudflare / Render / reverse proxies).
   const cfIp = reqHeaders.get('cf-connecting-ip')?.trim()
   if (cfIp) return cfIp
   const realIp = reqHeaders.get('x-real-ip')?.trim()
   if (realIp) return realIp
+  const vercelIp = reqHeaders.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
+  if (vercelIp) return vercelIp
   const forwarded = reqHeaders.get('x-forwarded-for')
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim()
