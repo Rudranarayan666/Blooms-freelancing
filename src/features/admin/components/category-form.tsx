@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { Button } from '@/components/ui/button'
 import type { Category } from '@/types/catalog'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { saveCategory } from '@/app/admin/dashboard/actions'
 
 function fileToDataUrl(file: File) {
@@ -131,7 +132,14 @@ export function CategoryForm({
             <div className="flex items-center gap-4">
               {icon && (
                 <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
-                  <Image src={icon} alt="" width={40} height={40} className="object-contain" />
+                  <Image
+                    src={icon}
+                    alt=""
+                    width={40}
+                    height={40}
+                    unoptimized={isUnoptimizedImageSrc(icon)}
+                    className="object-contain"
+                  />
                   <button
                     type="button"
                     onClick={() => setIcon('')}

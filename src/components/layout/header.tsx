@@ -8,7 +8,7 @@ import { Search, Menu, X, ChevronDown, ChevronRight, User } from 'lucide-react'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import type { Category } from '@/types/catalog'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { CartButton } from '@/features/cart/components/cart-button'
 import { WishlistButton } from '@/features/wishlist/components/wishlist-button'
@@ -313,6 +313,7 @@ export function Header({
                           src={item.image}
                           alt={item.name}
                           fill
+                          unoptimized={isUnoptimizedImageSrc(item.image)}
                           sizes="48px"
                           className="object-cover"
                         />

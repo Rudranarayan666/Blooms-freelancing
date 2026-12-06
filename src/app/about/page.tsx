@@ -7,6 +7,7 @@ import { PageHero } from '@/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { getSiteContent } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
@@ -83,6 +84,7 @@ export default async function AboutPage() {
                 src={content.heroImage || '/products/studio.png'}
                 alt="Inside the Bloom Blossom boutique, arranging fresh bouquets"
                 fill
+                unoptimized={isUnoptimizedImageSrc(content.heroImage)}
                 sizes="(max-width: 768px) 100vw, 50vw"
                 className="object-cover"
               />

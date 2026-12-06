@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
-import { computeShippingFee, formatPrice, getDiscountInfo } from '../src/lib/format'
+import {
+  computeShippingFee,
+  formatPrice,
+  getDiscountInfo,
+  isUnoptimizedImageSrc,
+} from '../src/lib/format'
+import { encodeAdminToken, verifyAdminToken } from '../src/server/auth/admin-token'
 import { matchesBudget, rankGiftMatches } from '../src/features/catalog/discovery-config'
 import {
   verifyRazorpayPaymentSignature,
@@ -122,4 +128,19 @@ test('productInquiryMessage encodes custom bouquet name cleanly in WhatsApp URL'
 test('getDiscountInfo rounds cleanly and excludes zero-price anomalies', () => {
   assert.deepEqual(getDiscountInfo(0, 500), { hasDiscount: false, percent: 0, savings: 0 })
   assert.deepEqual(getDiscountInfo(499, 1000), { hasDiscount: true, percent: 50, savings: 501 })
+})
+
+test('admin token signing rejects tampered or missing tokens', () => {
+  const token = encodeAdminToken()
+  assert.equal(verifyAdminToken(token), true)
+  assert.equal(verifyAdminToken(undefined), false)
+  assert.equal(verifyAdminToken(`${token}tamper`), false)
+  assert.equal(verifyAdminToken('invalid.token'), false)
+})
+
+test('isUnoptimizedImageSrc keeps external non-Cloudinary hosts off Next image proxy', () => {
+  assert.equal(isUnoptimizedImageSrc('/products/pink-bouquet.png'), false)
+  assert.equal(isUnoptimizedImageSrc('https://res.cloudinary.com/demo/image/upload/v1/sample.jpg'), false)
+  assert.equal(isUnoptimizedImageSrc('https://example.com/photo.jpg'), true)
+  assert.equal(isUnoptimizedImageSrc('data:image/png;base64,iVBORw0KGgo='), true)
 })

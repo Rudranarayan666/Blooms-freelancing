@@ -15,6 +15,7 @@ import {
 import { Testimonials } from '@/features/catalog/components/testimonials'
 import { getCategories, getProducts, getSiteContent } from '@/server/services/catalog-service'
 import type { Category, Product } from '@/types/catalog'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { site } from '@/config/site'
 
 export const dynamic = 'force-dynamic'
@@ -142,6 +143,7 @@ export default async function HomePage() {
                   alt={content.heroHeadline || 'Inside Bloom Blossom Thane boutique'}
                   fill
                   priority
+                  unoptimized={isUnoptimizedImageSrc(content.heroImage)}
                   sizes="(max-width: 767px) 100vw, 40vw"
                   className="object-cover"
                 />

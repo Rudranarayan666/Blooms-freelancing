@@ -11,6 +11,7 @@ import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import type { PolicyOverride, SiteContent } from '@/types/site'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { policies } from '@/config/policies'
 import { saveSiteContent } from '@/app/admin/dashboard/actions'
 import Image from 'next/image'
@@ -215,7 +216,14 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <Label>Editorial Hero &amp; About Studio Photo</Label>
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative h-20 w-28 overflow-hidden rounded-md border border-border bg-muted/40">
-                <Image src={heroImage || '/products/studio.png'} alt="" fill className="object-cover" sizes="112px" />
+                <Image
+                  src={heroImage || '/products/studio.png'}
+                  alt=""
+                  fill
+                  unoptimized={isUnoptimizedImageSrc(heroImage)}
+                  className="object-cover"
+                  sizes="112px"
+                />
               </div>
               <div className="flex flex-1 flex-col gap-2">
                 <div className="flex gap-2">
@@ -299,7 +307,14 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <div className="flex flex-wrap gap-2">
               {banners.map((img, i) => (
                 <span key={`${img}-${i}`} className="relative h-24 w-36 overflow-hidden rounded-md border border-border">
-                  <Image src={img || '/placeholder.svg'} alt="" fill className="object-cover" sizes="144px" />
+                  <Image
+                    src={img || '/placeholder.svg'}
+                    alt=""
+                    fill
+                    unoptimized={isUnoptimizedImageSrc(img)}
+                    className="object-cover"
+                    sizes="144px"
+                  />
                   <button
                     type="button"
                     onClick={() => setBanners((prev) => prev.filter((_, idx) => idx !== i))}

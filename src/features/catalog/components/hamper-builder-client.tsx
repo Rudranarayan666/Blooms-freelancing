@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { Check, Plus, Minus, Sparkles, ShoppingBag, ShieldCheck } from 'lucide-react'
 import type { Product } from '@/types/catalog'
 import { useCart, type SubstitutionPreference } from '@/features/cart/cart-context'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import { whatsappLink } from '@/config/site'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { cn } from '@/lib/utils'
@@ -164,6 +164,7 @@ export function HamperBuilderClient({
                       src={product.images[0] || '/products/red-rose-bouquet.png'}
                       alt={product.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(product.images[0])}
                       sizes="(max-width: 639px) 45vw, 220px"
                       className="object-cover"
                     />
@@ -221,6 +222,7 @@ export function HamperBuilderClient({
                       src={product.images[0] || '/products/red-rose-bouquet.png'}
                       alt={product.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(product.images[0])}
                       sizes="56px"
                       className="object-cover"
                     />

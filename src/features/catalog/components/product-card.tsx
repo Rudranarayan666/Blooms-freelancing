@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
 import type { Product } from '@/types/catalog'
-import { formatPrice, getDiscountInfo } from '@/lib/format'
+import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { QuickViewModal } from './quick-view-modal'
 
@@ -59,6 +59,7 @@ export function ProductCard({
               alt={product.name}
               fill
               loading="lazy"
+              unoptimized={isUnoptimizedImageSrc(primaryImage)}
               sizes="(max-width: 639px) 48vw, (max-width: 1023px) 32vw, 24vw"
               className={cn(
                 'object-cover transition-all duration-300 ease-out group-hover:scale-[1.03]',
@@ -71,6 +72,7 @@ export function ProductCard({
                 alt={`${product.name} alternate view`}
                 fill
                 loading="lazy"
+                unoptimized={isUnoptimizedImageSrc(secondaryImage)}
                 sizes="(max-width: 639px) 48vw, (max-width: 1023px) 32vw, 24vw"
                 className="object-cover opacity-0 transition-all duration-300 ease-out group-hover:scale-[1.03] group-hover:opacity-100"
               />

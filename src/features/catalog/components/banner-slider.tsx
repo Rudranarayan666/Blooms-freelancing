@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 /** Displays single or multi-slide promotional banners uploaded from Admin Content. */
@@ -37,6 +38,7 @@ export function BannerSlider({
             alt={`${altPrefix} ${count > 1 ? `(${activeIndex + 1} of ${count})` : ''}`.trim()}
             fill
             priority
+            unoptimized={isUnoptimizedImageSrc(banners[activeIndex])}
             sizes="100vw"
             className="object-cover transition-opacity duration-300"
           />

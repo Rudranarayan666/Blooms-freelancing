@@ -7,7 +7,7 @@ import { Check, ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
 import type { Product } from '@/types/catalog'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
-import { formatPrice, getDiscountInfo } from '@/lib/format'
+import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function QuickViewModal({
@@ -70,6 +70,7 @@ export function QuickViewModal({
             src={gallery[imgIdx]}
             alt={product.name}
             fill
+            unoptimized={isUnoptimizedImageSrc(gallery[imgIdx])}
             sizes="(max-width: 639px) 100vw, 340px"
             className="object-cover"
           />

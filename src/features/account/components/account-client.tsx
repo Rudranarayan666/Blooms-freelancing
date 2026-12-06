@@ -23,7 +23,7 @@ import type { Product } from '@/types/catalog'
 import type { SavedAddress } from '@/server/services/order-service'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import { whatsappLink } from '@/config/site'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { toast } from 'sonner'
@@ -351,6 +351,7 @@ export function AccountClient({
                               src={item.image || '/products/red-rose-bouquet.png'}
                               alt={item.name}
                               fill
+                              unoptimized={isUnoptimizedImageSrc(item.image)}
                               sizes="56px"
                               className="object-cover"
                             />

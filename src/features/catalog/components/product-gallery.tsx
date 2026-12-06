@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Image from 'next/image'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function ProductGallery({ images, name }: { images: string[]; name: string }) {
@@ -26,6 +27,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
           alt={name}
           fill
           priority
+          unoptimized={isUnoptimizedImageSrc(gallery[active])}
           fetchPriority="high"
           sizes="(max-width: 1024px) 100vw, 55vw"
           className="object-cover transition-opacity duration-200"
@@ -97,6 +99,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
                 alt={`${name} thumbnail ${i + 1}`}
                 fill
                 loading="lazy"
+                unoptimized={isUnoptimizedImageSrc(img)}
                 sizes="80px"
                 className="object-cover"
               />
@@ -130,6 +133,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
               src={gallery[active]}
               alt={name}
               fill
+              unoptimized={isUnoptimizedImageSrc(gallery[active])}
               sizes="(max-width: 768px) 95vw, 600px"
               className="object-contain"
             />

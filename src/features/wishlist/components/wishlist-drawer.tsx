@@ -7,7 +7,7 @@ import { Heart, ShoppingBag, Trash2 } from 'lucide-react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { useWishlist } from '../wishlist-context'
 import { useCart } from '@/features/cart/cart-context'
-import { formatPrice, getDiscountInfo } from '@/lib/format'
+import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/lib/format'
 import { toast } from 'sonner'
 
 export function WishlistDrawer() {
@@ -82,6 +82,7 @@ export function WishlistDrawer() {
                         src={live?.image || item.image || '/products/red-rose-bouquet.png'}
                         alt={item.name}
                         fill
+                        unoptimized={isUnoptimizedImageSrc(live?.image || item.image)}
                         sizes="80px"
                         className="object-cover"
                       />

@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { ArrowDown, ArrowUp, ExternalLink, Pencil, Tag } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Category } from '@/types/catalog'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import { CategoryForm } from '@/features/admin/components/category-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'
 import { deleteCategory, reorderCategories } from '@/app/admin/dashboard/actions'
@@ -55,7 +56,14 @@ export function CategoriesAdminClient({
           >
             {c.icon ? (
               <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-muted/40">
-                <Image src={c.icon} alt="" fill className="object-cover" sizes="40px" />
+                <Image
+                  src={c.icon}
+                  alt=""
+                  fill
+                  unoptimized={isUnoptimizedImageSrc(c.icon)}
+                  className="object-cover"
+                  sizes="40px"
+                />
               </span>
             ) : (
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40">

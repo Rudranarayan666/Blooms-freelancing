@@ -6,7 +6,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useCart } from '@/features/cart/cart-context'
-import { computeShippingFee, formatPrice } from '@/lib/format'
+import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import type { CustomerSession } from '@/types/auth'
 import type { SavedAddress } from '@/server/services/order-service'
 import { toast } from 'sonner'
@@ -410,6 +410,7 @@ export function CheckoutClient({
                       src={item.image || '/products/red-rose-bouquet.png'}
                       alt={item.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(item.image)}
                       sizes="64px"
                       className="object-cover"
                     />

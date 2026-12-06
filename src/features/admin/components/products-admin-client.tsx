@@ -6,7 +6,7 @@ import Link from 'next/link'
 import { Copy, Download, ExternalLink, Eye, EyeOff, Pencil, Search, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Category, Product } from '@/types/catalog'
-import { formatPrice, getDiscountInfo } from '@/lib/format'
+import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/lib/format'
 import { ProductForm } from '@/features/admin/components/product-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'
 import { cloneProduct, deleteProduct, quickUpdateProduct } from '@/app/admin/dashboard/actions'
@@ -208,6 +208,7 @@ export function ProductsAdminClient({
                             src={p.images[0] || '/placeholder.svg'}
                             alt=""
                             fill
+                            unoptimized={isUnoptimizedImageSrc(p.images[0])}
                             className="object-cover"
                             sizes="44px"
                           />

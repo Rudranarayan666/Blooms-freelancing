@@ -19,7 +19,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import type { Product, Category } from '@/types/catalog'
-import { getDiscountInfo, formatPrice } from '@/lib/format'
+import { getDiscountInfo, formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import { saveProduct } from '@/app/admin/dashboard/actions'
 
 function fileToDataUrl(file: File) {
@@ -247,7 +247,14 @@ export function ProductForm({
             <div className="flex flex-wrap gap-2">
               {images.map((img, i) => (
                 <span key={`${img}-${i}`} className="group relative h-24 w-24 overflow-hidden rounded-md border border-border bg-muted/40">
-                  <Image src={img || '/placeholder.svg'} alt="" fill className="object-cover" sizes="96px" />
+                  <Image
+                    src={img || '/placeholder.svg'}
+                    alt=""
+                    fill
+                    unoptimized={isUnoptimizedImageSrc(img)}
+                    className="object-cover"
+                    sizes="96px"
+                  />
                   <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                     {i === 0 ? 'Cover' : i === 1 ? 'Hover' : `#${i + 1}`}
                   </span>

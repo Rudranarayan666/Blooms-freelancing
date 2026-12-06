@@ -12,7 +12,7 @@ import {
   SheetFooter,
 } from '@/components/ui/sheet'
 import { useCart } from '../cart-context'
-import { computeShippingFee, formatPrice } from '@/lib/format'
+import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 type LiveCatalogItem = {
@@ -179,6 +179,7 @@ export function CartDrawer() {
                         src={item.image || '/products/red-rose-bouquet.png'}
                         alt={item.name}
                         fill
+                        unoptimized={isUnoptimizedImageSrc(item.image)}
                         sizes="80px"
                         className="object-cover"
                       />

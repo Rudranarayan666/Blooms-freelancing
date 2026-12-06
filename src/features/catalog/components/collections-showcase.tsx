@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { isUnoptimizedImageSrc } from '@/lib/format'
 import type { Category } from '@/types/catalog'
 
 export type CollectionTile = {
@@ -53,6 +54,7 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
                 alt={category.name}
                 fill
                 loading="lazy"
+                unoptimized={isUnoptimizedImageSrc(image)}
                 sizes="(max-width: 767px) 46vw, (max-width: 1023px) 32vw, 19vw"
                 className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
               />
