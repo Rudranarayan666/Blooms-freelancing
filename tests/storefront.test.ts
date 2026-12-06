@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { computeShippingFee, formatPrice, getDiscountInfo } from '../src/lib/format'
+import { matchesBudget, rankGiftMatches } from '../src/features/catalog/discovery-config'
+import {
+  verifyRazorpayPaymentSignature,
+  verifyRazorpayWebhookSignature,
+} from '../src/lib/razorpay-verify'
+import type { Product } from '../src/types/catalog'
+
+const sampleProducts: Product[] = [
+  {
+    slug: 'budget-rose',
+    name: 'Single Red Rose',
+    price: 149,
+    images: ['/products/single-rose.png'],
+    categories: ['single-rose', 'real'],
+    description: 'Single fresh rose.',
+    availability: 'in-stock',
+    inStock: true,
+    bestSeller: false,
+  },
+  {
+    slug: 'combo-hamper',
+    name: 'Chocolate & Teddy Combo',
+    price: 1499,
+    originalPrice: 1899,
+    images: ['/products/teddy-combo.png'],
+    categories: ['chocolate', 'hamper', 'best-seller'],
+    description: 'Chocolate bouquet with teddy.',
+    availability: 'in-stock',
+    inStock: true,
+    bestSeller: true,
+  },
+  {
+    slug: 'sold-out-hamper',
+    name: 'Sold Out Hamper',
+    price: 1099,
+    images: ['/products/girls-hamper.png'],
+    categories: ['hamper', 'girls'],
+    description: 'Unavailable item.',
+    availability: 'in-stock',
+    inStock: false,
+    bestSeller: false,
+  },
+]
+
+test('getDiscountInfo computes exact discount percentage and savings', () => {
+  assert.deepEqual(getDiscountInfo(1499, 1899), {
+    hasDiscount: true,
+    percent: 21,
+    savings: 400,
+  })
+  assert.deepEqual(getDiscountInfo(1299, 1299), {
+    hasDiscount: false,
+    percent: 0,
+    savings: 0,
+  })
+  assert.deepEqual(getDiscountInfo(1299, undefined), {
+    hasDiscount: false,
+    percent: 0,
+    savings: 0,
+  })
+  assert.equal(formatPrice(1499), '₹1,499')
+})
+
+test('computeShippingFee enforces configured fee and free delivery threshold', () => {
+  assert.equal(computeShippingFee(500, 0, 999), 0)
+  assert.equal(computeShippingFee(500, 79, 999), 79)
+  assert.equal(computeShippingFee(999, 79, 999), 0)
+  assert.equal(computeShippingFee(1500, 79, 999), 0)
+})
+
+test('Gift Finder budget matching and ranking exclude out-of-stock products', () => {
+  assert.equal(matchesBudget(149, 'under-899'), true)
+  assert.equal(matchesBudget(1499, '900-1499'), true)
+  assert.equal(matchesBudget(1499, '1500-plus'), false)
+
+  const birthdayMatches = rankGiftMatches(sampleProducts, 'birthday', 'anyone', '900-1499')
+  assert.equal(birthdayMatches.length, 1)
+  assert.equal(birthdayMatches[0].slug, 'combo-hamper')
+})
+
+test('Razorpay payment and webhook HMAC signatures verify strictly', () => {
+  const secret = 'test_secret_123'
+  const orderId = 'order_ABC123'
+  const paymentId = 'pay_XYZ789'
+  const validPaySig = createHmac('sha256', secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest('hex')
+
+  assert.equal(verifyRazorpayPaymentSignature(orderId, paymentId, validPaySig, secret), true)
+  assert.equal(verifyRazorpayPaymentSignature(orderId, paymentId, 'tampered', secret), false)
+
+  const webhookPayload = JSON.stringify({ event: 'payment.captured' })
+  const validHookSig = createHmac('sha256', secret).update(webhookPayload).digest('hex')
+  assert.equal(verifyRazorpayWebhookSignature(webhookPayload, validHookSig, secret), true)
+  assert.equal(verifyRazorpayWebhookSignature(webhookPayload, 'bad_sig', secret), false)
+})
