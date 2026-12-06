@@ -26,8 +26,7 @@ const navLinks = [
   { label: 'ALL PRODUCTS', href: '/shop' },
   { label: 'GIFT FINDER', href: '/gift-finder' },
   { label: 'BUILD HAMPER', href: '/build-hamper' },
-  { label: 'CONTACT US', href: '/contact' },
-  { label: 'ABOUT US', href: '/about' },
+  { label: 'CONTACT', href: '/contact' },
 ]
 
 export function Header({
@@ -121,7 +120,7 @@ export function Header({
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center justify-center gap-6 pb-3 pt-1"
+            className="flex items-center justify-center gap-5 pb-3 pt-1 xl:gap-7"
           >
             <Link
               href="/"
@@ -189,13 +188,13 @@ export function Header({
           </nav>
         </div>
 
-        {/* Mobile compact 3-col layout */}
-        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-2 lg:hidden">
+        {/* Mobile compact 3-col layout (tightened for 320px screens) */}
+        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-1.5 lg:hidden">
           <button
             type="button"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
             onClick={() => setMenuOpen((v) => !v)}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground hover:bg-blush-soft"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft sm:h-10 sm:w-10"
           >
             {menuOpen ? (
               <X className="h-5 w-5" strokeWidth={1.6} />
@@ -206,18 +205,18 @@ export function Header({
 
           <Link
             href="/"
-            className="flex min-w-0 items-center justify-center gap-2"
+            className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2"
             aria-label="Bloom Blossom home"
           >
             <Image
               src="/logo/bloom-blossom-logo.png"
               alt="Bloom Blossom logo"
-              width={34}
-              height={34}
-              sizes="34px"
-              className="h-8 w-8 shrink-0 rounded-full object-cover"
+              width={32}
+              height={32}
+              sizes="32px"
+              className="h-7 w-7 shrink-0 rounded-full object-cover sm:h-8 sm:w-8"
             />
-            <span className="truncate whitespace-nowrap text-[15px] font-bold tracking-tight text-foreground sm:text-base">
+            <span className="truncate whitespace-nowrap text-[14px] font-bold tracking-tight text-foreground sm:text-base">
               Bloom Blossom
             </span>
           </Link>

@@ -288,4 +288,7 @@ export const defaultSiteContent: SiteContent = {
   contactPhone: '7208912982',
   contactEmail: 'bloomblossom.customercare@gmail.com',
   contactAddress: 'Bloom Blossom, Halima Apt, 104, Near Gazi Tower, Kismat Colony, Mumbra Kausa, Thane – 400612',
+  deliveryFee: 0,
+  freeDeliveryAbove: 999,
+  showFloatingWhatsApp: true,
 }

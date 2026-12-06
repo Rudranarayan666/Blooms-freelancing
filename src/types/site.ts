@@ -9,4 +9,7 @@ export type SiteContent = {
   contactPhone: string
   contactEmail: string
   contactAddress: string
+  deliveryFee?: number
+  freeDeliveryAbove?: number
+  showFloatingWhatsApp?: boolean
 }

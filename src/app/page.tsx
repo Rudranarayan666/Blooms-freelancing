@@ -151,7 +151,7 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* 3. Hampers & Custom Gifting showcase (#F6EBF1 band — 6-col desktop grid) */}
+        {/* 3. Hampers & Custom Gifting showcase (#F6EBF1 band — consistent action cards) */}
         {hamperSpecials.length > 0 && (
           <section className="bg-blush py-10 md:py-14">
             <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
@@ -163,8 +163,6 @@ export default async function HomePage() {
                 <ProductShelf
                   products={hamperSpecials}
                   viewAllHref="/shop/hamper"
-                  staticDesktopCols={6}
-                  hideCardAction
                 />
               </div>
             </div>
@@ -194,7 +192,7 @@ export default async function HomePage() {
           <section className="bg-white py-10 md:py-14">
             <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
               <SectionHeading
-                title="FLORAL & CROCHET KEEPSAKES"
+                title="Floral & crochet keepsakes"
                 subtitle="fresh blooms crafted today and crochet flowers that never wilt"
               />
               <div className="mt-5 md:mt-6">
@@ -212,7 +210,7 @@ export default async function HomePage() {
           <section className="bg-blush py-10 md:py-14">
             <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
               <SectionHeading
-                title="Wedding & Nikah Specials"
+                title="Wedding & nikah specials"
                 subtitle="elegant white florals, money bouquets and keepsake arrangements"
               />
               <div className="mt-5 md:mt-6">
@@ -303,7 +301,7 @@ export default async function HomePage() {
         </section>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && <FloatingWhatsApp />}
     </>
   )
 }

@@ -7,7 +7,7 @@ import { Check, ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
 import type { Product } from '@/types/catalog'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 export function QuickViewModal({
@@ -23,7 +23,7 @@ export function QuickViewModal({
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 
-  const hasDiscount = Boolean(product.originalPrice && product.originalPrice > product.price)
+  const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
   const isWishlisted = has(product.slug)
 
@@ -33,6 +33,7 @@ export function QuickViewModal({
       slug: product.slug,
       name: product.name,
       price: product.price,
+      originalPrice: product.originalPrice,
       image: gallery[0],
     })
     setAdded(true)
@@ -104,23 +105,29 @@ export function QuickViewModal({
             {product.name}
           </h2>
 
-          <div className="mt-2.5 flex flex-wrap items-baseline gap-2.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+            <span className="text-lg font-bold text-sale">{formatPrice(product.price)}</span>
             {hasDiscount && (
               <span className="text-sm text-[#767676] line-through">
                 {formatPrice(product.originalPrice!)}
               </span>
             )}
-            <span className="text-lg font-bold text-sale">{formatPrice(product.price)}</span>
             {isOutOfStock ? (
               <span className="rounded-full bg-[#484848] px-2.5 py-0.5 text-[11px] font-medium text-white">
                 Sold out
               </span>
             ) : hasDiscount ? (
-              <span className="rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-medium text-white">
-                Sale
+              <span className="rounded-full bg-sale px-2.5 py-0.5 text-[11px] font-bold text-white">
+                {percent}% OFF
               </span>
             ) : null}
           </div>
+
+          {hasDiscount && (
+            <p className="mt-1 text-xs font-semibold text-plum">
+              You save {formatPrice(savings)}
+            </p>
+          )}
 
           <p className="mt-3 line-clamp-4 text-sm leading-relaxed text-foreground/80">
             {product.description}

@@ -1,9 +1,9 @@
 export function AnnouncementBar({ text }: { text: string }) {
   const highlights = [
     ...(text ? [text] : []),
-    'FREE SHIPPING ON ORDERS ABOVE ₹1,499',
-    'HANDCRAFTED IN THANE · SAME-DAY MUMBAI BOUQUET DISPATCH',
-    'PERSONALISED GIFT NOTES & LUXE WRAPPING AVAILABLE',
+    'HANDCRAFTED FRESH TO ORDER IN THANE',
+    'PREPAID ORDERS VIA UPI & WHATSAPP',
+    'PERSONALISED GIFT NOTES INCLUDED FREE',
   ]
 
   const strip = (

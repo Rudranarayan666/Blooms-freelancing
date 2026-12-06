@@ -7,7 +7,7 @@ import { Check, Eye, Heart } from 'lucide-react'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
 import type { Product } from '@/types/catalog'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { QuickViewModal } from './quick-view-modal'
 
@@ -26,9 +26,14 @@ export function ProductCard({
 
   const primaryImage = product.images[0] || '/products/red-rose-bouquet.png'
   const secondaryImage = product.images[1]
-  const hasDiscount = Boolean(product.originalPrice && product.originalPrice > product.price)
+  const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
   const isWishlisted = has(product.slug)
+  const lowStock =
+    !isOutOfStock &&
+    typeof product.stockQuantity === 'number' &&
+    product.stockQuantity > 0 &&
+    product.stockQuantity <= 5
 
   function handleQuickAdd() {
     if (isOutOfStock) return
@@ -36,6 +41,7 @@ export function ProductCard({
       slug: product.slug,
       name: product.name,
       price: product.price,
+      originalPrice: product.originalPrice,
       image: primaryImage,
     })
     setJustAdded(true)
@@ -106,14 +112,14 @@ export function ProductCard({
             <Eye className="h-4 w-4" strokeWidth={1.6} />
           </button>
 
-          {/* Bottom-right status pill */}
+          {/* Bottom-right status pill — exact discount % shown clearly */}
           {isOutOfStock ? (
             <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-[#484848] px-2.5 py-0.5 text-[11px] font-medium text-white">
               Sold out
             </span>
           ) : hasDiscount ? (
-            <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-medium text-white">
-              Sale
+            <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-sale px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
+              {percent}% OFF
             </span>
           ) : product.bestSeller ? (
             <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-medium text-white">
@@ -129,16 +135,26 @@ export function ProductCard({
             </h3>
           </Link>
 
-          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <div className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+            <span className="text-[14px] font-bold tracking-wide text-sale sm:text-[15px]">
+              {formatPrice(product.price)}
+            </span>
             {hasDiscount && (
               <span className="text-xs text-[#767676] line-through sm:text-sm">
                 {formatPrice(product.originalPrice!)}
               </span>
             )}
-            <span className="text-[14px] font-bold tracking-wide text-sale sm:text-[15px]">
-              {formatPrice(product.price)}
-            </span>
           </div>
+
+          {hasDiscount ? (
+            <p className="mt-0.5 text-[11px] font-semibold text-plum">
+              Save {formatPrice(savings)} ({percent}% off)
+            </p>
+          ) : lowStock ? (
+            <p className="mt-0.5 text-[11px] font-semibold text-plum">
+              Only {product.stockQuantity} left
+            </p>
+          ) : null}
 
           {!hideAction && (
             <div className="mt-auto flex justify-center pt-3">

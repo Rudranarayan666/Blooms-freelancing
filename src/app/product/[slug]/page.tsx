@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { ProductGallery } from '@/features/catalog/components/product-gallery'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
+import { ShareProductButton } from '@/features/catalog/components/share-product-button'
 import {
   RecentlyViewedSection,
   RecordRecentlyViewed,
@@ -20,7 +21,7 @@ import {
   getCategories,
   getProducts,
 } from '@/server/services/catalog-service'
-import { formatPrice } from '@/lib/format'
+import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { whatsappLink, productInquiryMessage } from '@/config/site'
 
 export async function generateStaticParams() {
@@ -59,8 +60,13 @@ export default async function ProductPage({
   const availabilityLabel =
     product.availability === 'in-stock' ? 'In Stock' : 'Made to Order'
 
-  const hasDiscount = Boolean(product.originalPrice && product.originalPrice > product.price)
+  const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
+  const lowStock =
+    !isOutOfStock &&
+    typeof product.stockQuantity === 'number' &&
+    product.stockQuantity > 0 &&
+    product.stockQuantity <= 5
   const primaryImage = product.images[0] || '/products/red-rose-bouquet.png'
   const isFreshFlower = product.categories.some((c) =>
     ['real', 'single-rose', 'cake'].includes(c),
@@ -95,34 +101,49 @@ export default async function ProductPage({
             </div>
 
             <div className="flex flex-col lg:col-span-5">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-                BLOOM BLOSSOM
-              </span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  BLOOM BLOSSOM
+                </span>
+                <ShareProductButton title={product.name} />
+              </div>
 
               <h1 className="mt-1.5 text-2xl font-normal leading-tight tracking-tight text-foreground sm:text-3xl">
                 {product.name}
               </h1>
 
-              {/* Price + Sale pill */}
-              <div className="mt-3 flex flex-wrap items-center gap-3">
+              {/* Price + Explicit % OFF + Savings */}
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <span className="text-xl font-bold tracking-wide text-sale sm:text-2xl">
+                  {formatPrice(product.price)}
+                </span>
                 {hasDiscount && (
                   <span className="text-base text-[#767676] line-through sm:text-lg">
                     {formatPrice(product.originalPrice!)}
                   </span>
                 )}
-                <span className="text-xl font-bold tracking-wide text-sale sm:text-2xl">
-                  {formatPrice(product.price)}
-                </span>
                 {isOutOfStock ? (
                   <span className="rounded-full bg-[#484848] px-3 py-0.5 text-xs font-medium text-white">
                     Sold out
                   </span>
                 ) : hasDiscount ? (
-                  <span className="rounded-full bg-foreground px-3 py-0.5 text-xs font-medium text-white">
-                    Sale
+                  <span className="rounded-full bg-sale px-3 py-0.5 text-xs font-bold text-white">
+                    {percent}% OFF
                   </span>
                 ) : null}
               </div>
+
+              {hasDiscount && (
+                <p className="mt-1 text-xs font-semibold text-plum">
+                  You save {formatPrice(savings)} on this gift
+                </p>
+              )}
+
+              {lowStock && (
+                <p className="mt-1 text-xs font-semibold text-sale">
+                  Only {product.stockQuantity} left in studio stock
+                </p>
+              )}
 
               <p className="mt-1.5 text-xs text-muted-foreground">
                 Handcrafted to order ({availabilityLabel}) ·{' '}
@@ -165,6 +186,7 @@ export default async function ProductPage({
                     slug={product.slug}
                     name={product.name}
                     price={product.price}
+                    originalPrice={product.originalPrice}
                     image={primaryImage}
                   />
                 )}
@@ -214,7 +236,6 @@ export default async function ProductPage({
                   </div>
                 )}
 
-                {/* Interactive Care, Shipping & Substitution Disclosure Accordions */}
                 <div className="divide-y divide-border border-y border-border">
                   <details className="group py-3">
                     <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-foreground">
@@ -222,9 +243,9 @@ export default async function ProductPage({
                       <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
                     </summary>
                     <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      Orders are handcrafted prepaid only (UPI / WhatsApp payment confirmation, no
-                      Cash on Delivery). Fresh bouquets deliver within Mumbai &amp; Thane in 24–48
-                      hours; hampers and keepsakes ship across India in 3–7 working days.
+                      Orders are handcrafted prepaid only (no Cash on Delivery). Fresh bouquets
+                      deliver within Mumbai &amp; Thane in 24–48 hours; hampers and keepsakes ship
+                      across India in 3–7 working days.
                     </p>
                   </details>
 
@@ -256,7 +277,6 @@ export default async function ProductPage({
             </div>
           </div>
 
-          {/* Related */}
           {related.length > 0 && (
             <section className="mt-14 border-t border-border pt-10 md:mt-20">
               <h2 className="text-xl font-normal tracking-tight text-foreground sm:text-2xl">

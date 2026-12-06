@@ -22,6 +22,7 @@ export function CartDrawer() {
     setQty,
     removeItem,
     subtotal,
+    totalSavings,
     giftNote,
     setGiftNote,
     substitutionPreference,
@@ -64,7 +65,6 @@ export function CartDrawer() {
           </div>
         ) : (
           <>
-            {/* Honest shipping & prepaid clarity banner */}
             <div className="mx-4 mt-4 rounded-lg border border-border bg-blush-soft px-4 py-3 text-xs leading-relaxed text-plum">
               <div className="flex items-start gap-2">
                 <Truck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.6} />
@@ -74,7 +74,6 @@ export function CartDrawer() {
                   </p>
                   <p className="mt-0.5 text-foreground/80">
                     Fresh bouquets deliver within Mumbai &amp; Thane; hampers ship across India.
-                    Delivery fee (if any) is confirmed on WhatsApp before preparation.
                   </p>
                 </div>
               </div>
@@ -117,9 +116,16 @@ export function CartDrawer() {
                         </span>
                       </div>
 
-                      <span className="mt-0.5 text-xs text-muted-foreground">
-                        {formatPrice(item.price)}
-                      </span>
+                      <div className="mt-0.5 flex items-baseline gap-2">
+                        <span className="text-xs font-semibold text-sale">
+                          {formatPrice(item.price)}
+                        </span>
+                        {item.originalPrice && item.originalPrice > item.price && (
+                          <span className="text-[11px] text-[#767676] line-through">
+                            {formatPrice(item.originalPrice)}
+                          </span>
+                        )}
+                      </div>
 
                       <div className="mt-2.5 flex items-center gap-3">
                         <div className="inline-flex h-8 items-center border border-foreground/35 bg-white">
@@ -213,6 +219,12 @@ export function CartDrawer() {
             </div>
 
             <SheetFooter className="border-t border-border bg-white px-5 py-4">
+              {totalSavings > 0 && (
+                <div className="mb-1 flex w-full items-center justify-between text-xs font-semibold text-plum">
+                  <span>Product discounts saved</span>
+                  <span>−{formatPrice(totalSavings)}</span>
+                </div>
+              )}
               <div className="flex w-full items-baseline justify-between">
                 <span className="text-sm font-medium text-foreground">Items subtotal</span>
                 <span className="text-base font-bold tabular-nums text-foreground">
@@ -220,8 +232,7 @@ export function CartDrawer() {
                 </span>
               </div>
               <p className="mb-3 w-full text-xs text-muted-foreground">
-                Prepaid via UPI / WhatsApp confirmation. Delivery charge (if applicable) shared
-                before crafting.
+                Shipping &amp; prepaid payment details appear at checkout.
               </p>
               <Link
                 href="/checkout"

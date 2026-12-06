@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import type { Category } from '@/types/catalog'
 
 export type CollectionTile = {
@@ -17,7 +17,7 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
 
   if (tiles.length === 0) return null
 
-  const totalPages = Math.max(1, tiles.length)
+  const totalPages = Math.max(1, tiles.length + 1)
 
   function scrollByDir(dir: -1 | 1) {
     const el = trackRef.current
@@ -35,11 +35,11 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
 
   return (
     <div>
-      {/* Mobile 2-tile slider + Desktop 6-column square grid */}
+      {/* Mobile 2-tile slider + Desktop 5-col balanced grid */}
       <div
         ref={trackRef}
         onScroll={handleScroll}
-        className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth pb-1 md:grid md:grid-cols-4 md:gap-x-3 md:gap-y-5 md:overflow-visible lg:grid-cols-6"
+        className="no-scrollbar flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth pb-1 md:grid md:grid-cols-3 md:gap-x-3 md:gap-y-5 md:overflow-visible lg:grid-cols-5"
       >
         {tiles.map(({ category, image }) => (
           <Link
@@ -53,7 +53,7 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
                 alt={category.name}
                 fill
                 loading="lazy"
-                sizes="(max-width: 767px) 46vw, (max-width: 1023px) 24vw, 16vw"
+                sizes="(max-width: 767px) 46vw, (max-width: 1023px) 32vw, 19vw"
                 className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
               />
             </div>
@@ -66,6 +66,25 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
             </div>
           </Link>
         ))}
+
+        {/* Final balance tile -> Gift Finder */}
+        <Link
+          href="/gift-finder"
+          className="group flex w-[calc(46%-4px)] shrink-0 snap-start flex-col md:w-auto"
+        >
+          <div className="flex aspect-square w-full flex-col items-center justify-center bg-gradient-to-br from-blush to-blush-banner p-4 text-center text-plum transition-colors group-hover:from-blush-banner group-hover:to-blush">
+            <Sparkles className="h-7 w-7" strokeWidth={1.5} />
+            <span className="mt-2 text-sm font-bold">Not sure what to pick?</span>
+            <span className="mt-1 text-xs text-plum/80">Try Gift Finder</span>
+          </div>
+          <div className="mt-2.5 flex items-center gap-1.5 text-sm font-medium text-plum sm:text-[15px]">
+            <span className="truncate group-hover:underline">Help me choose</span>
+            <ArrowRight
+              className="h-3.5 w-3.5 shrink-0 transition-transform group-hover:translate-x-0.5"
+              strokeWidth={1.6}
+            />
+          </div>
+        </Link>
       </div>
 
       {/* Mobile slider controls */}
