@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/components/shared/social-icons'
 import { NewsletterSubscribe } from '@/components/layout/newsletter-subscribe'
+import { CookiePreferencesButton } from '@/components/layout/cookie-preferences-button'
 import { site } from '@/config/site'
 import { policies } from '@/config/policies'
 import { getSiteContent } from '@/server/services/catalog-service'
@@ -147,6 +148,10 @@ export async function Footer() {
               </Link>
             </span>
           ))}
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true">·</span>
+            <CookiePreferencesButton />
+          </span>
         </div>
       </div>
     </footer>

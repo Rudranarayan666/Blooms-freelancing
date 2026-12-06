@@ -14,6 +14,7 @@ import {
   verifyRazorpayWebhookSignature,
 } from '../src/lib/razorpay-verify'
 import { normalizeWhatsAppDigits, productInquiryMessage, whatsappLink } from '../src/config/site'
+import { getPolicy } from '../src/config/policies'
 import type { Product } from '../src/types/catalog'
 
 const sampleProducts: Product[] = [
@@ -143,4 +144,12 @@ test('isUnoptimizedImageSrc keeps external non-Cloudinary hosts off Next image p
   assert.equal(isUnoptimizedImageSrc('https://res.cloudinary.com/demo/image/upload/v1/sample.jpg'), false)
   assert.equal(isUnoptimizedImageSrc('https://example.com/photo.jpg'), true)
   assert.equal(isUnoptimizedImageSrc('data:image/png;base64,iVBORw0KGgo='), true)
+})
+
+test('required legal policies (privacy, terms, cookie) exist with sections', () => {
+  for (const slug of ['privacy-policy', 'terms-and-conditions', 'cookie-policy']) {
+    const doc = getPolicy(slug)
+    assert.ok(doc, `Missing policy: ${slug}`)
+    assert.ok(doc.sections.length >= 2)
+  }
 })

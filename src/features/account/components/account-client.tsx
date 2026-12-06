@@ -21,6 +21,7 @@ import type { CustomerSession } from '@/types/auth'
 import type { Order } from '@/types/order'
 import type { Product } from '@/types/catalog'
 import type { SavedAddress } from '@/server/services/order-service'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/lib/format'
@@ -71,6 +72,8 @@ export function AccountClient({
   const [savingProfile, setSavingProfile] = useState(false)
   const [addingAddr, setAddingAddr] = useState(false)
   const [newAddr, setNewAddr] = useState({ label: 'Home', address: '', city: 'Thane', pincode: '' })
+  const [confirmDeleteData, setConfirmDeleteData] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   const catalogBySlug = new Map(catalogProducts.map((p) => [p.slug, p]))
 
@@ -148,6 +151,27 @@ export function AccountClient({
       router.refresh()
     } finally {
       setSigningOut(false)
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!confirmDeleteData) {
+      toast.error('Please tick the confirmation checkbox first.')
+      return
+    }
+    setDeletingAccount(true)
+    try {
+      const res = await fetch('/api/account/delete', { method: 'DELETE' })
+      const body = await res.json().catch(() => null)
+      if (!res.ok) {
+        toast.error(body?.error || 'Could not delete your account data.')
+        return
+      }
+      toast.success('Your profile, addresses, and personal order identifiers have been deleted.')
+      setConfirmDeleteData(false)
+      router.refresh()
+    } finally {
+      setDeletingAccount(false)
     }
   }
 
@@ -556,6 +580,33 @@ export function AccountClient({
               ))}
             </div>
           )}
+
+          {/* Privacy & Personal Data Deletion (DPDP Right to Erasure) */}
+          <div className="border border-border bg-white p-5">
+            <h3 className="text-sm font-bold text-foreground">Privacy &amp; Delete My Data</h3>
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              Remove your saved delivery addresses, profile name, and personal identifiers from
+              Bloom Blossom records.
+            </p>
+            <div className="mt-3">
+              <Checkbox
+                id="delete-account-confirm"
+                checked={confirmDeleteData}
+                onCheckedChange={setConfirmDeleteData}
+              >
+                I understand this permanently deletes my saved profile and anonymizes personal
+                order details.
+              </Checkbox>
+            </div>
+            <button
+              type="button"
+              disabled={!confirmDeleteData || deletingAccount}
+              onClick={() => void handleDeleteAccount()}
+              className="mt-3 flex h-10 w-full items-center justify-center rounded-full border border-destructive px-4 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {deletingAccount ? 'Deleting Account Data...' : 'Delete My Account & Data'}
+            </button>
+          </div>
         </aside>
       </div>
     </div>

@@ -291,3 +291,43 @@ export async function getOrderByNumber(orderNumber: string): Promise<Order | nul
     return null
   }
 }
+
+/**
+ * Removes customer saved profile/addresses and scrubs personal PII from order history
+ * while preserving anonymous order totals for studio accounting.
+ */
+export async function deleteCustomerAccountAndData(
+  uid: string,
+  phone?: string | null,
+): Promise<{ deletedProfile: boolean; anonymizedOrders: number }> {
+  if (!isDbEnabled()) {
+    throw new Error('Database not configured.')
+  }
+  await connectToDatabase()
+  const userDel = await UserModel.deleteOne({ uid })
+
+  const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
+  const phoneVariants = cleanDigits.length === 10
+    ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`].filter(Boolean)
+    : phone
+      ? [phone]
+      : []
+  const orderFilter = phoneVariants.length
+    ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
+    : { 'customer.uid': uid }
+
+  const orderUpdate = await OrderModel.updateMany(orderFilter, {
+    $set: {
+      'customer.uid': null,
+      'customer.name': 'Deleted Customer',
+      'customer.phone': 'deleted',
+      'customer.address': 'Removed by user request',
+      'customer.notes': '',
+    },
+  })
+
+  return {
+    deletedProfile: userDel.deletedCount > 0,
+    anonymizedOrders: orderUpdate.modifiedCount ?? 0,
+  }
+}

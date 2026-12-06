@@ -144,25 +144,55 @@ export const policies: Policy[] = [
     sections: [
       {
         body: [
-          'Bloom Blossom respects your privacy. This policy explains what information we collect and how we use it.',
+          'Bloom Blossom respects your privacy. This policy explains what information we collect, how we process it with our hosting and payment partners, and how you can delete your personal data.',
         ],
       },
       {
         heading: 'Information We Collect',
         body: [
-          'When you place an order or contact us, we collect details such as your name, phone number, delivery address, and any message you send. We use this only to process and deliver your order and to communicate with you about it.',
+          'When you sign in via OTP, place a prepaid order, or contact us, we collect details such as your name, verified mobile phone number, delivery address, pincode, and gift notes.',
         ],
       },
       {
-        heading: 'How We Use It',
+        heading: 'How We Process & Store Data',
         body: [
-          'We never sell or rent your personal information. Your details are used solely for order fulfilment, customer support, and — only if you opt in — occasional updates about new collections and offers.',
+          'We never sell or rent your personal information. Order and profile records are stored securely in MongoDB Atlas; product photography is served via Cloudinary; phone OTP authentication uses Firebase; and prepaid online payments are processed via Razorpay.',
         ],
       },
       {
-        heading: 'Contact',
+        heading: 'Your Right to Access & Delete Data',
         body: [
-          'For any privacy-related questions, message us on WhatsApp or email bloomblossom.customercare@gmail.com.',
+          'You can view, update, or permanently delete your account profile, saved delivery addresses, and personal order identifiers at any time from your My Account page (/account), or by emailing bloomblossom.customercare@gmail.com.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'cookie-policy',
+    title: 'Cookie Policy',
+    lastUpdated: LAST_UPDATED,
+    sections: [
+      {
+        body: [
+          'This Cookie Policy explains how Bloom Blossom uses essential cookies and browser storage, as well as optional measurement scripts.',
+        ],
+      },
+      {
+        heading: '1. Strictly Necessary Cookies & Storage',
+        body: [
+          'We use HttpOnly session cookies (bb_customer for verified OTP customer sessions and bb_admin for studio administration) alongside local browser storage to preserve your shopping cart, wishlist, and recently viewed items. Because these are strictly required for checkout and security, they are always active.',
+        ],
+      },
+      {
+        heading: '2. Optional Analytics (Consent-Gated)',
+        body: [
+          'Optional privacy-friendly traffic measurement only loads after you explicitly click "Accept All" in the Cookie Banner. If you choose "Essential Only", no analytics script is loaded.',
+        ],
+      },
+      {
+        heading: '3. Managing Your Preferences',
+        body: [
+          'You can update or withdraw your cookie consent at any time using the "Cookie Preferences" button in the website footer.',
         ],
       },
     ],
