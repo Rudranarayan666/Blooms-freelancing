@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Heart, ShoppingBag, Trash2 } from 'lucide-react'
@@ -12,6 +13,25 @@ import { toast } from 'sonner'
 export function WishlistDrawer() {
   const { items, count, isOpen, close, remove } = useWishlist()
   const { addItem } = useCart()
+  const [stockMap, setStockMap] = useState<
+    Record<string, { inStock: boolean; price: number; originalPrice?: number; image: string }>
+  >({})
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    fetch('/api/store-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.catalogBySlug) {
+          setStockMap(data.catalogBySlug)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen])
 
   return (
     <Sheet open={isOpen} onOpenChange={(o) => (o ? null : close())}>
@@ -46,7 +66,11 @@ export function WishlistDrawer() {
           <div className="flex-1 overflow-y-auto px-5 py-4">
             <ul className="divide-y divide-border">
               {items.map((item) => {
-                const { hasDiscount, percent } = getDiscountInfo(item.price, item.originalPrice)
+                const live = stockMap[item.slug]
+                const livePrice = live?.price ?? item.price
+                const liveOrig = live ? live.originalPrice : item.originalPrice
+                const isSoldOut = live ? !live.inStock : false
+                const { hasDiscount, percent } = getDiscountInfo(livePrice, liveOrig)
                 return (
                   <li key={item.slug} className="flex gap-3 py-4 first:pt-0 last:pb-0">
                     <Link
@@ -55,7 +79,7 @@ export function WishlistDrawer() {
                       className="relative h-20 w-20 shrink-0 overflow-hidden bg-blush-soft"
                     >
                       <Image
-                        src={item.image || '/products/red-rose-bouquet.png'}
+                        src={live?.image || item.image || '/products/red-rose-bouquet.png'}
                         alt={item.name}
                         fill
                         sizes="80px"
@@ -83,12 +107,12 @@ export function WishlistDrawer() {
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <div className="flex flex-wrap items-baseline gap-1.5">
                           <span className="text-sm font-bold text-sale">
-                            {formatPrice(item.price)}
+                            {formatPrice(livePrice)}
                           </span>
                           {hasDiscount && (
                             <>
                               <span className="text-xs text-[#767676] line-through">
-                                {formatPrice(item.originalPrice!)}
+                                {formatPrice(liveOrig!)}
                               </span>
                               <span className="text-[11px] font-bold text-plum">
                                 ({percent}% OFF)
@@ -98,21 +122,23 @@ export function WishlistDrawer() {
                         </div>
                         <button
                           type="button"
+                          disabled={isSoldOut}
                           onClick={() => {
+                            if (isSoldOut) return
                             addItem({
                               slug: item.slug,
                               name: item.name,
-                              price: item.price,
-                              originalPrice: item.originalPrice,
-                              image: item.image,
+                              price: livePrice,
+                              originalPrice: liveOrig,
+                              image: live?.image || item.image,
                             })
                             toast.success(`${item.name} moved to cart`)
                             close()
                           }}
-                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-foreground px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
+                          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-foreground px-3.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white disabled:cursor-not-allowed disabled:border-border disabled:bg-muted disabled:text-muted-foreground"
                         >
                           <ShoppingBag className="h-3.5 w-3.5" strokeWidth={1.5} />
-                          Add to cart
+                          {isSoldOut ? 'Sold out' : 'Add to cart'}
                         </button>
                       </div>
                     </div>

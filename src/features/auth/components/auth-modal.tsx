@@ -2,14 +2,14 @@
 
 import { useState, useEffect } from 'react'
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth'
-import { X, Loader2 } from 'lucide-react'
+import { ArrowLeft, X, Loader2 } from 'lucide-react'
 import { getFirebaseAuth } from '@/features/auth/firebase-client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 
 declare global {
   interface Window {
-    recaptchaVerifier: any
+    recaptchaVerifier: RecaptchaVerifier | undefined
   }
 }
 
@@ -26,8 +26,11 @@ export function AuthModal({
   const [otp, setOtp] = useState('')
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [loading, setLoading] = useState(false)
+  const [cooldown, setCooldown] = useState(0)
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null)
   const router = useRouter()
+
+  const firebaseAvailable = typeof window !== 'undefined' && Boolean(getFirebaseAuth())
 
   useEffect(() => {
     if (isOpen && typeof window !== 'undefined' && getFirebaseAuth()) {
@@ -39,7 +42,7 @@ export function AuthModal({
         size: 'invisible',
       })
     }
-    
+
     return () => {
       if (window.recaptchaVerifier) {
         window.recaptchaVerifier.clear()
@@ -48,39 +51,52 @@ export function AuthModal({
     }
   }, [isOpen])
 
+  useEffect(() => {
+    if (cooldown <= 0) return
+    const timer = window.setInterval(() => {
+      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [cooldown])
+
   if (!isOpen) return null
 
-  const handleSendOtp = async (e: React.FormEvent) => {
-    e.preventDefault()
+  async function requestOtpCode() {
     const auth = getFirebaseAuth()
     if (!auth) {
-      toast.error('Firebase Auth not configured')
+      toast.error('Phone OTP service is currently unavailable. Try ordering via WhatsApp.')
       return
     }
-    
-    // Ensure Indian number format
+
     const formattedPhone = phone.startsWith('+91') ? phone : `+91${phone}`
-    
     setLoading(true)
     try {
       const appVerifier = window.recaptchaVerifier
+      if (!appVerifier) {
+        throw new Error('reCAPTCHA not ready')
+      }
       const confirmation = await signInWithPhoneNumber(auth, formattedPhone, appVerifier)
       setConfirmationResult(confirmation)
       setStep('otp')
+      setCooldown(30)
       toast.success('OTP sent!')
-    } catch (error: any) {
-      console.error("Firebase Auth Error (Send OTP):", error)
-      toast.error('Couldn\'t send OTP, please check your number and try again.')
+    } catch (error) {
+      console.error('Firebase Auth Error (Send OTP):', error)
+      toast.error("Couldn't send OTP, please check your number and try again.")
       if (window.recaptchaVerifier) {
         window.recaptchaVerifier.clear()
-        window.recaptchaVerifier = undefined
-        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-          size: 'invisible',
-        })
       }
+      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+        size: 'invisible',
+      })
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleSendOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await requestOtpCode()
   }
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
@@ -91,12 +107,11 @@ export function AuthModal({
     try {
       const result = await confirmationResult.confirm(otp)
       const idToken = await result.user.getIdToken()
-      
-      // Send token to server to create cookie session
+
       const res = await fetch('/api/auth/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken })
+        body: JSON.stringify({ idToken }),
       })
 
       if (res.ok) {
@@ -107,8 +122,8 @@ export function AuthModal({
       } else {
         toast.error('Failed to create session')
       }
-    } catch (error: any) {
-      console.error("Firebase Auth Error (Verify OTP):", error)
+    } catch (error) {
+      console.error('Firebase Auth Error (Verify OTP):', error)
       toast.error('Incorrect OTP, please try again.')
     } finally {
       setLoading(false)
@@ -119,6 +134,7 @@ export function AuthModal({
     <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
       <div className="relative w-full max-w-sm border border-border bg-white p-6 shadow-soft-lg">
         <button
+          type="button"
           onClick={onClose}
           aria-label="Close login modal"
           className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-blush-soft hover:text-foreground"
@@ -131,9 +147,15 @@ export function AuthModal({
         </h2>
         <p className="mb-5 text-sm text-muted-foreground">
           {step === 'phone'
-            ? 'Enter your mobile number to verify.'
-            : `We sent a code to +91 ${phone}`}
+            ? 'Enter your 10-digit Indian mobile number to verify.'
+            : `We sent a 6-digit code to +91 ${phone}`}
         </p>
+
+        {!firebaseAvailable && (
+          <p className="mb-4 border border-border bg-blush-soft p-3 text-xs text-plum">
+            Mobile OTP requires Firebase Authentication keys in environment configuration.
+          </p>
+        )}
 
         {step === 'phone' ? (
           <form onSubmit={handleSendOtp} className="flex flex-col gap-4">
@@ -146,6 +168,8 @@ export function AuthModal({
                 <input
                   id="phone"
                   type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
@@ -157,7 +181,7 @@ export function AuthModal({
             </div>
             <button
               type="submit"
-              disabled={loading || phone.length !== 10}
+              disabled={loading || phone.length !== 10 || !firebaseAvailable}
               className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Continue'}
@@ -172,6 +196,8 @@ export function AuthModal({
               <input
                 id="otp"
                 type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
                 required
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
@@ -187,6 +213,28 @@ export function AuthModal({
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Verify & Login'}
             </button>
+
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setOtp('')
+                  setStep('phone')
+                }}
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Change number
+              </button>
+              <button
+                type="button"
+                disabled={cooldown > 0 || loading}
+                onClick={() => void requestOtpCode()}
+                className="font-semibold text-plum hover:underline disabled:text-muted-foreground disabled:no-underline"
+              >
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
+              </button>
+            </div>
           </form>
         )}
 

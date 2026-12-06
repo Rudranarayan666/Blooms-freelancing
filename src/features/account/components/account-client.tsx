@@ -13,6 +13,7 @@ import {
   MapPin,
   Package,
   Plus,
+  Printer,
   RefreshCw,
   Trash2,
 } from 'lucide-react'
@@ -366,6 +367,17 @@ export function AccountClient({
                       ))}
                     </ul>
 
+                    {order.customer?.address && (
+                      <p className="mt-3 flex items-start gap-1.5 text-xs text-muted-foreground">
+                        <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-plum" />
+                        <span>
+                          {order.customer.address}
+                          {order.customer.city ? `, ${order.customer.city}` : ''}
+                          {order.customer.pincode ? ` – ${order.customer.pincode}` : ''}
+                        </span>
+                      </p>
+                    )}
+
                     {order.customer?.notes && (
                       <p className="mt-3 bg-blush-soft px-3 py-2 text-xs text-foreground/85">
                         <span className="font-semibold">Notes: </span>
@@ -419,6 +431,13 @@ export function AccountClient({
                           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-foreground px-4 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
                         >
                           <RefreshCw className="h-3.5 w-3.5" /> Reorder
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => window.print()}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-xs font-medium text-foreground hover:border-foreground"
+                        >
+                          <Printer className="h-3.5 w-3.5" /> Print
                         </button>
                         <a
                           href={whatsappLink(

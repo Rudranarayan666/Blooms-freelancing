@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
+import { PageHero } from '@/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { AccountClient } from '@/features/account/components/account-client'
 import { getCustomerSession } from '@/server/auth/customer-auth'
@@ -37,16 +38,11 @@ export default async function AccountPage({
     <>
       <SiteHeader />
       <main className="min-h-[70vh] bg-blush/50">
-        <section className="bg-blush py-8 md:py-10">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              CUSTOMER STUDIO ACCOUNT
-            </span>
-            <h1 className="mt-1 text-2xl font-normal tracking-tight text-foreground sm:text-3xl">
-              My Account &amp; Orders
-            </h1>
-          </div>
-        </section>
+        <PageHero
+          eyebrow="CUSTOMER STUDIO ACCOUNT"
+          title="My Account & Orders"
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Account' }]}
+        />
 
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <AccountClient

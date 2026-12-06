@@ -33,6 +33,9 @@ type CartContextValue = {
   addItem: (item: Omit<CartItem, 'qty'>, qty?: number) => void
   removeItem: (slug: string) => void
   setQty: (slug: string, qty: number) => void
+  syncPrices: (
+    catalogBySlug: Record<string, { name: string; price: number; originalPrice?: number; image: string }>,
+  ) => void
   clear: () => void
 }
 
@@ -138,7 +141,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const next = existing
       ? prev.map((i) =>
           i.slug === item.slug
-            ? { ...i, originalPrice: item.originalPrice ?? i.originalPrice, qty: i.qty + qty }
+            ? {
+                ...i,
+                name: item.name,
+                price: item.price,
+                originalPrice: item.originalPrice,
+                image: item.image,
+                qty: i.qty + qty,
+              }
             : i,
         )
       : [...prev, { ...item, qty }]
@@ -153,12 +163,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const setQty = useCallback((slug: string, qty: number) => {
     const prev = readCartSnapshot()
+    const bounded = Math.min(50, qty)
     const next =
-      qty <= 0
+      bounded <= 0
         ? prev.filter((i) => i.slug !== slug)
-        : prev.map((i) => (i.slug === slug ? { ...i, qty } : i))
+        : prev.map((i) => (i.slug === slug ? { ...i, qty: bounded } : i))
     writeCart(next)
   }, [])
+
+  const syncPrices = useCallback(
+    (
+      catalogBySlug: Record<
+        string,
+        { name: string; price: number; originalPrice?: number; image: string }
+      >,
+    ) => {
+      const prev = readCartSnapshot()
+      if (!prev.length) return
+      let changed = false
+      const next = prev.map((item) => {
+        const live = catalogBySlug[item.slug]
+        if (!live) return item
+        if (
+          live.price !== item.price ||
+          live.name !== item.name ||
+          live.originalPrice !== item.originalPrice
+        ) {
+          changed = true
+          return {
+            ...item,
+            name: live.name,
+            price: live.price,
+            originalPrice: live.originalPrice,
+            image: live.image || item.image,
+          }
+        }
+        return item
+      })
+      if (changed) writeCart(next)
+    },
+    [],
+  )
 
   const clear = useCallback(() => {
     writeCart(EMPTY_CART)
@@ -191,6 +236,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         addItem,
         removeItem,
         setQty,
+        syncPrices,
         clear,
       }}
     >

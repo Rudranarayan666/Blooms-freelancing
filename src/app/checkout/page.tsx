@@ -5,6 +5,7 @@ import { isRazorpayEnabled } from '@/config/env'
 import { CheckoutClient } from '@/features/checkout/components/checkout-client'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
+import { PageHero } from '@/components/shared/page-hero'
 
 export const metadata = {
   title: 'Prepaid Checkout — Bloom Blossom',
@@ -25,16 +26,11 @@ export default async function CheckoutPage() {
     <>
       <SiteHeader />
       <main className="min-h-[70vh] bg-white">
-        <section className="bg-blush py-7 md:py-9">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              PREPAID CHECKOUT ONLY
-            </span>
-            <h1 className="mt-1 text-2xl font-normal tracking-tight text-foreground sm:text-3xl">
-              Checkout
-            </h1>
-          </div>
-        </section>
+        <PageHero
+          eyebrow="PREPAID CHECKOUT ONLY"
+          title="Checkout"
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Shop', href: '/shop' }, { label: 'Checkout' }]}
+        />
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <CheckoutClient
             session={session}

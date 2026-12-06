@@ -3,13 +3,14 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useCart } from '@/features/cart/cart-context'
 import { computeShippingFee, formatPrice } from '@/lib/format'
 import type { CustomerSession } from '@/types/auth'
 import type { SavedAddress } from '@/server/services/order-service'
 import { toast } from 'sonner'
-import { Loader2, MapPin, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, Loader2, MapPin, ShieldCheck, Smartphone } from 'lucide-react'
 
 const AuthModal = dynamic(
   () => import('@/features/auth/components/auth-modal').then((m) => m.AuthModal),
@@ -69,6 +70,7 @@ export function CheckoutClient({
   const router = useRouter()
 
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
   const [isVerified, setIsVerified] = useState(Boolean(session))
   const [loading, setLoading] = useState(false)
 
@@ -99,6 +101,7 @@ export function CheckoutClient({
       return
     }
     if (!isVerified && !bypassAuthCheck) {
+      setPendingSubmitOnAuth(true)
       setAuthModalOpen(true)
       return
     }
@@ -240,6 +243,44 @@ export function CheckoutClient({
     <>
       <div className="grid gap-10 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
+          {/* Customer verification & autofill status bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-white p-4">
+            {isVerified ? (
+              <>
+                <div className="flex items-center gap-2 text-xs text-foreground">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                  <span>
+                    Mobile verified:{' '}
+                    <strong className="font-semibold">{session?.phone || 'Active session'}</strong>
+                  </span>
+                </div>
+                <Link
+                  href="/account"
+                  className="text-xs font-semibold text-plum hover:underline"
+                >
+                  Manage addresses →
+                </Link>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Smartphone className="h-4 w-4 text-plum" />
+                  <span>Verify mobile with OTP to autofill saved delivery addresses</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSubmitOnAuth(false)
+                    setAuthModalOpen(true)
+                  }}
+                  className="rounded-full border border-foreground px-4 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
+                >
+                  Sign in with OTP
+                </button>
+              </>
+            )}
+          </div>
+
           {savedAddresses.length > 0 && (
             <div className="border border-border bg-blush-soft p-4">
               <p className="text-xs font-bold uppercase tracking-wide text-plum">
@@ -430,12 +471,19 @@ export function CheckoutClient({
       {authModalOpen && (
         <AuthModal
           isOpen={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
+          onClose={() => {
+            setAuthModalOpen(false)
+            setPendingSubmitOnAuth(false)
+          }}
           onSuccess={() => {
             setIsVerified(true)
             setAuthModalOpen(false)
+            const shouldSubmit = pendingSubmitOnAuth
+            setPendingSubmitOnAuth(false)
             router.refresh()
-            void handlePlaceOrder(true)
+            if (shouldSubmit) {
+              void handlePlaceOrder(true)
+            }
           }}
         />
       )}
