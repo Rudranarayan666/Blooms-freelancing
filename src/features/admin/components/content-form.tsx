@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useTransition, useState, useRef } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,7 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
-import type { SiteContent } from '@/types/site'
+import type { PolicyOverride, SiteContent } from '@/types/site'
+import { policies } from '@/config/policies'
 import { saveSiteContent } from '@/app/admin/dashboard/actions'
 import Image from 'next/image'
 import { ArrowLeft, ArrowRight, X, Upload } from 'lucide-react'
@@ -23,6 +25,36 @@ function fileToDataUrl(file: File) {
   })
 }
 
+const DEFAULT_TRUST_PILLARS = [
+  {
+    title: 'Crafted fresh to order',
+    body: 'Nothing sits pre-packed on a shelf. Each bouquet and hamper is arranged after your order is confirmed.',
+  },
+  {
+    title: 'Transparent flower substitutions',
+    body: 'If a seasonal flower or ribbon shade runs low, we substitute with equal or higher value—or confirm with you first.',
+  },
+  {
+    title: 'Mumbai fresh & pan-India gifts',
+    body: 'Fresh bouquets dispatch within Mumbai & Thane in 24–48 hours. Hampers and crochet keepsakes ship across India.',
+  },
+]
+
+const DEFAULT_ABOUT_CARDS = [
+  {
+    title: 'Handmade to Order',
+    body: 'Nothing sits on a shelf. Every bouquet and hamper is crafted the moment your prepaid order is confirmed.',
+  },
+  {
+    title: 'For Every Occasion',
+    body: 'Birthdays, anniversaries, proposals, weddings, and nikah ceremonies — curated bouquets and hampers designed for the moment.',
+  },
+  {
+    title: 'Direct Studio Care',
+    body: 'Message our Thane team on WhatsApp for custom ribbon themes, colour requests, or express Mumbai delivery slots.',
+  },
+]
+
 export function ContentForm({ content }: { content: SiteContent }) {
   const [pending, startTransition] = useTransition()
   const [announcementEnabled, setAnnouncementEnabled] = useState(content.announcementEnabled ?? true)
@@ -30,7 +62,17 @@ export function ContentForm({ content }: { content: SiteContent }) {
   const [showGiftDiscovery, setShowGiftDiscovery] = useState(content.showGiftDiscovery !== false)
   const [banners, setBanners] = useState<string[]>(content.banners ?? [])
   const [bannerUrlInput, setBannerUrlInput] = useState('')
+  const [heroImage, setHeroImage] = useState<string>(content.heroImage || '/products/studio.png')
+  const [selectedPolicySlug, setSelectedPolicySlug] = useState(policies[0]?.slug || 'terms-and-conditions')
+  const [policyDrafts, setPolicyDrafts] = useState<Record<string, PolicyOverride>>(() => {
+    const initial: Record<string, PolicyOverride> = {}
+    for (const p of content.policyOverrides ?? []) {
+      initial[p.slug] = p
+    }
+    return initial
+  })
   const fileRef = useRef<HTMLInputElement>(null)
+  const heroFileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
     if (!files?.length) return
@@ -73,6 +115,21 @@ export function ContentForm({ content }: { content: SiteContent }) {
     setBannerUrlInput('')
   }
 
+  async function handleHeroFile(files: FileList | null) {
+    const file = files?.[0]
+    if (!file) return
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error(`Image ${file.name} exceeds 5MB.`)
+      return
+    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast.error('Only JPG, PNG, and WebP images are allowed.')
+      return
+    }
+    const url = await fileToDataUrl(file)
+    setHeroImage(url)
+  }
+
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
@@ -80,6 +137,8 @@ export function ContentForm({ content }: { content: SiteContent }) {
     fd.set('showCollections', showCollections ? 'true' : 'false')
     fd.set('showGiftDiscovery', showGiftDiscovery ? 'true' : 'false')
     fd.set('banners', banners.join('\n'))
+    fd.set('heroImage', heroImage)
+    fd.set('policyOverridesJson', JSON.stringify(Object.values(policyDrafts).filter((p) => p.body.trim())))
     startTransition(async () => {
       const res = await saveSiteContent(fd)
       if (res.ok) toast.success(res.message)
@@ -87,8 +146,23 @@ export function ContentForm({ content }: { content: SiteContent }) {
     })
   }
 
+  const trustPillars =
+    content.trustPillars && content.trustPillars.length >= 3
+      ? content.trustPillars
+      : DEFAULT_TRUST_PILLARS
+  const aboutCards =
+    content.aboutHighlights && content.aboutHighlights.length >= 3
+      ? content.aboutHighlights
+      : DEFAULT_ABOUT_CARDS
+  const activePolicyMeta = policies.find((p) => p.slug === selectedPolicySlug)
+  const activePolicyDraft = policyDrafts[selectedPolicySlug] ?? {
+    slug: selectedPolicySlug,
+    title: activePolicyMeta?.title || '',
+    body: '',
+  }
+
   return (
-    <form onSubmit={onSubmit} className="max-w-2xl">
+    <form onSubmit={onSubmit} className="max-w-4xl">
       <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="text-sm font-semibold text-foreground">Announcement bar</h2>
         <div className="mt-4 flex flex-col gap-4">
@@ -100,8 +174,18 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <Switch id="announcement-toggle" checked={announcementEnabled} onCheckedChange={setAnnouncementEnabled} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="announcement">Announcement text</Label>
+            <Label htmlFor="announcement">Primary Announcement Text</Label>
             <Input id="announcement" name="announcement" defaultValue={content.announcement} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="announcementHighlights">Rotating Marquee Highlights (one per line)</Label>
+            <Textarea
+              id="announcementHighlights"
+              name="announcementHighlights"
+              rows={3}
+              defaultValue={(content.announcementHighlights ?? []).join('\n')}
+              placeholder="HANDCRAFTED FRESH TO ORDER IN THANE"
+            />
           </div>
         </div>
       </section>
@@ -124,8 +208,39 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <Input id="heroHeadline" name="heroHeadline" defaultValue={content.heroHeadline} />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="heroSubtext">Brand Promise Subtext</Label>
+            <Label htmlFor="heroSubtext">Hero / Brand Subtext</Label>
             <Textarea id="heroSubtext" name="heroSubtext" rows={2} defaultValue={content.heroSubtext} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label>Editorial Hero &amp; About Studio Photo</Label>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative h-20 w-28 overflow-hidden rounded-md border border-border bg-muted/40">
+                <Image src={heroImage || '/products/studio.png'} alt="" fill className="object-cover" sizes="112px" />
+              </div>
+              <div className="flex flex-1 flex-col gap-2">
+                <div className="flex gap-2">
+                  <Input
+                    value={heroImage}
+                    onChange={(e) => setHeroImage(e.target.value)}
+                    placeholder="/products/studio.png or https://..."
+                    className="h-8 text-xs"
+                  />
+                  <Button type="button" variant="outline" size="sm" onClick={() => heroFileRef.current?.click()}>
+                    Upload Photo
+                  </Button>
+                  <input
+                    ref={heroFileRef}
+                    type="file"
+                    accept="image/jpeg, image/png, image/webp"
+                    className="hidden"
+                    onChange={(e) => void handleHeroFile(e.target.files)}
+                  />
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Shown on Homepage Hero (when no promotional banners are active) and About page.
+                </p>
+              </div>
+            </div>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="promiseTitle">Promise Panel Title</Label>
@@ -251,7 +366,23 @@ export function ContentForm({ content }: { content: SiteContent }) {
       <Separator className="my-6" />
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">About page</h2>
+        <h2 className="text-sm font-semibold text-foreground">Homepage Value Pillars (&ldquo;Why Craft With Bloom Blossom&rdquo;)</h2>
+        <div className="mt-4 grid gap-4 md:grid-cols-3">
+          {trustPillars.slice(0, 3).map((item, idx) => (
+            <div key={idx} className="space-y-2 rounded-md border border-border p-3">
+              <Label htmlFor={`trustTitle${idx}`} className="text-xs">Card #{idx + 1} Title</Label>
+              <Input id={`trustTitle${idx}`} name={`trustTitle${idx}`} defaultValue={item.title} />
+              <Label htmlFor={`trustBody${idx}`} className="text-xs">Description</Label>
+              <Textarea id={`trustBody${idx}`} name={`trustBody${idx}`} rows={3} defaultValue={item.body} />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <Separator className="my-6" />
+
+      <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">About Page &amp; Highlights</h2>
         <div className="mt-4 flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="aboutTitle">About heading</Label>
@@ -259,7 +390,16 @@ export function ContentForm({ content }: { content: SiteContent }) {
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="aboutBody">About body</Label>
-            <Textarea id="aboutBody" name="aboutBody" rows={6} defaultValue={content.aboutBody} />
+            <Textarea id="aboutBody" name="aboutBody" rows={5} defaultValue={content.aboutBody} />
+          </div>
+          <div className="grid gap-4 pt-2 md:grid-cols-3">
+            {aboutCards.slice(0, 3).map((item, idx) => (
+              <div key={idx} className="space-y-2 rounded-md border border-border p-3">
+                <Label htmlFor={`aboutCardTitle${idx}`} className="text-xs">Highlight #{idx + 1}</Label>
+                <Input id={`aboutCardTitle${idx}`} name={`aboutCardTitle${idx}`} defaultValue={item.title} />
+                <Textarea id={`aboutCardBody${idx}`} name={`aboutCardBody${idx}`} rows={3} defaultValue={item.body} />
+              </div>
+            ))}
           </div>
         </div>
       </section>
@@ -267,22 +407,64 @@ export function ContentForm({ content }: { content: SiteContent }) {
       <Separator className="my-6" />
 
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Contact Details</h2>
-        <div className="mt-4 flex flex-col gap-4">
+        <h2 className="text-sm font-semibold text-foreground">Store Policy Overrides</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Customize any footer policy page. Leave the body blank to keep Bloom Blossom&apos;s default text. Separate paragraphs with a blank line.
+        </p>
+        <div className="mt-4 space-y-3">
+          <select
+            value={selectedPolicySlug}
+            onChange={(e) => setSelectedPolicySlug(e.target.value)}
+            aria-label="Select policy page to edit"
+            className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          >
+            {policies.map((p) => (
+              <option key={p.slug} value={p.slug}>
+                {p.title} (/policies/{p.slug})
+              </option>
+            ))}
+          </select>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="contactPhone">Phone Number</Label>
-            <Input id="contactPhone" name="contactPhone" defaultValue={content.contactPhone} />
+            <Label htmlFor="policy-title-override" className="text-xs">Policy Title</Label>
+            <Input
+              id="policy-title-override"
+              value={activePolicyDraft.title}
+              onChange={(e) =>
+                setPolicyDrafts((prev) => ({
+                  ...prev,
+                  [selectedPolicySlug]: { ...activePolicyDraft, slug: selectedPolicySlug, title: e.target.value },
+                }))
+              }
+            />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="contactEmail">Email Address</Label>
-            <Input id="contactEmail" name="contactEmail" type="email" defaultValue={content.contactEmail} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="contactAddress">Studio Address</Label>
-            <Textarea id="contactAddress" name="contactAddress" rows={3} defaultValue={content.contactAddress} />
+            <Label htmlFor="policy-body-override" className="text-xs">Custom Policy Content (optional override)</Label>
+            <Textarea
+              id="policy-body-override"
+              rows={5}
+              value={activePolicyDraft.body}
+              onChange={(e) =>
+                setPolicyDrafts((prev) => ({
+                  ...prev,
+                  [selectedPolicySlug]: { ...activePolicyDraft, slug: selectedPolicySlug, body: e.target.value },
+                }))
+              }
+              placeholder="Leave empty to use default storefront policy text, or enter custom paragraphs separated by blank lines..."
+            />
           </div>
         </div>
       </section>
+
+      <div className="mt-4 rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
+        Looking for Phone, Email, Studio Address, Delivery Fees, or Social Links?{' '}
+        <Link href="/admin/dashboard/settings" className="font-semibold text-foreground underline">
+          Manage them in Store Settings →
+        </Link>
+      </div>
+
+      <input type="hidden" name="contactPhone" value={content.contactPhone} />
+      <input type="hidden" name="contactEmail" value={content.contactEmail} />
+      <input type="hidden" name="contactAddress" value={content.contactAddress} />
 
       <div className="mt-6 flex justify-end">
         <Button type="submit" disabled={pending} className="gap-2">

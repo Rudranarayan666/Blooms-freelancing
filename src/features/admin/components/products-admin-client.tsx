@@ -3,13 +3,14 @@
 import { useMemo, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ExternalLink, Eye, EyeOff, Pencil, Search, Star } from 'lucide-react'
+import { Copy, Download, ExternalLink, Eye, EyeOff, Pencil, Search, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Category, Product } from '@/types/catalog'
 import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { ProductForm } from '@/features/admin/components/product-form'
 import { DeleteButton } from '@/features/admin/components/delete-button'
-import { deleteProduct, quickUpdateProduct } from '@/app/admin/dashboard/actions'
+import { cloneProduct, deleteProduct, quickUpdateProduct } from '@/app/admin/dashboard/actions'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -72,6 +73,49 @@ export function ProductsAdminClient({
     })
   }
 
+  function handleClone(slug: string) {
+    setBusySlug(slug)
+    startTransition(async () => {
+      try {
+        const res = await cloneProduct(slug)
+        if (res.ok) toast.success(res.message)
+        else toast.error(res.message)
+      } finally {
+        setBusySlug(null)
+      }
+    })
+  }
+
+  function handleExportCsv() {
+    if (!filtered.length) {
+      toast.error('No products in current filter to export.')
+      return
+    }
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const header = ['Slug', 'Name', 'Price', 'Original Price', 'Availability', 'In Stock', 'Stock Qty', 'Best Seller', 'Visible', 'Categories']
+    const rows = filtered.map((p) => [
+      esc(p.slug),
+      esc(p.name),
+      esc(p.price),
+      esc(p.originalPrice ?? ''),
+      esc(p.availability),
+      esc(p.inStock !== false),
+      esc(p.stockQuantity ?? 0),
+      esc(Boolean(p.bestSeller)),
+      esc(p.active !== false),
+      esc(p.categories.join('; ')),
+    ])
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `bloom-blossom-products-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success(`Exported ${filtered.length} product(s).`)
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
@@ -98,6 +142,10 @@ export function ProductsAdminClient({
               </option>
             ))}
           </select>
+          <Button type="button" variant="outline" size="sm" onClick={handleExportCsv} className="gap-1.5">
+            <Download className="h-4 w-4" />
+            Export CSV
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -254,6 +302,16 @@ export function ProductsAdminClient({
                             <ExternalLink className="h-4 w-4" />
                           </Link>
                         )}
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleClone(p.slug)}
+                          aria-label={`Duplicate ${p.name}`}
+                          title="Duplicate as draft copy"
+                          className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
                         <ProductForm
                           product={p}
                           categories={categories}

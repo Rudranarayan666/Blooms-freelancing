@@ -4,11 +4,15 @@ import { revalidatePath, updateTag } from 'next/cache'
 import { isAuthenticated } from '@/server/auth/admin-auth'
 import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
 import {
+  cloneProductBySlug,
   quickUpdateProductBySlug,
   removeCategoryBySlug,
+  removeOrderByNumber,
   removeProductBySlug,
+  reorderCategoriesInOrder,
   seedCatalogAction,
   setOrderFulfillment,
+  setOrderPaid,
   setOrderStatus,
   upsertCategoryFromForm,
   upsertProductFromForm,
@@ -68,6 +72,16 @@ export async function deleteProduct(slug: string): Promise<ActionResult> {
   return res
 }
 
+export async function cloneProduct(slug: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await cloneProductBySlug(slug)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+  }
+  return res
+}
+
 export async function saveCategory(formData: FormData): Promise<ActionResult> {
   await ensureAdmin()
   const res = await upsertCategoryFromForm(formData)
@@ -88,6 +102,16 @@ export async function deleteCategory(slug: string): Promise<ActionResult> {
   return res
 }
 
+export async function reorderCategories(orderedSlugs: string[]): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await reorderCategoriesInOrder(orderedSlugs)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
+  return res
+}
+
 export async function saveSiteContent(formData: FormData): Promise<ActionResult> {
   await ensureAdmin()
   const res = await upsertSiteContentFromForm(formData)
@@ -97,6 +121,7 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
     revalidatePath('/about')
     revalidatePath('/contact')
     revalidatePath('/shop')
+    revalidatePath('/policies/[slug]', 'page')
     revalidatePath('/admin/dashboard/content')
   }
   return res
@@ -121,7 +146,34 @@ export async function updateOrderStatus(orderNumber: string, status: string): Pr
   await ensureAdmin()
   const res = await setOrderStatus(orderNumber, status)
   if (res.ok) {
+    if (res.stockRestored) {
+      updateTag(CATALOG_CACHE_TAGS.products)
+      revalidateStore()
+    }
     revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function markOrderPaid(orderNumber: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await setOrderPaid(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function deleteOrder(orderNumber: string): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await removeOrderByNumber(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
     revalidatePath('/account')
   }
   return res

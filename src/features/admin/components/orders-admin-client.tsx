@@ -1,13 +1,33 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { MessageCircle, PackageOpen, Search } from 'lucide-react'
+import { useMemo, useState, useTransition } from 'react'
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  MessageCircle,
+  PackageOpen,
+  Phone,
+  Printer,
+  Search,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import { formatPrice } from '@/lib/format'
 import { whatsappLink } from '@/config/site'
 import { ORDER_STATUSES, type Order } from '@/types/order'
+import { deleteOrder, markOrderPaid } from '@/app/admin/dashboard/actions'
 import { StatusSelect } from '@/features/admin/components/status-select'
 import { OrderFulfillmentPopover } from '@/features/admin/components/order-fulfillment-popover'
+import { DeleteButton } from '@/features/admin/components/delete-button'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +42,11 @@ const STATUS_LABELS: Record<string, string> = {
   'sent-via-whatsapp': 'Sent via WhatsApp',
 }
 
+function escapeCsvCell(value: string | number | undefined | null): string {
+  const s = String(value ?? '')
+  return `"${s.replace(/"/g, '""')}"`
+}
+
 export function OrdersAdminClient({
   orders,
   dbOn,
@@ -32,6 +57,9 @@ export function OrdersAdminClient({
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [paymentFilter, setPaymentFilter] = useState<string>('all')
+  const [slipOrder, setSlipOrder] = useState<Order | null>(null)
+  const [busyOrder, setBusyOrder] = useState<string | null>(null)
+  const [, startTransition] = useTransition()
 
   const metrics = useMemo(() => {
     const paid = orders.filter((o) => o.paymentStatus === 'paid')
@@ -59,6 +87,73 @@ export function OrdersAdminClient({
       return true
     })
   }, [orders, query, statusFilter, paymentFilter])
+
+  function handleMarkPaid(orderNumber: string) {
+    setBusyOrder(orderNumber)
+    startTransition(async () => {
+      try {
+        const res = await markOrderPaid(orderNumber)
+        if (res.ok) toast.success(res.message)
+        else toast.error(res.message)
+      } finally {
+        setBusyOrder(null)
+      }
+    })
+  }
+
+  function handleExportCsv() {
+    if (!filtered.length) {
+      toast.error('No orders in current filter to export.')
+      return
+    }
+    const header = [
+      'Order Number',
+      'Date',
+      'Customer Name',
+      'Phone',
+      'Address',
+      'City',
+      'Pincode',
+      'Items',
+      'Subtotal (INR)',
+      'Delivery (INR)',
+      'Total (INR)',
+      'Payment Method',
+      'Payment Status',
+      'Order Status',
+      'Courier',
+      'AWB',
+      'Notes',
+    ]
+    const rows = filtered.map((o) => [
+      escapeCsvCell(o.orderNumber),
+      escapeCsvCell(new Date(o.createdAt).toLocaleString('en-IN')),
+      escapeCsvCell(o.customer.name),
+      escapeCsvCell(o.customer.phone),
+      escapeCsvCell(o.customer.address),
+      escapeCsvCell(o.customer.city),
+      escapeCsvCell(o.customer.pincode),
+      escapeCsvCell(o.items.map((i) => `${i.quantity}x ${i.name}`).join('; ')),
+      escapeCsvCell(o.subtotal),
+      escapeCsvCell(o.shippingFee ?? 0),
+      escapeCsvCell(o.totalAmount ?? o.subtotal),
+      escapeCsvCell(o.paymentMethod ?? 'prepaid-whatsapp'),
+      escapeCsvCell(o.paymentStatus ?? 'pending'),
+      escapeCsvCell(o.status),
+      escapeCsvCell(o.courierName),
+      escapeCsvCell(o.awbCode),
+      escapeCsvCell(o.customer.notes),
+    ])
+    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `bloom-blossom-orders-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    toast.success(`Exported ${filtered.length} order(s).`)
+  }
 
   if (orders.length === 0) {
     return (
@@ -118,6 +213,10 @@ export function OrdersAdminClient({
             <option value="failed">Failed</option>
             <option value="refunded">Refunded</option>
           </select>
+          <Button type="button" variant="outline" size="sm" onClick={handleExportCsv} className="gap-1.5">
+            <Download className="h-4 w-4" />
+            Export CSV
+          </Button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -148,12 +247,15 @@ export function OrdersAdminClient({
                 <th className="px-4 py-3 font-medium">Customer &amp; Notes</th>
                 <th className="px-4 py-3 font-medium">Items</th>
                 <th className="px-4 py-3 font-medium">Payment</th>
-                <th className="px-4 py-3 font-medium">Status &amp; Courier</th>
+                <th className="px-4 py-3 font-medium">Status &amp; Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {filtered.map((o) => {
                 const customerWhatsappMsg = `Hi ${o.customer.name || 'there'}, this is Bloom Blossom regarding your order #${o.orderNumber}.`
+                const isPaid = o.paymentStatus === 'paid'
+                const isBusy = busyOrder === o.orderNumber
+
                 return (
                   <tr key={o.orderNumber} className="align-top transition-colors hover:bg-muted/30">
                     <td className="px-4 py-3">
@@ -165,11 +267,27 @@ export function OrdersAdminClient({
                           year: 'numeric',
                         })}
                       </p>
+                      <button
+                        type="button"
+                        onClick={() => setSlipOrder(o)}
+                        className="mt-1.5 inline-flex items-center gap-1 rounded border border-border px-2 py-0.5 text-[11px] font-medium text-foreground hover:border-foreground"
+                      >
+                        <FileText className="h-3 w-3" />
+                        Slip / Details
+                      </button>
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-medium text-foreground">{o.customer.name || '—'}</p>
-                      <div className="mt-0.5 flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground">{o.customer.phone}</span>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        {o.customer.phone && (
+                          <a
+                            href={`tel:+91${o.customer.phone.replace(/\D/g, '').slice(-10)}`}
+                            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            <Phone className="h-3 w-3" />
+                            {o.customer.phone}
+                          </a>
+                        )}
                         {o.customer.phone && (
                           <a
                             href={whatsappLink(customerWhatsappMsg, o.customer.phone)}
@@ -190,8 +308,8 @@ export function OrdersAdminClient({
                         </p>
                       )}
                       {o.customer.notes && (
-                        <p className="mt-1.5 max-w-[240px] rounded bg-muted/60 px-2 py-1 text-[11px] text-foreground">
-                          <span className="font-semibold">Note:</span> {o.customer.notes}
+                        <p className="mt-1.5 max-w-[240px] rounded bg-blush-soft px-2 py-1 text-[11px] text-plum">
+                          <span className="font-semibold">Gift / Slot Note:</span> {o.customer.notes}
                         </p>
                       )}
                     </td>
@@ -213,9 +331,9 @@ export function OrdersAdminClient({
                           incl. {formatPrice(o.shippingFee!)} delivery
                         </p>
                       )}
-                      <div className="mt-1 flex flex-wrap gap-1">
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
                         <Badge
-                          variant={o.paymentStatus === 'paid' ? 'secondary' : 'outline'}
+                          variant={isPaid ? 'secondary' : 'outline'}
                           className="text-[10px] uppercase"
                         >
                           {o.paymentStatus ?? 'pending'}
@@ -226,18 +344,33 @@ export function OrdersAdminClient({
                           </span>
                         )}
                       </div>
+                      {!isPaid && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleMarkPaid(o.orderNumber)}
+                          className="mt-1.5 inline-flex items-center gap-1 rounded border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3 w-3" />
+                          Mark Paid
+                        </button>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <StatusSelect orderNumber={o.orderNumber} status={o.status} />
-                      <div className="flex flex-col items-start">
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
                         <OrderFulfillmentPopover order={o} />
-                        {o.awbCode && (
-                          <span className="mt-1 text-[11px] text-muted-foreground">
-                            {o.courierName ? `${o.courierName}: ` : ''}
-                            {o.awbCode}
-                          </span>
-                        )}
+                        <DeleteButton
+                          label={`order #${o.orderNumber}`}
+                          onDelete={deleteOrder.bind(null, o.orderNumber)}
+                        />
                       </div>
+                      {o.awbCode && (
+                        <span className="mt-1 block text-[11px] text-muted-foreground">
+                          {o.courierName ? `${o.courierName}: ` : ''}
+                          {o.awbCode}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 )
@@ -253,6 +386,114 @@ export function OrdersAdminClient({
           </table>
         </div>
       </div>
+
+      {/* Order Packing Slip Modal */}
+      <Dialog open={Boolean(slipOrder)} onOpenChange={(open) => !open && setSlipOrder(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+          {slipOrder && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Order Slip #{slipOrder.orderNumber}</DialogTitle>
+                <DialogDescription>
+                  Placed{' '}
+                  {new Date(slipOrder.createdAt).toLocaleString('en-IN', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="space-y-4 text-sm">
+                <div className="rounded-lg border border-border bg-blush-soft p-3.5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-plum">
+                    Deliver To
+                  </p>
+                  <p className="mt-1 font-semibold text-foreground">
+                    {slipOrder.customer.name || 'Customer'} ({slipOrder.customer.phone})
+                  </p>
+                  {slipOrder.customer.address && (
+                    <p className="mt-0.5 text-xs text-foreground/85">
+                      {slipOrder.customer.address}
+                      {slipOrder.customer.city ? `, ${slipOrder.customer.city}` : ''}
+                      {slipOrder.customer.pincode ? ` – ${slipOrder.customer.pincode}` : ''}
+                    </p>
+                  )}
+                </div>
+
+                {slipOrder.customer.notes && (
+                  <div className="rounded-lg border border-border bg-white p-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Gift Card &amp; Instructions
+                    </p>
+                    <p className="mt-1 text-sm text-foreground">{slipOrder.customer.notes}</p>
+                  </div>
+                )}
+
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Items ({slipOrder.items.length})
+                  </p>
+                  <ul className="divide-y divide-border rounded-lg border border-border">
+                    {slipOrder.items.map((it, idx) => (
+                      <li
+                        key={`${it.slug}-${idx}`}
+                        className="flex items-center justify-between px-3 py-2 text-xs"
+                      >
+                        <span>
+                          <strong>{it.quantity}×</strong> {it.name}
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {formatPrice(it.price * it.quantity)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="space-y-1 border-t border-border pt-3 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Subtotal</span>
+                    <span>{formatPrice(slipOrder.subtotal)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Delivery Fee</span>
+                    <span>{formatPrice(slipOrder.shippingFee ?? 0)}</span>
+                  </div>
+                  <div className="flex justify-between text-sm font-bold text-foreground">
+                    <span>Total ({(slipOrder.paymentStatus ?? 'pending').toUpperCase()})</span>
+                    <span>{formatPrice(slipOrder.totalAmount ?? slipOrder.subtotal)}</span>
+                  </div>
+                </div>
+
+                {(slipOrder.courierName || slipOrder.awbCode || slipOrder.substitutionNote) && (
+                  <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+                    {slipOrder.courierName && <p>Courier: {slipOrder.courierName}</p>}
+                    {slipOrder.awbCode && <p>AWB / Ref: {slipOrder.awbCode}</p>}
+                    {slipOrder.substitutionNote && (
+                      <p className="mt-1 text-foreground">Studio Note: {slipOrder.substitutionNote}</p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => window.print()}
+                    className="gap-1.5"
+                  >
+                    <Printer className="h-4 w-4" />
+                    Print Packing Slip
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

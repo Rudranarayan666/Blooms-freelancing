@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { LayoutDashboard, Package, Tag, Image as ImageIcon, Settings, LogOut, ShoppingBag, ExternalLink } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -19,13 +20,20 @@ export function AdminSidebar() {
   const pathname = usePathname()
 
   return (
-    <aside className="flex w-full shrink-0 flex-col border-b border-border bg-card md:h-screen md:w-60 md:border-b-0 md:border-r">
+    <aside className="flex w-full shrink-0 flex-col border-b border-border bg-white md:h-screen md:w-60 md:border-b-0 md:border-r">
       <div className="flex items-center justify-between border-b border-border px-5 py-4">
-        <div className="flex items-center gap-2">
-          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">
-            BB
-          </span>
-          <span className="font-serif text-lg text-foreground">Admin</span>
+        <div className="flex items-center gap-2.5">
+          <Image
+            src="/logo/bloom-blossom-logo.png"
+            alt="Bloom Blossom"
+            width={32}
+            height={32}
+            className="h-8 w-8 rounded-full object-cover"
+          />
+          <div className="leading-tight">
+            <span className="block text-sm font-bold text-foreground">Bloom Blossom</span>
+            <span className="block text-[11px] font-medium text-plum">Studio Admin</span>
+          </div>
         </div>
         <Link
           href="/"
@@ -37,7 +45,7 @@ export function AdminSidebar() {
         </Link>
       </div>
 
-      <nav className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-visible">
+      <nav className="no-scrollbar flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-visible">
         {items.map((item) => {
           const active = pathname === item.href
           return (
@@ -47,8 +55,8 @@ export function AdminSidebar() {
               className={cn(
                 "flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors",
                 active
-                  ? "bg-primary/10 font-medium text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "bg-blush font-semibold text-plum"
+                  : "text-muted-foreground hover:bg-blush-soft hover:text-foreground",
               )}
             >
               <item.icon className="h-4 w-4" aria-hidden />

@@ -181,6 +181,18 @@ export function ProductForm({
             <Input id="name" name="name" defaultValue={product?.name} required />
           </div>
 
+          {!product && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="customSlug">Custom URL Slug (Optional)</Label>
+              <Input
+                id="customSlug"
+                name="customSlug"
+                placeholder="Auto-generated from name if left blank (e.g. rose-chocolate-box)"
+                className="text-xs"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="price">Current Price (₹)</Label>

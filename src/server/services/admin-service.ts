@@ -86,7 +86,8 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
 
-    const slug = originalSlug || slugify(name)
+    const customSlug = String(formData.get('customSlug') || '').trim()
+    const slug = originalSlug || slugify(customSlug || name)
     if (!slug) {
       return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
     }
@@ -163,6 +164,43 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
   }
 }
 
+export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const src = await ProductModel.findOne({ slug }).lean()
+    if (!src) {
+      return { ok: false, message: 'Product not found in database. Seed catalog first.' }
+    }
+    const baseSlug = `${slug}-copy`
+    const suffix = Date.now().toString(36).slice(-4)
+    const nextSlug = `${baseSlug}-${suffix}`
+    await ProductModel.create({
+      slug: nextSlug,
+      name: `${src.name} (Copy)`,
+      price: src.price,
+      originalPrice: src.originalPrice,
+      images: src.images ?? [],
+      categories: src.categories ?? [],
+      description: src.description ?? '',
+      productDetails: src.productDetails ?? [],
+      pleaseNote: src.pleaseNote ?? '',
+      availability: src.availability ?? 'in-stock',
+      inStock: src.inStock ?? true,
+      stockQuantity: src.stockQuantity ?? 0,
+      bestSeller: false,
+      active: false, // Keep clone hidden as draft until admin publishes
+      seoTitle: src.seoTitle ?? '',
+      seoDescription: src.seoDescription ?? '',
+    })
+    return { ok: true, message: `Duplicated as draft "${src.name} (Copy)".`, slug: nextSlug }
+  } catch (error) {
+    console.error('[admin] cloneProduct error:', error)
+    return { ok: false, message: 'Could not duplicate product.' }
+  }
+}
+
 export async function upsertCategoryFromForm(formData: FormData): Promise<ActionResult> {
   const disabled = requireDb()
   if (disabled) return disabled
@@ -217,6 +255,23 @@ export async function removeCategoryBySlug(slug: string): Promise<ActionResult> 
   }
 }
 
+export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    await Promise.all(
+      orderedSlugs.map((slug, idx) =>
+        CategoryModel.updateOne({ slug }, { $set: { order: idx } }),
+      ),
+    )
+    return { ok: true, message: 'Category display order updated.' }
+  } catch (error) {
+    console.error('[admin] reorderCategories error:', error)
+    return { ok: false, message: 'Could not reorder categories.' }
+  }
+}
+
 export async function upsertSiteContentFromForm(formData: FormData): Promise<ActionResult> {
   const disabled = requireDb()
   if (disabled) return disabled
@@ -247,11 +302,61 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       return { ok: false, message: 'Phone, email, and studio address are required.' }
     }
 
+    const rawHeroImg = String(formData.get('heroImage') || '').trim()
+    if (rawHeroImg && !isSafeImageSource(rawHeroImg)) {
+      return { ok: false, message: 'Hero image is invalid or exceeds 5MB (JPG, PNG, WebP only).' }
+    }
+    const heroImage = rawHeroImg
+      ? rawHeroImg.startsWith('data:')
+        ? await uploadImage(rawHeroImg, 'bloom-blossom/banners')
+        : rawHeroImg
+      : String(prev.heroImage || defaultSiteContent.heroImage || '/products/studio.png')
+
+    const announcementHighlights = String(formData.get('announcementHighlights') || '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+
+    const trustPillars = [0, 1, 2]
+      .map((idx) => ({
+        title: String(formData.get(`trustTitle${idx}`) || '').trim().slice(0, 100),
+        body: String(formData.get(`trustBody${idx}`) || '').trim().slice(0, 300),
+      }))
+      .filter((item) => item.title && item.body)
+
+    const aboutHighlights = [0, 1, 2]
+      .map((idx) => ({
+        title: String(formData.get(`aboutCardTitle${idx}`) || '').trim().slice(0, 100),
+        body: String(formData.get(`aboutCardBody${idx}`) || '').trim().slice(0, 300),
+      }))
+      .filter((item) => item.title && item.body)
+
+    const policyOverridesRaw = String(formData.get('policyOverridesJson') || '').trim()
+    let policyOverrides = prev.policyOverrides ?? []
+    if (policyOverridesRaw) {
+      try {
+        const parsed = JSON.parse(policyOverridesRaw)
+        if (Array.isArray(parsed)) {
+          policyOverrides = parsed
+            .map((p) => ({
+              slug: String(p?.slug || '').trim().slice(0, 80),
+              title: String(p?.title || '').trim().slice(0, 120),
+              body: String(p?.body || '').trim().slice(0, 8000),
+            }))
+            .filter((p) => p.slug && p.body)
+        }
+      } catch {
+        return { ok: false, message: 'Invalid policy overrides format.' }
+      }
+    }
+
     const value = {
       ...defaultSiteContent,
       ...prev,
       heroHeadline: String(formData.get('heroHeadline') || '').trim().slice(0, 160),
       heroSubtext: String(formData.get('heroSubtext') || '').trim().slice(0, 400),
+      heroImage,
       featuredSectionTitle: String(formData.get('featuredSectionTitle') || defaultSiteContent.featuredSectionTitle).trim().slice(0, 100),
       promiseTitle: String(formData.get('promiseTitle') || defaultSiteContent.promiseTitle).trim().slice(0, 120),
       promiseBody: String(formData.get('promiseBody') || defaultSiteContent.promiseBody).trim().slice(0, 1000),
@@ -262,6 +367,10 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       aboutBody: String(formData.get('aboutBody') || '').trim().slice(0, 3000),
       announcement: String(formData.get('announcement') || '').trim().slice(0, 180),
       announcementEnabled: formData.get('announcementEnabled') === 'true',
+      ...(announcementHighlights.length ? { announcementHighlights } : {}),
+      ...(trustPillars.length ? { trustPillars } : {}),
+      ...(aboutHighlights.length ? { aboutHighlights } : {}),
+      policyOverrides,
       banners,
       contactPhone,
       contactEmail,
@@ -360,7 +469,10 @@ export async function setOrderFulfillment(
   }
 }
 
-export async function setOrderStatus(orderNumber: string, status: string): Promise<ActionResult> {
+export async function setOrderStatus(
+  orderNumber: string,
+  status: string,
+): Promise<ActionResult & { stockRestored?: boolean }> {
   const disabled = requireDb()
   if (disabled) return disabled
   const parsedStatus = orderStatusSchema.safeParse(status)
@@ -369,11 +481,67 @@ export async function setOrderStatus(orderNumber: string, status: string): Promi
   }
   try {
     await connectToDatabase()
+    const existing = await OrderModel.findOne({ orderNumber }).lean()
+    if (!existing) {
+      return { ok: false, message: 'Order not found.' }
+    }
     await OrderModel.updateOne({ orderNumber }, { $set: { status: parsedStatus.data } })
-    return { ok: true, message: 'Order status updated.' }
+
+    let stockRestored = false
+    if (existing.status !== 'cancelled' && parsedStatus.data === 'cancelled') {
+      for (const item of existing.items ?? []) {
+        if (!item?.slug || !item?.quantity) continue
+        const prod = await ProductModel.findOne({ slug: item.slug }).select('stockQuantity availability')
+        if (prod && prod.availability === 'in-stock') {
+          await ProductModel.updateOne(
+            { _id: prod._id },
+            { $inc: { stockQuantity: Number(item.quantity) }, $set: { inStock: true } },
+          )
+          stockRestored = true
+        }
+      }
+    }
+
+    return {
+      ok: true,
+      message: stockRestored ? 'Order cancelled and stock restored.' : 'Order status updated.',
+      stockRestored,
+    }
   } catch (error) {
     console.error('[admin] updateOrderStatus error:', error)
     return { ok: false, message: 'Could not update the order.' }
+  }
+}
+
+export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const order = await OrderModel.findOne({ orderNumber }).select('status').lean()
+    if (!order) return { ok: false, message: 'Order not found.' }
+    const nextStatus = order.status === 'pending' ? 'confirmed' : order.status
+    await OrderModel.updateOne(
+      { orderNumber },
+      { $set: { paymentStatus: 'paid', status: nextStatus } },
+    )
+    return { ok: true, message: `Order #${orderNumber} marked paid.` }
+  } catch (error) {
+    console.error('[admin] setOrderPaid error:', error)
+    return { ok: false, message: 'Could not mark order as paid.' }
+  }
+}
+
+export async function removeOrderByNumber(orderNumber: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    await OrderModel.deleteOne({ orderNumber })
+    return { ok: true, message: `Order #${orderNumber} deleted.` }
+  } catch (error) {
+    console.error('[admin] deleteOrder error:', error)
+    return { ok: false, message: 'Could not delete order.' }
   }
 }
 
