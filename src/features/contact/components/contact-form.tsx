@@ -5,38 +5,38 @@ import { toast } from 'sonner'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink } from '@/config/site'
 
-export function ContactForm() {
+export function ContactForm({ studioPhone }: { studioPhone?: string }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('')
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    const composed = `Hi Bloom Blossom! My name is ${name || '—'} (${
-      phone || 'no phone provided'
-    }). ${message || "I'd like to know more about your gifts."}`
-    toast.success('Opening WhatsApp so we can reply right away.')
-    window.open(whatsappLink(composed), '_blank', 'noopener,noreferrer')
+    const composed = `Hi Bloom Blossom! My name is ${name.trim() || '—'} (${
+      phone.trim() || 'no phone provided'
+    }). ${message.trim() || "I'd like to know more about your gifts."}`
+    toast.success('Opening WhatsApp so our studio can reply right away.')
+    window.open(whatsappLink(composed, studioPhone), '_blank', 'noopener,noreferrer')
   }
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="name" className="text-sm font-medium text-foreground">
-          Name
+        <label htmlFor="name" className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          Name *
         </label>
         <input
           id="name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           required
-          className="rounded-xl border border-border bg-card px-4 py-3 text-base outline-none transition-colors focus:border-brand"
-          placeholder="Your name"
+          className="h-11 border border-border bg-white px-3.5 text-sm text-foreground outline-none transition-colors focus:border-foreground"
+          placeholder="Your full name"
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="phone" className="text-sm font-medium text-foreground">
-          Phone Number
+        <label htmlFor="phone" className="text-xs font-semibold uppercase tracking-wide text-foreground">
+          Phone Number *
         </label>
         <input
           id="phone"
@@ -44,12 +44,12 @@ export function ContactForm() {
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           required
-          className="rounded-xl border border-border bg-card px-4 py-3 text-base outline-none transition-colors focus:border-brand"
+          className="h-11 border border-border bg-white px-3.5 text-sm text-foreground outline-none transition-colors focus:border-foreground"
           placeholder="e.g. 98765 43210"
         />
       </div>
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="message" className="text-sm font-medium text-foreground">
+        <label htmlFor="message" className="text-xs font-semibold uppercase tracking-wide text-foreground">
           Your Message
         </label>
         <textarea
@@ -57,19 +57,19 @@ export function ContactForm() {
           value={message}
           onChange={(e) => setMessage(e.target.value)}
           rows={4}
-          className="rounded-xl border border-border bg-card px-4 py-3 text-base outline-none transition-colors focus:border-brand"
-          placeholder="Tell us what you're looking for..."
+          className="border border-border bg-white px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors focus:border-foreground"
+          placeholder="Tell us the occasion, preferred bouquet colours, or delivery area..."
         />
       </div>
       <button
         type="submit"
-        className="flex items-center justify-center gap-2 rounded-full bg-cta px-6 py-3.5 text-base font-medium text-white shadow-soft transition-colors hover:bg-cta-hover"
+        className="flex h-11 items-center justify-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-transform hover:scale-[1.01]"
       >
-        <WhatsAppIcon className="h-5 w-5" />
-        Send Message
+        <WhatsAppIcon className="h-4 w-4" />
+        Send Inquiry on WhatsApp
       </button>
       <p className="text-center text-xs text-muted-foreground">
-        For fastest response, message us directly on WhatsApp.
+        Opens a pre-filled WhatsApp chat directly with our Thane studio.
       </p>
     </form>
   )

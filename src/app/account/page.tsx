@@ -5,7 +5,7 @@ import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { AccountClient } from '@/features/account/components/account-client'
 import { getCustomerSession } from '@/server/auth/customer-auth'
 import { getCustomerProfile, getOrdersByCustomer } from '@/server/services/order-service'
-import { getProducts } from '@/server/services/catalog-service'
+import { getProducts, getSiteContent } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
   title: 'My Account & Orders — Bloom Blossom',
@@ -19,10 +19,11 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ order?: string }>
 }) {
-  const [{ order }, session, catalogProducts] = await Promise.all([
+  const [{ order }, session, catalogProducts, content] = await Promise.all([
     searchParams,
     getCustomerSession(),
     getProducts(),
+    getSiteContent(),
   ])
 
   const [orders, profile] = session
@@ -55,11 +56,14 @@ export default async function AccountPage({
             initialAddresses={profile.addresses}
             catalogProducts={catalogProducts}
             highlightedOrderNumber={order}
+            studioPhone={content.contactPhone}
           />
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

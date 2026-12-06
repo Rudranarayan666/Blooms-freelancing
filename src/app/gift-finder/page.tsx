@@ -3,7 +3,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { GiftFinderClient } from '@/features/catalog/components/gift-finder-client'
-import { getProducts } from '@/server/services/catalog-service'
+import { getProducts, getSiteContent } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
   title: 'Gift Finder — Bloom Blossom',
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function GiftFinderPage() {
-  const products = await getProducts()
+  const [products, content] = await Promise.all([getProducts(), getSiteContent()])
 
   return (
     <>
@@ -40,7 +40,9 @@ export default async function GiftFinderPage() {
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

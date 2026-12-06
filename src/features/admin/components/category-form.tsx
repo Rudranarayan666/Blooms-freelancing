@@ -72,8 +72,15 @@ export function CategoryForm({
     })
   }
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next)
+    if (next && !category) {
+      setIcon('')
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
           trigger ?? (

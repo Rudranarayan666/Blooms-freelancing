@@ -44,7 +44,7 @@ export default async function AboutPage() {
                   Explore Store
                 </Link>
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, content.contactPhone)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-11 items-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-transform hover:scale-[1.02]"
@@ -92,7 +92,9 @@ export default async function AboutPage() {
         </section>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

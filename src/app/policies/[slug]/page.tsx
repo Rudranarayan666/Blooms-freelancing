@@ -6,6 +6,7 @@ import { policies, getPolicy } from '@/config/policies'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
+import { getSiteContent } from '@/server/services/catalog-service'
 
 export function generateStaticParams() {
   return policies.map((p) => ({ slug: p.slug }))
@@ -30,7 +31,7 @@ export default async function PolicyPage({
 }: {
   params: Promise<{ slug: string }>
 }) {
-  const { slug } = await params
+  const [{ slug }, content] = await Promise.all([params, getSiteContent()])
   const policy = getPolicy(slug)
   if (!policy) notFound()
 
@@ -111,7 +112,9 @@ export default async function PolicyPage({
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

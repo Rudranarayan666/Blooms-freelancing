@@ -7,6 +7,7 @@ import {
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '../src/lib/razorpay-verify'
+import { normalizeWhatsAppDigits, whatsappLink } from '../src/config/site'
 import type { Product } from '../src/types/catalog'
 
 const sampleProducts: Product[] = [
@@ -46,13 +47,18 @@ const sampleProducts: Product[] = [
   },
 ]
 
-test('getDiscountInfo computes exact discount percentage and savings', () => {
+test('getDiscountInfo computes exact discount percentage and savings cleanly', () => {
   assert.deepEqual(getDiscountInfo(1499, 1899), {
     hasDiscount: true,
     percent: 21,
     savings: 400,
   })
   assert.deepEqual(getDiscountInfo(1299, 1299), {
+    hasDiscount: false,
+    percent: 0,
+    savings: 0,
+  })
+  assert.deepEqual(getDiscountInfo(1500, 1200), {
     hasDiscount: false,
     percent: 0,
     savings: 0,
@@ -67,6 +73,7 @@ test('getDiscountInfo computes exact discount percentage and savings', () => {
 
 test('computeShippingFee enforces configured fee and free delivery threshold', () => {
   assert.equal(computeShippingFee(500, 0, 999), 0)
+  assert.equal(computeShippingFee(0, 79, 999), 0)
   assert.equal(computeShippingFee(500, 79, 999), 79)
   assert.equal(computeShippingFee(999, 79, 999), 0)
   assert.equal(computeShippingFee(1500, 79, 999), 0)
@@ -80,6 +87,13 @@ test('Gift Finder budget matching and ranking exclude out-of-stock products', ()
   const birthdayMatches = rankGiftMatches(sampleProducts, 'birthday', 'anyone', '900-1499')
   assert.equal(birthdayMatches.length, 1)
   assert.equal(birthdayMatches[0].slug, 'combo-hamper')
+})
+
+test('WhatsApp links normalize 10-digit overrides and fallback safely', () => {
+  assert.equal(normalizeWhatsAppDigits('98765 43210'), '919876543210')
+  assert.equal(normalizeWhatsAppDigits('+91 98765-43210'), '919876543210')
+  assert.equal(normalizeWhatsAppDigits(undefined), '917208912982')
+  assert.ok(whatsappLink('Hello', '9876543210').startsWith('https://wa.me/919876543210?text=Hello'))
 })
 
 test('Razorpay payment and webhook HMAC signatures verify strictly', () => {

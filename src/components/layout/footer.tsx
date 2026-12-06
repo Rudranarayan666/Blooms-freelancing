@@ -13,7 +13,7 @@ export async function Footer() {
     <footer className="border-t border-border bg-white text-foreground">
       {/* Bold Petals-inspired centered updates block */}
       <div className="mx-auto max-w-[1280px] px-4 pt-12 pb-10 md:px-10">
-        <NewsletterSubscribe />
+        <NewsletterSubscribe phone={content.contactPhone} />
 
         {/* Storefront details row — compact, scannable, mobile friendly */}
         <div className="mt-10 grid grid-cols-1 gap-8 border-t border-border/70 pt-8 text-sm sm:grid-cols-2 lg:grid-cols-4">

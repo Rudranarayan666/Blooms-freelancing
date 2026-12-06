@@ -10,6 +10,7 @@ import {
   getCategories,
   getCategoryBySlug,
   getProductsByCategory,
+  getSiteContent,
 } from '@/server/services/catalog-service'
 
 export const dynamic = 'force-dynamic'
@@ -34,10 +35,11 @@ export default async function CategoryPage({
   params: Promise<{ category: string }>
 }) {
   const { category } = await params
-  const [cat, items, categories] = await Promise.all([
+  const [cat, items, categories, content] = await Promise.all([
     getCategoryBySlug(category),
     getProductsByCategory(category),
     getCategories(),
+    getSiteContent(),
   ])
   if (!cat) notFound()
 
@@ -80,7 +82,9 @@ export default async function CategoryPage({
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

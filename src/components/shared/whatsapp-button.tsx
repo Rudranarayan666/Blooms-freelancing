@@ -8,7 +8,7 @@ import { useWishlist } from '@/features/wishlist/wishlist-context'
 import { cn } from '@/lib/utils'
 
 /** Floating WhatsApp concierge CTA that yields to drawers and PDP mobile sticky bar. */
-export function FloatingWhatsApp() {
+export function FloatingWhatsApp({ phone }: { phone?: string }) {
   const { isOpen: cartOpen } = useCart()
   const { isOpen: wishlistOpen } = useWishlist()
   const [stickyBarActive, setStickyBarActive] = useState(false)
@@ -32,7 +32,7 @@ export function FloatingWhatsApp() {
       )}
     >
       <a
-        href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+        href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, phone)}
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat with Bloom Blossom on WhatsApp"

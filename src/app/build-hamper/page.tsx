@@ -3,7 +3,7 @@ import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { HamperBuilderClient } from '@/features/catalog/components/hamper-builder-client'
-import { getProducts } from '@/server/services/catalog-service'
+import { getProducts, getSiteContent } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
   title: 'Build a Custom Gift Combo — Bloom Blossom',
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function BuildHamperPage() {
-  const products = await getProducts()
+  const [products, content] = await Promise.all([getProducts(), getSiteContent()])
 
   return (
     <>
@@ -36,11 +36,13 @@ export default async function BuildHamperPage() {
         </section>
 
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
-          <HamperBuilderClient products={products} />
+          <HamperBuilderClient products={products} studioPhone={content.contactPhone} />
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

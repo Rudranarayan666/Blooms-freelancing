@@ -1,9 +1,10 @@
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { whatsappLink } from '@/config/site'
 
-export function NewsletterSubscribe() {
+export function NewsletterSubscribe({ phone }: { phone?: string }) {
   const optInLink = whatsappLink(
     'Hi Bloom Blossom! Please share festive hamper updates and seasonal bouquet launches with me.',
+    phone,
   )
 
   return (

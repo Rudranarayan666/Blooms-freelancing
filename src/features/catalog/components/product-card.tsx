@@ -146,15 +146,17 @@ export function ProductCard({
             )}
           </div>
 
-          {hasDiscount ? (
-            <p className="mt-0.5 text-[11px] font-semibold text-plum">
-              Save {formatPrice(savings)} ({percent}% off)
-            </p>
-          ) : lowStock ? (
-            <p className="mt-0.5 text-[11px] font-semibold text-plum">
-              Only {product.stockQuantity} left
-            </p>
-          ) : null}
+          <div className="mt-1 min-h-[1.05rem]">
+            {hasDiscount ? (
+              <p className="text-[11px] font-semibold text-plum">
+                Save {formatPrice(savings)} ({percent}% off)
+              </p>
+            ) : lowStock ? (
+              <p className="text-[11px] font-semibold text-plum">
+                Only {product.stockQuantity} left
+              </p>
+            ) : null}
+          </div>
 
           {!hideAction && (
             <div className="mt-auto flex justify-center pt-3">

@@ -32,9 +32,11 @@ const navLinks = [
 export function Header({
   categories = [],
   searchProducts = [],
+  contactPhone,
 }: {
   categories?: Category[]
   searchProducts?: SearchProductSummary[]
+  contactPhone?: string
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -457,7 +459,7 @@ export function Header({
                   My Account &amp; Orders
                 </Link>
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, contactPhone)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full bg-whatsapp px-3.5 py-2 text-xs font-semibold text-white"
@@ -466,7 +468,7 @@ export function Header({
                   WhatsApp
                 </a>
               </div>
-              <p className="mt-2 px-2 text-xs text-muted-foreground">{site.phone}</p>
+              <p className="mt-2 px-2 text-xs text-muted-foreground">{contactPhone || site.phone}</p>
             </div>
           </aside>
         </>

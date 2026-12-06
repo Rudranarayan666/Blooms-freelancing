@@ -11,7 +11,13 @@ import { whatsappLink } from '@/config/site'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { cn } from '@/lib/utils'
 
-export function HamperBuilderClient({ products }: { products: Product[] }) {
+export function HamperBuilderClient({
+  products,
+  studioPhone,
+}: {
+  products: Product[]
+  studioPhone?: string
+}) {
   const { addItem, setGiftNote, setSubstitutionPreference, open } = useCart()
 
   const inStockProducts = useMemo(
@@ -415,7 +421,7 @@ export function HamperBuilderClient({ products }: { products: Product[] }) {
               <ShoppingBag className="h-4 w-4" /> Add Gift Combo to Cart
             </button>
             <a
-              href={whatsappLink(customDiscussText)}
+              href={whatsappLink(customDiscussText, studioPhone)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border text-xs font-medium text-foreground transition-colors hover:border-foreground"

@@ -20,7 +20,11 @@ export async function SiteHeader() {
 
   return (
     <>
-      <Header categories={categories} searchProducts={searchProducts} />
+      <Header
+        categories={categories}
+        searchProducts={searchProducts}
+        contactPhone={content.contactPhone}
+      />
       {content.announcementEnabled && <AnnouncementBar text={content.announcement} />}
     </>
   )

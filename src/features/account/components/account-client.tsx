@@ -49,6 +49,7 @@ export function AccountClient({
   initialAddresses,
   catalogProducts,
   highlightedOrderNumber,
+  studioPhone,
 }: {
   session: CustomerSession | null
   initialName?: string
@@ -56,6 +57,7 @@ export function AccountClient({
   initialAddresses: SavedAddress[]
   catalogProducts: Product[]
   highlightedOrderNumber?: string
+  studioPhone?: string
 }) {
   const router = useRouter()
   const { addItem, open: openCart } = useCart()
@@ -214,6 +216,7 @@ export function AccountClient({
               <a
                 href={whatsappLink(
                   `Hi Bloom Blossom! I placed prepaid order #${newlyPlaced.orderNumber} (${formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)}). Please share UPI payment details and confirm delivery.`,
+                  studioPhone,
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -420,6 +423,7 @@ export function AccountClient({
                         <a
                           href={whatsappLink(
                             `Hi Bloom Blossom! Checking status for Order #${order.orderNumber}.`,
+                            studioPhone,
                           )}
                           target="_blank"
                           rel="noopener noreferrer"

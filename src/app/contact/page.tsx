@@ -68,7 +68,7 @@ export default async function ContactPage() {
                 Opens a pre-filled WhatsApp message directly with our boutique team.
               </p>
               <div className="mt-6">
-                <ContactForm />
+                <ContactForm studioPhone={content.contactPhone} />
               </div>
             </div>
 
@@ -101,7 +101,7 @@ export default async function ContactPage() {
                 </ul>
 
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, content.contactPhone)}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-transform hover:scale-[1.01]"
@@ -140,7 +140,9 @@ export default async function ContactPage() {
         </section>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

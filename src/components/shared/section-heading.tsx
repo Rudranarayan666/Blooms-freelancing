@@ -16,7 +16,7 @@ export function SectionHeading({
       className={
         center
           ? 'text-center'
-          : 'flex items-end justify-between gap-4'
+          : 'flex items-baseline justify-between gap-4'
       }
     >
       <div>

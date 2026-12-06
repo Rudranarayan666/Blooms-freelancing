@@ -5,7 +5,7 @@ import { Footer } from '@/components/layout/footer'
 import { ShopCatalog } from '@/features/catalog/components/shop-catalog'
 import { RecentlyViewedSection } from '@/features/catalog/components/recently-viewed'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
-import { getProducts, getCategories } from '@/server/services/catalog-service'
+import { getProducts, getCategories, getSiteContent } from '@/server/services/catalog-service'
 
 export const metadata: Metadata = {
   title: 'All Products — Bloom Blossom',
@@ -16,7 +16,11 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function ShopPage() {
-  const [products, categories] = await Promise.all([getProducts(), getCategories()])
+  const [products, categories, content] = await Promise.all([
+    getProducts(),
+    getCategories(),
+    getSiteContent(),
+  ])
 
   return (
     <>
@@ -34,12 +38,14 @@ export default async function ShopPage() {
           </div>
         </section>
         <Suspense fallback={null}>
-          <ShopCatalog products={products} categories={categories} />
+          <ShopCatalog products={products} categories={categories} studioPhone={content.contactPhone} />
         </Suspense>
         <RecentlyViewedSection />
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

@@ -21,11 +21,15 @@ import { cn } from '@/lib/utils'
 export function ShopCatalog({
   products = [],
   categories = [],
+  studioPhone,
 }: {
   products?: Product[]
   categories?: Category[]
+  studioPhone?: string
 }) {
   const searchParams = useSearchParams()
+  const paramsKey = searchParams.toString()
+  const [prevParamsKey, setPrevParamsKey] = useState(paramsKey)
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [activeCategory, setActiveCategory] = useState<string | null>(null)
   const [activeOccasion, setActiveOccasion] = useState<OccasionId | null>(
@@ -35,6 +39,14 @@ export function ShopCatalog({
     (searchParams.get('budget') as BudgetId) || 'any',
   )
   const [sort, setSort] = useState<string>(searchParams.get('sort') ?? 'newest')
+
+  if (paramsKey !== prevParamsKey) {
+    setPrevParamsKey(paramsKey)
+    setQuery(searchParams.get('q') ?? '')
+    setActiveOccasion((searchParams.get('occasion') as OccasionId) || null)
+    setActiveBudget((searchParams.get('budget') as BudgetId) || 'any')
+    setSort(searchParams.get('sort') ?? 'newest')
+  }
 
   const filteredAndSorted = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -190,7 +202,7 @@ export function ShopCatalog({
                   <Sparkles className="h-3.5 w-3.5" /> Try Gift Finder
                 </Link>
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, studioPhone)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full bg-whatsapp px-5 py-2 text-xs font-medium text-white"

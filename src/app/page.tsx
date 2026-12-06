@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import Image from 'next/image'
 import { ArrowRight, Gift, MapPin, Sparkles } from 'lucide-react'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
@@ -12,13 +13,16 @@ import {
 } from '@/features/catalog/components/collections-showcase'
 import { Testimonials } from '@/features/catalog/components/testimonials'
 import { getCategories, getProducts, getSiteContent } from '@/server/services/catalog-service'
-import type { Product } from '@/types/catalog'
+import type { Category, Product } from '@/types/catalog'
 import { site } from '@/config/site'
 
 export const dynamic = 'force-dynamic'
 
-function pickCategoryImage(slug: string, products: Product[]): string {
-  const match = products.find((p) => p.categories.includes(slug) && p.images[0])
+function pickCategoryImage(category: Category, products: Product[]): string {
+  if (category.icon && (category.icon.startsWith('/') || category.icon.startsWith('http'))) {
+    return category.icon
+  }
+  const match = products.find((p) => p.categories.includes(category.slug) && p.images[0])
   return match?.images[0] || '/products/pink-bouquet.png'
 }
 
@@ -39,7 +43,10 @@ export default async function HomePage() {
   ])
 
   const popularPicks = allProducts.filter((p) => p.bestSeller && p.inStock !== false)
-  const effectivePopular = popularPicks.length >= 4 ? popularPicks : allProducts.slice(0, 8)
+  const effectivePopular =
+    popularPicks.length >= 4
+      ? popularPicks
+      : allProducts.filter((p) => p.inStock !== false).slice(0, 8)
 
   const hamperSpecials = allProducts
     .filter((p) =>
@@ -61,13 +68,33 @@ export default async function HomePage() {
 
   const collectionTiles: CollectionTile[] = categories.map((category) => ({
     category,
-    image: pickCategoryImage(category.slug, allProducts),
+    image: pickCategoryImage(category, allProducts),
   }))
+
+  const activeBanners = (content.banners ?? []).filter(Boolean)
 
   return (
     <>
       <SiteHeader />
       <main>
+        {/* Optional admin promotional banners */}
+        {activeBanners.length > 0 && (
+          <section className="bg-white pt-4">
+            <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
+              <div className="relative aspect-[16/6] w-full overflow-hidden border border-border bg-blush-soft sm:aspect-[21/6]">
+                <Image
+                  src={activeBanners[0]}
+                  alt={content.heroHeadline || 'Bloom Blossom showcase'}
+                  fill
+                  priority
+                  sizes="100vw"
+                  className="object-cover"
+                />
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* 1. Immediate merchandising: The Popular Picks (#F6EBF1 blush band) */}
         <section className="bg-blush pb-10 pt-6 md:pb-14 md:pt-9">
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
@@ -279,7 +306,7 @@ export default async function HomePage() {
                 </p>
                 <p className="mt-4 flex items-start gap-2 text-sm text-foreground/90">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-plum" strokeWidth={1.6} />
-                  {site.address}
+                  {content.contactAddress || site.address}
                 </p>
                 <a
                   href={site.mapsUrl}
@@ -301,7 +328,9 @@ export default async function HomePage() {
         </section>
       </main>
       <Footer />
-      {content.showFloatingWhatsApp !== false && <FloatingWhatsApp />}
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

@@ -97,8 +97,19 @@ export function ProductForm({
     })
   }
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next)
+    if (next && !product) {
+      setImages([])
+      setSelectedCats([])
+      setBestSeller(false)
+      setAvailability('in-stock')
+      setInStock(true)
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
           trigger ?? (

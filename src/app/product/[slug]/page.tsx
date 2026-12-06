@@ -20,9 +20,12 @@ import {
   getRelatedProducts,
   getCategories,
   getProducts,
+  getSiteContent,
 } from '@/server/services/catalog-service'
 import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { whatsappLink, productInquiryMessage } from '@/config/site'
+
+export const dynamic = 'force-dynamic'
 
 export async function generateStaticParams() {
   const products = await getProducts()
@@ -52,9 +55,10 @@ export default async function ProductPage({
   const product = await getProductBySlug(slug)
   if (!product) notFound()
 
-  const [related, allCategories] = await Promise.all([
+  const [related, allCategories, content] = await Promise.all([
     getRelatedProducts(product),
     getCategories(),
+    getSiteContent(),
   ])
   const categoryMap = new Map(allCategories.map((c) => [c.slug, c]))
   const availabilityLabel =
@@ -200,7 +204,7 @@ export default async function ProductPage({
                 />
 
                 <a
-                  href={whatsappLink(productInquiryMessage(product.name))}
+                  href={whatsappLink(productInquiryMessage(product.name), content.contactPhone)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border bg-white text-sm font-medium text-foreground transition-colors hover:border-foreground"
@@ -292,7 +296,9 @@ export default async function ProductPage({
         <RecentlyViewedSection excludeSlug={product.slug} />
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }
