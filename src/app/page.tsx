@@ -1,11 +1,11 @@
 import Link from 'next/link'
-import Image from 'next/image'
 import { ArrowRight, Gift, MapPin, Sparkles } from 'lucide-react'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { SectionHeading } from '@/components/shared/section-heading'
 import { MapEmbed } from '@/components/shared/map-embed'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
+import { BannerSlider } from '@/features/catalog/components/banner-slider'
 import { ProductShelf } from '@/features/catalog/components/product-shelf'
 import {
   CollectionsShowcase,
@@ -79,27 +79,17 @@ export default async function HomePage() {
       <main>
         {/* Optional admin promotional banners */}
         {activeBanners.length > 0 && (
-          <section className="bg-white pt-4">
-            <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-              <div className="relative aspect-[16/6] w-full overflow-hidden border border-border bg-blush-soft sm:aspect-[21/6]">
-                <Image
-                  src={activeBanners[0]}
-                  alt={content.heroHeadline || 'Bloom Blossom showcase'}
-                  fill
-                  priority
-                  sizes="100vw"
-                  className="object-cover"
-                />
-              </div>
-            </div>
-          </section>
+          <BannerSlider
+            banners={activeBanners}
+            altPrefix={content.heroHeadline || 'Bloom Blossom showcase'}
+          />
         )}
 
         {/* 1. Immediate merchandising: The Popular Picks (#F6EBF1 blush band) */}
         <section className="bg-blush pb-10 pt-6 md:pb-14 md:pt-9">
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
             <h1 className="text-[22px] font-normal tracking-tight text-foreground sm:text-[28px]">
-              The popular picks
+              {content.featuredSectionTitle || 'The popular picks'}
             </h1>
             <div className="mt-4 md:mt-6">
               <ProductShelf
@@ -111,17 +101,20 @@ export default async function HomePage() {
         </section>
 
         {/* 2. Image-led Collections (#FFFFFF band) */}
-        <section className="bg-white py-10 md:py-14">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <SectionHeading title="Collections" viewAllHref="/shop" />
-            <div className="mt-5 md:mt-7">
-              <CollectionsShowcase tiles={collectionTiles} />
+        {content.showCollections !== false && (
+          <section className="bg-white py-10 md:py-14">
+            <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
+              <SectionHeading title="Collections" viewAllHref="/shop" />
+              <div className="mt-5 md:mt-7">
+                <CollectionsShowcase tiles={collectionTiles} />
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* 2b. Guided Discovery Strip: Occasion/Budget + Gift Finder + Hamper Builder */}
-        <section className="border-y border-border/70 bg-blush-soft py-8 md:py-10">
+        {content.showGiftDiscovery !== false && (
+          <section className="border-y border-border/70 bg-blush-soft py-8 md:py-10">
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
             <div className="grid gap-5 lg:grid-cols-12 lg:items-center">
               <div className="lg:col-span-6">
@@ -177,6 +170,7 @@ export default async function HomePage() {
             </div>
           </div>
         </section>
+        )}
 
         {/* 3. Hampers & Custom Gifting showcase (#F6EBF1 band — consistent action cards) */}
         {hamperSpecials.length > 0 && (
@@ -255,7 +249,7 @@ export default async function HomePage() {
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
             <div className="rounded-xl bg-gradient-to-b from-[#f8dce8] to-[#fbeaf1] px-6 py-12 text-center text-plum sm:px-10 md:py-16">
               <h2 className="text-2xl font-bold tracking-tight text-plum sm:text-[26px]">
-                Our Promise to You ♡
+                {content.promiseTitle || 'Our Promise to You ♡'}
               </h2>
               <span
                 aria-hidden="true"
@@ -264,13 +258,12 @@ export default async function HomePage() {
               <p className="mx-auto mt-5 max-w-2xl text-sm leading-relaxed text-plum/90 sm:text-[15px]">
                 {content.heroHeadline} {content.heroSubtext}
               </p>
-              <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-plum/90 sm:text-[15px]">
-                Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with
-                same-day fresh bouquet delivery across Mumbai &amp; Thane, and safe pan-India
-                dispatch for Hampers &amp; Crochet Keepsakes.
+              <p className="mx-auto mt-3 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-plum/90 sm:text-[15px]">
+                {content.promiseBody ||
+                  'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with same-day fresh bouquet delivery across Mumbai & Thane, and safe pan-India dispatch for Hampers & Crochet Keepsakes.'}
               </p>
               <p className="mx-auto mt-4 text-sm font-bold text-plum sm:text-[15px]">
-                Crafted with petals, delivered with love. ♡
+                {content.promiseFooter || 'Crafted with petals, delivered with love. ♡'}
               </p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                 <Link
@@ -292,7 +285,7 @@ export default async function HomePage() {
               subtitle="honest handmade quality, transparent substitutions and direct studio care"
             />
             <div className="mt-6">
-              <Testimonials />
+              <Testimonials instagramUrl={content.instagramUrl} />
             </div>
 
             <div className="mt-12 grid items-center gap-8 border-t border-border/70 pt-10 lg:grid-cols-2">
@@ -309,7 +302,7 @@ export default async function HomePage() {
                   {content.contactAddress || site.address}
                 </p>
                 <a
-                  href={site.mapsUrl}
+                  href={content.mapsUrl || site.mapsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-5 inline-flex min-h-[40px] items-center justify-center rounded-full bg-foreground px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-black/85"
@@ -318,7 +311,7 @@ export default async function HomePage() {
                 </a>
               </div>
               <div>
-                <MapEmbed className="h-64 md:h-72" />
+                <MapEmbed src={content.mapEmbedUrl} className="h-64 md:h-72" />
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">
                   Fresh flower bouquets deliver within Mumbai &amp; nearby areas. Hampers ship across India.
                 </p>

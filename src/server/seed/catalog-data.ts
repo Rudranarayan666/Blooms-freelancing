@@ -291,4 +291,15 @@ export const defaultSiteContent: SiteContent = {
   deliveryFee: 0,
   freeDeliveryAbove: 999,
   showFloatingWhatsApp: true,
+  promiseTitle: 'Our Promise to You ♡',
+  promiseBody:
+    'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with same-day fresh bouquet delivery across Mumbai & Thane, and safe pan-India dispatch for Hampers & Crochet Keepsakes.',
+  promiseFooter: 'Crafted with petals, delivered with love. ♡',
+  instagramUrl: 'https://www.instagram.com/bloomblossom12',
+  youtubeUrl: 'https://www.youtube.com/@BloomBlossom-12',
+  mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Halima+Apt,+Near+Gazi+Tower,+Mumbra,+Thane',
+  mapEmbedUrl: 'https://www.google.com/maps?q=Halima+Apt,+Near+Gazi+Tower,+Mumbra,+Thane&output=embed',
+  featuredSectionTitle: 'The popular picks',
+  showCollections: true,
+  showGiftDiscovery: true,
 }

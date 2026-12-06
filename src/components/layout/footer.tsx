@@ -104,7 +104,7 @@ export async function Footer() {
             </p>
             <div className="mt-4 flex items-center gap-2.5">
               <a
-                href={site.socials.instagram}
+                href={content.instagramUrl || site.socials.instagram}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Instagram"
@@ -113,7 +113,7 @@ export async function Footer() {
                 <InstagramIcon className="h-4 w-4" />
               </a>
               <a
-                href={site.socials.youtube}
+                href={content.youtubeUrl || site.socials.youtube}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="YouTube"
@@ -122,7 +122,7 @@ export async function Footer() {
                 <YoutubeIcon className="h-4 w-4" />
               </a>
               <a
-                href={site.socials.maps}
+                href={content.mapsUrl || site.socials.maps}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Google Maps"

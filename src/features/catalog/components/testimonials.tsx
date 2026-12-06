@@ -20,7 +20,9 @@ const promises = [
   },
 ]
 
-export function Testimonials() {
+export function Testimonials({ instagramUrl }: { instagramUrl?: string }) {
+  const igHref = instagramUrl && instagramUrl.startsWith('https://') ? instagramUrl : site.socials.instagram
+
   return (
     <div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -40,7 +42,7 @@ export function Testimonials() {
 
       <div className="mt-7 flex flex-col items-center gap-2 text-center">
         <a
-          href={site.socials.instagram}
+          href={igHref}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 rounded-full border border-foreground px-6 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"

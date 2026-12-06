@@ -191,11 +191,14 @@ export function Header({
         </div>
 
         {/* Mobile compact 3-col layout (tightened for 320px screens) */}
-        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-1.5 lg:hidden">
+        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-1 lg:hidden">
           <button
             type="button"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            onClick={() => setMenuOpen((v) => !v)}
+            onClick={() => {
+              setSearchOpen(false)
+              setMenuOpen((v) => !v)
+            }}
             className="flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft sm:h-10 sm:w-10"
           >
             {menuOpen ? (
@@ -218,7 +221,7 @@ export function Header({
               sizes="32px"
               className="h-7 w-7 shrink-0 rounded-full object-cover sm:h-8 sm:w-8"
             />
-            <span className="truncate whitespace-nowrap text-[14px] font-bold tracking-tight text-foreground sm:text-base">
+            <span className="truncate whitespace-nowrap text-[13px] font-bold tracking-tight text-foreground min-[360px]:text-[14px] sm:text-base">
               Bloom Blossom
             </span>
           </Link>
@@ -227,15 +230,18 @@ export function Header({
             <button
               type="button"
               aria-label="Search products"
-              onClick={() => setSearchOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft"
+              onClick={() => {
+                setMenuOpen(false)
+                setSearchOpen((v) => !v)
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[360px]:h-9 min-[360px]:w-9"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </button>
             <Link
               href="/account"
               aria-label="My account"
-              className="hidden h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[375px]:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[350px]:flex min-[360px]:h-9 min-[360px]:w-9"
             >
               <User className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </Link>

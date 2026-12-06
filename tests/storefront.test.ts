@@ -7,7 +7,7 @@ import {
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '../src/lib/razorpay-verify'
-import { normalizeWhatsAppDigits, whatsappLink } from '../src/config/site'
+import { normalizeWhatsAppDigits, productInquiryMessage, whatsappLink } from '../src/config/site'
 import type { Product } from '../src/types/catalog'
 
 const sampleProducts: Product[] = [
@@ -111,4 +111,15 @@ test('Razorpay payment and webhook HMAC signatures verify strictly', () => {
   const validHookSig = createHmac('sha256', secret).update(webhookPayload).digest('hex')
   assert.equal(verifyRazorpayWebhookSignature(webhookPayload, validHookSig, secret), true)
   assert.equal(verifyRazorpayWebhookSignature(webhookPayload, 'bad_sig', secret), false)
+})
+
+test('productInquiryMessage encodes custom bouquet name cleanly in WhatsApp URL', () => {
+  const msg = productInquiryMessage('Nikah White Bouquet')
+  assert.match(msg, /Nikah White Bouquet/)
+  assert.ok(whatsappLink(msg, '7208912982').includes('Nikah%20White%20Bouquet'))
+})
+
+test('getDiscountInfo rounds cleanly and excludes zero-price anomalies', () => {
+  assert.deepEqual(getDiscountInfo(0, 500), { hasDiscount: false, percent: 0, savings: 0 })
+  assert.deepEqual(getDiscountInfo(499, 1000), { hasDiscount: true, percent: 50, savings: 501 })
 })

@@ -37,7 +37,7 @@ export default async function ContactPage() {
       icon: MapPin,
       label: 'Thane boutique',
       value: content.contactAddress,
-      href: site.mapsUrl,
+      href: content.mapsUrl || site.mapsUrl,
     },
   ]
 
@@ -112,7 +112,7 @@ export default async function ContactPage() {
 
                 <div className="mt-5 flex items-center gap-2.5">
                   <Link
-                    href={site.socials.instagram}
+                    href={content.instagramUrl || site.socials.instagram}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Instagram"
@@ -121,7 +121,7 @@ export default async function ContactPage() {
                     <InstagramIcon className="h-4 w-4" />
                   </Link>
                   <Link
-                    href={site.socials.youtube}
+                    href={content.youtubeUrl || site.socials.youtube}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="YouTube"
@@ -133,7 +133,7 @@ export default async function ContactPage() {
               </div>
 
               <div className="overflow-hidden border border-border">
-                <MapEmbed className="h-64" />
+                <MapEmbed src={content.mapEmbedUrl} className="h-64" />
               </div>
             </div>
           </div>

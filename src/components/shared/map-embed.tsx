@@ -1,7 +1,15 @@
 import { site } from '@/config/site'
 import { cn } from '@/lib/utils'
 
-export function MapEmbed({ className }: { className?: string }) {
+export function MapEmbed({
+  className,
+  src,
+}: {
+  className?: string
+  src?: string
+}) {
+  const embedSrc = src && src.startsWith('https://') ? src : site.mapEmbedUrl
+
   return (
     <div
       className={cn(
@@ -11,7 +19,7 @@ export function MapEmbed({ className }: { className?: string }) {
     >
       <iframe
         title="Bloom Blossom boutique location on Google Maps"
-        src={site.mapEmbedUrl}
+        src={embedSrc}
         width="100%"
         height="100%"
         style={{ border: 0, minHeight: '100%' }}

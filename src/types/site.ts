@@ -12,4 +12,15 @@ export type SiteContent = {
   deliveryFee?: number
   freeDeliveryAbove?: number
   showFloatingWhatsApp?: boolean
+  /* Extended Admin Storefront Controls */
+  promiseTitle?: string
+  promiseBody?: string
+  promiseFooter?: string
+  instagramUrl?: string
+  youtubeUrl?: string
+  mapsUrl?: string
+  mapEmbedUrl?: string
+  featuredSectionTitle?: string
+  showCollections?: boolean
+  showGiftDiscovery?: boolean
 }

@@ -1,7 +1,7 @@
 export const formatPrice = (price: number) => `₹${price.toLocaleString('en-IN')}`
 
 export function getDiscountInfo(price: number, originalPrice?: number) {
-  if (!originalPrice || originalPrice <= price) {
+  if (!originalPrice || !Number.isFinite(price) || price <= 0 || originalPrice <= price) {
     return { hasDiscount: false, percent: 0, savings: 0 }
   }
   const savings = Math.round(originalPrice - price)

@@ -69,6 +69,7 @@ export function CheckoutClient({
   const router = useRouter()
 
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [isVerified, setIsVerified] = useState(Boolean(session))
   const [loading, setLoading] = useState(false)
 
   const defaultAddr = savedAddresses[0]
@@ -92,12 +93,12 @@ export function CheckoutClient({
     }))
   }
 
-  const handlePlaceOrder = async () => {
+  const handlePlaceOrder = async (bypassAuthCheck = false) => {
     if (items.length === 0) {
       toast.error('Your cart is empty')
       return
     }
-    if (!session) {
+    if (!isVerified && !bypassAuthCheck) {
       setAuthModalOpen(true)
       return
     }
@@ -166,7 +167,7 @@ export function CheckoutClient({
           order_id: data.razorpayOrderId,
           prefill: {
             name: customerPayload.name,
-            contact: session.phone ?? undefined,
+            contact: session?.phone ?? undefined,
           },
           theme: { color: '#121212' },
           handler: async (paymentResp) => {
@@ -405,7 +406,7 @@ export function CheckoutClient({
 
             <button
               type="button"
-              onClick={handlePlaceOrder}
+              onClick={() => void handlePlaceOrder()}
               disabled={loading}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
@@ -417,7 +418,7 @@ export function CheckoutClient({
                 'Confirm Prepaid Order'
               )}
             </button>
-            {!session && (
+            {!isVerified && (
               <p className="mt-3 text-center text-xs text-muted-foreground">
                 Verify your phone number via OTP to save your order and view order status.
               </p>
@@ -430,7 +431,12 @@ export function CheckoutClient({
         <AuthModal
           isOpen={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
-          onSuccess={handlePlaceOrder}
+          onSuccess={() => {
+            setIsVerified(true)
+            setAuthModalOpen(false)
+            router.refresh()
+            void handlePlaceOrder(true)
+          }}
         />
       )}
     </>
