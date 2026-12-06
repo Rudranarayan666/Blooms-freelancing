@@ -1,6 +1,6 @@
 import { getCustomerSession } from '@/server/auth/customer-auth'
 import { getCustomerProfile } from '@/server/services/order-service'
-import { getSiteContent } from '@/server/services/catalog-service'
+import { getProducts, getSiteContent } from '@/server/services/catalog-service'
 import { isRazorpayEnabled } from '@/config/env'
 import { CheckoutClient } from '@/features/checkout/components/checkout-client'
 import { SiteHeader } from '@/components/layout/site-header'
@@ -14,13 +14,23 @@ export const metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function CheckoutPage() {
-  const [session, content] = await Promise.all([
+  const [session, content, products] = await Promise.all([
     getCustomerSession(),
     getSiteContent(),
+    getProducts(),
   ])
   const profile = session
     ? await getCustomerProfile(session.uid)
     : { name: '', addresses: [] }
+
+  const liveCatalog: Record<string, { price: number; inStock: boolean; stockQuantity: number }> = {}
+  for (const p of products) {
+    liveCatalog[p.slug] = {
+      price: p.price,
+      inStock: p.inStock !== false,
+      stockQuantity: p.stockQuantity ?? 0,
+    }
+  }
 
   return (
     <>
@@ -39,6 +49,7 @@ export default async function CheckoutPage() {
             deliveryFee={content.deliveryFee ?? 0}
             freeDeliveryAbove={content.freeDeliveryAbove ?? 999}
             razorpayEnabled={isRazorpayEnabled()}
+            liveCatalog={liveCatalog}
           />
         </div>
       </main>

@@ -25,25 +25,74 @@ export type CustomerProfile = {
   addresses: SavedAddress[]
 }
 
-function toOrder(doc: any): Order {
+type RawOrderDoc = {
+  orderNumber: string
+  items?: Array<{
+    slug?: string | null
+    name?: string | null
+    price?: number | null
+    quantity?: number | null
+    image?: string | null
+  }>
+  subtotal?: number | null
+  shippingFee?: number | null
+  totalAmount?: number | null
+  customer?: {
+    name?: string | null
+    phone?: string | null
+    uid?: string | null
+    address?: string | null
+    city?: string | null
+    pincode?: string | null
+    notes?: string | null
+  } | null
+  paymentMethod?: string | null
+  paymentStatus?: string | null
+  razorpayOrderId?: string | null
+  razorpayPaymentId?: string | null
+  courierName?: string | null
+  awbCode?: string | null
+  trackingUrl?: string | null
+  substitutionNote?: string | null
+  status?: string | null
+  createdAt?: Date | string | null
+}
+
+function toOrder(doc: RawOrderDoc): Order {
   const subtotal = Number(doc.subtotal ?? 0)
   const shippingFee = Number(doc.shippingFee ?? 0)
+  const items: OrderItem[] = (doc.items ?? []).map((it) => ({
+    slug: String(it.slug ?? ''),
+    name: String(it.name ?? ''),
+    price: Number(it.price ?? 0),
+    quantity: Number(it.quantity ?? 0),
+    ...(it.image ? { image: String(it.image) } : {}),
+  }))
+  const c = doc.customer ?? {}
   return {
     orderNumber: doc.orderNumber,
-    items: doc.items ?? [],
+    items,
     subtotal,
     shippingFee,
     totalAmount: Number(doc.totalAmount ?? subtotal + shippingFee),
-    customer: doc.customer ?? {},
-    paymentMethod: doc.paymentMethod ?? 'prepaid-whatsapp',
+    customer: {
+      ...(c.name ? { name: String(c.name) } : {}),
+      ...(c.phone ? { phone: String(c.phone) } : {}),
+      ...(c.uid ? { uid: String(c.uid) } : {}),
+      ...(c.address ? { address: String(c.address) } : {}),
+      ...(c.city ? { city: String(c.city) } : {}),
+      ...(c.pincode ? { pincode: String(c.pincode) } : {}),
+      ...(c.notes ? { notes: String(c.notes) } : {}),
+    },
+    paymentMethod: doc.paymentMethod ? String(doc.paymentMethod) : 'prepaid-whatsapp',
     paymentStatus: (doc.paymentStatus ?? 'pending') as PaymentStatus,
-    ...(doc.razorpayOrderId ? { razorpayOrderId: doc.razorpayOrderId } : {}),
-    ...(doc.razorpayPaymentId ? { razorpayPaymentId: doc.razorpayPaymentId } : {}),
-    ...(doc.courierName ? { courierName: doc.courierName } : {}),
-    ...(doc.awbCode ? { awbCode: doc.awbCode } : {}),
-    ...(doc.trackingUrl ? { trackingUrl: doc.trackingUrl } : {}),
-    ...(doc.substitutionNote ? { substitutionNote: doc.substitutionNote } : {}),
-    status: doc.status ?? 'pending',
+    ...(doc.razorpayOrderId ? { razorpayOrderId: String(doc.razorpayOrderId) } : {}),
+    ...(doc.razorpayPaymentId ? { razorpayPaymentId: String(doc.razorpayPaymentId) } : {}),
+    ...(doc.courierName ? { courierName: String(doc.courierName) } : {}),
+    ...(doc.awbCode ? { awbCode: String(doc.awbCode) } : {}),
+    ...(doc.trackingUrl ? { trackingUrl: String(doc.trackingUrl) } : {}),
+    ...(doc.substitutionNote ? { substitutionNote: String(doc.substitutionNote) } : {}),
+    status: (doc.status ?? 'pending') as OrderStatus,
     createdAt: (doc.createdAt ? new Date(doc.createdAt) : new Date()).toISOString(),
   }
 }

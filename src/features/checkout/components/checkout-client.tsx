@@ -58,6 +58,7 @@ export function CheckoutClient({
   deliveryFee = 0,
   freeDeliveryAbove = 999,
   razorpayEnabled = false,
+  liveCatalog = {},
 }: {
   session: CustomerSession | null
   savedName?: string
@@ -65,8 +66,9 @@ export function CheckoutClient({
   deliveryFee?: number
   freeDeliveryAbove?: number
   razorpayEnabled?: boolean
+  liveCatalog?: Record<string, { price: number; inStock: boolean; stockQuantity: number }>
 }) {
-  const { items, subtotal, clear, giftNote, substitutionPreference } = useCart()
+  const { items, clear, removeItem, giftNote, substitutionPreference } = useCart()
   const router = useRouter()
 
   const [authModalOpen, setAuthModalOpen] = useState(false)
@@ -83,8 +85,19 @@ export function CheckoutClient({
     notes: giftNote || '',
   })
 
-  const shippingCost = computeShippingFee(subtotal, deliveryFee, freeDeliveryAbove)
-  const orderTotal = subtotal + shippingCost
+  const effectiveSubtotal = items.reduce(
+    (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
+    0,
+  )
+  const shippingCost = computeShippingFee(effectiveSubtotal, deliveryFee, freeDeliveryAbove)
+  const orderTotal = effectiveSubtotal + shippingCost
+
+  const hasUnavailableItem = items.some((it) => {
+    const live = liveCatalog[it.slug]
+    if (!live) return false
+    if (!live.inStock) return true
+    return live.stockQuantity > 0 && it.qty > live.stockQuantity
+  })
 
   function applySavedAddress(addr: SavedAddress) {
     setFormData((prev) => ({
@@ -384,7 +397,13 @@ export function CheckoutClient({
           <div className="border border-border bg-blush-soft p-6 md:p-7">
             <h2 className="mb-5 text-xl font-medium text-foreground">Order Summary</h2>
             <ul className="mb-5 flex flex-col gap-4 border-b border-border pb-5">
-              {items.map((item) => (
+              {items.map((item) => {
+                const live = liveCatalog[item.slug]
+                const soldOut = live ? !live.inStock : false
+                const overStock =
+                  live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false
+                const livePrice = live?.price ?? item.price
+                return (
                 <li key={item.slug} className="flex gap-3.5">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-border bg-white">
                     <Image
@@ -400,18 +419,35 @@ export function CheckoutClient({
                       {item.name}
                     </span>
                     <span className="mt-1 text-xs text-muted-foreground">Qty: {item.qty}</span>
+                    {(soldOut || overStock) && (
+                      <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-sale">
+                        <span>
+                          {soldOut
+                            ? 'Sold out'
+                            : `Only ${live?.stockQuantity} left`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.slug)}
+                          className="underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center text-sm font-bold text-foreground">
-                    {formatPrice(item.price * item.qty)}
+                    {formatPrice(livePrice * item.qty)}
                   </div>
                 </li>
-              ))}
+                )
+              })}
             </ul>
 
             <div className="space-y-2 border-b border-border pb-4 text-xs text-foreground/80">
               <div className="flex justify-between">
                 <span>Items Subtotal</span>
-                <span className="font-semibold text-foreground">{formatPrice(subtotal)}</span>
+                <span className="font-semibold text-foreground">{formatPrice(effectiveSubtotal)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Delivery Charges</span>
@@ -448,7 +484,7 @@ export function CheckoutClient({
             <button
               type="button"
               onClick={() => void handlePlaceOrder()}
-              disabled={loading}
+              disabled={loading || hasUnavailableItem}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? (

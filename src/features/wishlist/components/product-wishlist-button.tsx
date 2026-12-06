@@ -25,13 +25,13 @@ export function ProductWishlistButton({
       type="button"
       onClick={() => toggle({ slug, name, price, originalPrice, image })}
       className={cn(
-        'flex h-11 w-full items-center justify-center gap-2 text-sm font-medium transition-colors',
+        'flex h-11 w-full items-center justify-center gap-2 rounded-full border text-sm font-medium transition-colors',
         active
-          ? 'bg-[#c4004d] text-white'
-          : 'bg-sale text-white hover:bg-cta-hover',
+          ? 'border-sale bg-blush-soft text-sale'
+          : 'border-border bg-white text-foreground hover:border-sale hover:text-sale',
       )}
     >
-      <Heart className={cn('h-4 w-4', active && 'fill-white')} strokeWidth={1.75} />
+      <Heart className={cn('h-4 w-4', active && 'fill-sale text-sale')} strokeWidth={1.75} />
       {active ? 'Saved in Wishlist' : 'Add to Wishlist'}
     </button>
   )

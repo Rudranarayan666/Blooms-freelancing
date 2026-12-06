@@ -61,6 +61,7 @@ export default async function CategoryPage({
 
         <Suspense fallback={null}>
           <ShopCatalog
+            key={cat.slug}
             products={products}
             categories={categories}
             studioPhone={content.contactPhone}

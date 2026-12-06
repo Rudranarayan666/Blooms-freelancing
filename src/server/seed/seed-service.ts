@@ -18,7 +18,7 @@ export async function seedDatabase() {
     seedCategories.map((c, i) =>
       CategoryModel.updateOne(
         { slug: c.slug },
-        { $set: { ...c, order: i } },
+        { $setOnInsert: { ...c, order: i } },
         { upsert: true },
       ),
     ),
@@ -28,7 +28,7 @@ export async function seedDatabase() {
     seedProducts.map((p) =>
       ProductModel.updateOne(
         { slug: p.slug },
-        { $set: { ...p, active: true } },
+        { $setOnInsert: { ...p, active: true } },
         { upsert: true },
       ),
     ),

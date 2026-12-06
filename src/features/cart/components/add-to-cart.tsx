@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Minus, Plus, Sparkles } from 'lucide-react'
 import { useCart } from '../cart-context'
+import { useWishlist } from '@/features/wishlist/wishlist-context'
 import { formatPrice } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
@@ -13,9 +14,17 @@ type AddToCartProps = {
   price: number
   originalPrice?: number
   image: string
+  maxQty?: number
 }
 
-export function AddToCart({ slug, name, price, originalPrice, image }: AddToCartProps) {
+export function AddToCart({
+  slug,
+  name,
+  price,
+  originalPrice,
+  image,
+  maxQty = 50,
+}: AddToCartProps) {
   const router = useRouter()
   const {
     addItem,
@@ -26,6 +35,7 @@ export function AddToCart({ slug, name, price, originalPrice, image }: AddToCart
     substitutionPreference,
     setSubstitutionPreference,
   } = useCart()
+  const { isOpen: wishlistOpen } = useWishlist()
   const [qty, setQty] = useState(1)
   const [noteOpen, setNoteOpen] = useState(false)
   const [justAdded, setJustAdded] = useState(false)
@@ -82,9 +92,10 @@ export function AddToCart({ slug, name, price, originalPrice, image }: AddToCart
           </span>
           <button
             type="button"
-            onClick={() => setQty((q) => q + 1)}
+            disabled={qty >= maxQty}
+            onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
             aria-label="Increase quantity"
-            className="flex h-full w-11 items-center justify-center text-foreground transition-colors hover:bg-blush-soft"
+            className="flex h-full w-11 items-center justify-center text-foreground transition-colors hover:bg-blush-soft disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -188,7 +199,7 @@ export function AddToCart({ slug, name, price, originalPrice, image }: AddToCart
       </div>
 
       {/* Mobile Sticky Add-to-Cart Bar */}
-      {showStickyMobile && !cartOpen && (
+      {showStickyMobile && !cartOpen && !wishlistOpen && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-border bg-white/95 px-3 py-2.5 shadow-soft-lg backdrop-blur-sm md:hidden">
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-foreground">{name}</p>

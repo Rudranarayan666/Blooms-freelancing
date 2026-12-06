@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Check, Eye, Heart } from 'lucide-react'
+import { toast } from 'sonner'
 import { useCart } from '@/features/cart/cart-context'
 import { useWishlist } from '@/features/wishlist/wishlist-context'
 import type { Product } from '@/types/catalog'
@@ -79,7 +80,8 @@ export function ProductCard({
           {/* Top-left circular wishlist toggle */}
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const wasSaved = isWishlisted
               toggle({
                 slug: product.slug,
                 name: product.name,
@@ -87,7 +89,12 @@ export function ProductCard({
                 originalPrice: product.originalPrice,
                 image: primaryImage,
               })
-            }
+              toast.success(
+                wasSaved
+                  ? `Removed ${product.name} from wishlist`
+                  : `Saved ${product.name} to wishlist`,
+              )
+            }}
             aria-label={
               isWishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`
             }

@@ -34,7 +34,7 @@ export default async function ShopPage() {
           crumbs={[{ label: 'Home', href: '/' }, { label: 'All Products' }]}
         />
         <Suspense fallback={null}>
-          <ShopCatalog products={products} categories={categories} studioPhone={content.contactPhone} />
+          <ShopCatalog key="all" products={products} categories={categories} studioPhone={content.contactPhone} />
         </Suspense>
         <RecentlyViewedSection />
       </main>

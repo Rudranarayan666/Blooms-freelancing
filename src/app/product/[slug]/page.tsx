@@ -192,6 +192,11 @@ export default async function ProductPage({
                     price={product.price}
                     originalPrice={product.originalPrice}
                     image={primaryImage}
+                    maxQty={
+                      typeof product.stockQuantity === 'number' && product.stockQuantity > 0
+                        ? product.stockQuantity
+                        : 50
+                    }
                   />
                 )}
 
