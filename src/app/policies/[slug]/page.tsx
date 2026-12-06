@@ -8,6 +8,8 @@ import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { getSiteContent } from '@/server/services/catalog-service'
 
+export const dynamic = 'force-dynamic'
+
 export function generateStaticParams() {
   return policies.map((p) => ({ slug: p.slug }))
 }
@@ -35,6 +37,15 @@ export default async function PolicyPage({
   const policy = getPolicy(slug)
   if (!policy) notFound()
 
+  const override = content.policyOverrides?.find((p) => p.slug === slug && p.body.trim())
+  const displayTitle = override?.title?.trim() || policy.title
+  const overrideParagraphs = override
+    ? override.body
+        .split(/\n{2,}/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : null
+
   return (
     <>
       <SiteHeader />
@@ -48,12 +59,12 @@ export default async function PolicyPage({
               Home
             </Link>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden />
-            <span className="text-foreground">{policy.title}</span>
+            <span className="text-foreground">{displayTitle}</span>
           </nav>
 
           <header className="mt-5 border-b border-border pb-6">
             <h1 className="text-2xl font-normal tracking-tight text-foreground sm:text-4xl">
-              {policy.title}
+              {displayTitle}
             </h1>
             <p className="mt-2 text-xs text-muted-foreground">
               Last updated: {policy.lastUpdated}
@@ -61,22 +72,32 @@ export default async function PolicyPage({
           </header>
 
           <article className="mt-8 flex flex-col gap-8">
-            {policy.sections.map((section, i) => (
-              <section key={i}>
-                {section.heading ? (
-                  <h2 className="text-lg font-semibold text-foreground sm:text-xl">
-                    {section.heading}
-                  </h2>
-                ) : null}
-                <div className="mt-2.5 flex flex-col gap-3">
-                  {section.body.map((p, j) => (
-                    <p key={j} className="text-sm leading-relaxed text-foreground/80 sm:text-[15px]">
-                      {p}
-                    </p>
-                  ))}
-                </div>
-              </section>
-            ))}
+            {overrideParagraphs ? (
+              <div className="flex flex-col gap-4">
+                {overrideParagraphs.map((p, idx) => (
+                  <p key={idx} className="whitespace-pre-line text-sm leading-relaxed text-foreground/80 sm:text-[15px]">
+                    {p}
+                  </p>
+                ))}
+              </div>
+            ) : (
+              policy.sections.map((section, i) => (
+                <section key={i}>
+                  {section.heading ? (
+                    <h2 className="text-lg font-semibold text-foreground sm:text-xl">
+                      {section.heading}
+                    </h2>
+                  ) : null}
+                  <div className="mt-2.5 flex flex-col gap-3">
+                    {section.body.map((p, j) => (
+                      <p key={j} className="text-sm leading-relaxed text-foreground/80 sm:text-[15px]">
+                        {p}
+                      </p>
+                    ))}
+                  </div>
+                </section>
+              ))
+            )}
           </article>
 
           <div className="mt-12 bg-blush-soft p-6 text-center">

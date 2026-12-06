@@ -25,7 +25,12 @@ export async function SiteHeader() {
         searchProducts={searchProducts}
         contactPhone={content.contactPhone}
       />
-      {content.announcementEnabled && <AnnouncementBar text={content.announcement} />}
+      {content.announcementEnabled && (
+        <AnnouncementBar
+          text={content.announcement}
+          highlights={content.announcementHighlights}
+        />
+      )}
     </>
   )
 }

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import Image from 'next/image'
 import { ArrowRight, Gift, MapPin, Sparkles } from 'lucide-react'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
@@ -77,20 +78,84 @@ export default async function HomePage() {
     <>
       <SiteHeader />
       <main>
-        {/* Optional admin promotional banners */}
-        {activeBanners.length > 0 && (
-          <BannerSlider
-            banners={activeBanners}
-            altPrefix={content.heroHeadline || 'Bloom Blossom showcase'}
-          />
+        {/* Editorial Hero OR Admin Promotional Banners */}
+        {activeBanners.length > 0 ? (
+          <>
+            <BannerSlider
+              banners={activeBanners}
+              altPrefix={content.heroHeadline || 'Bloom Blossom showcase'}
+            />
+            {content.heroHeadline && (
+              <section className="bg-white py-5 text-center md:py-6">
+                <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
+                  <h1 className="text-2xl font-normal tracking-tight text-foreground sm:text-3xl">
+                    {content.heroHeadline}
+                  </h1>
+                  {content.heroSubtext && (
+                    <p className="mx-auto mt-1.5 max-w-2xl text-sm text-muted-foreground">
+                      {content.heroSubtext}
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
+          </>
+        ) : (
+          <section className="border-b border-border/70 bg-white py-6 md:py-10">
+            <div className="mx-auto grid max-w-[1280px] items-center gap-6 px-3 sm:px-6 md:grid-cols-12 md:gap-10 lg:px-10">
+              <div className="md:col-span-7">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
+                  MUMBRA KAUSA, THANE STUDIO · PREPAID GIFTS
+                </span>
+                <h1 className="mt-2 text-2xl font-normal leading-tight tracking-tight text-foreground sm:text-4xl text-balance">
+                  {content.heroHeadline}
+                </h1>
+                <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-[15px] text-pretty">
+                  {content.heroSubtext}
+                </p>
+                <div className="mt-5 flex flex-wrap gap-2.5">
+                  <Link
+                    href="/shop"
+                    className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85"
+                  >
+                    Shop All Gifts
+                  </Link>
+                  <Link
+                    href="/gift-finder"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-foreground bg-white px-5 text-sm font-medium text-foreground transition-colors hover:bg-blush-soft"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-plum" />
+                    Gift Finder
+                  </Link>
+                  <Link
+                    href="/build-hamper"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-border bg-blush-soft px-5 text-sm font-medium text-plum transition-colors hover:border-foreground"
+                  >
+                    <Gift className="h-3.5 w-3.5" />
+                    Build a Combo
+                  </Link>
+                </div>
+              </div>
+              <div className="relative aspect-[16/10] overflow-hidden border border-border bg-blush-soft md:col-span-5 md:aspect-[4/3]">
+                <Image
+                  src={content.heroImage || '/products/studio.png'}
+                  alt={content.heroHeadline || 'Inside Bloom Blossom Thane boutique'}
+                  fill
+                  priority
+                  sizes="(max-width: 767px) 100vw, 40vw"
+                  className="object-cover"
+                />
+              </div>
+            </div>
+          </section>
         )}
 
         {/* 1. Immediate merchandising: The Popular Picks (#F6EBF1 blush band) */}
         <section className="bg-blush pb-10 pt-6 md:pb-14 md:pt-9">
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <h1 className="text-[22px] font-normal tracking-tight text-foreground sm:text-[28px]">
+            <h2 className="text-[22px] font-normal tracking-tight text-foreground sm:text-[28px]">
               {content.featuredSectionTitle || 'The popular picks'}
-            </h1>
+            </h2>
             <div className="mt-4 md:mt-6">
               <ProductShelf
                 products={effectivePopular}
@@ -285,7 +350,10 @@ export default async function HomePage() {
               subtitle="honest handmade quality, transparent substitutions and direct studio care"
             />
             <div className="mt-6">
-              <Testimonials instagramUrl={content.instagramUrl} />
+              <Testimonials
+                instagramUrl={content.instagramUrl}
+                pillars={content.trustPillars}
+              />
             </div>
 
             <div className="mt-12 grid items-center gap-8 border-t border-border/70 pt-10 lg:grid-cols-2">

@@ -22,16 +22,19 @@ export function ShopCatalog({
   products = [],
   categories = [],
   studioPhone,
+  initialCategory = null,
 }: {
   products?: Product[]
   categories?: Category[]
   studioPhone?: string
+  initialCategory?: string | null
 }) {
   const searchParams = useSearchParams()
   const paramsKey = searchParams.toString()
   const [prevParamsKey, setPrevParamsKey] = useState(paramsKey)
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
-  const [activeCategory, setActiveCategory] = useState<string | null>(null)
+  const [activeCategory, setActiveCategory] = useState<string | null>(initialCategory)
+  const [inStockOnly, setInStockOnly] = useState(false)
   const [activeOccasion, setActiveOccasion] = useState<OccasionId | null>(
     (searchParams.get('occasion') as OccasionId) || null,
   )
@@ -53,6 +56,7 @@ export function ShopCatalog({
     const occConfig = OCCASIONS.find((o) => o.id === activeOccasion)
 
     const filtered = products.filter((p) => {
+      if (inStockOnly && p.inStock === false) return false
       if (activeCategory && !p.categories.includes(activeCategory)) return false
       if (occConfig && !p.categories.some((c) => occConfig.categorySlugs.includes(c))) {
         return false
@@ -72,7 +76,7 @@ export function ShopCatalog({
       if (sort === 'price-desc') return b.price - a.price
       return 0
     })
-  }, [query, activeCategory, activeOccasion, activeBudget, sort, products, categories])
+  }, [query, activeCategory, inStockOnly, activeOccasion, activeBudget, sort, products, categories])
 
   const fallbackPopular = useMemo(
     () => products.filter((p) => p.bestSeller && p.inStock !== false).slice(0, 4),
@@ -82,6 +86,7 @@ export function ShopCatalog({
   function clearFilters() {
     setQuery('')
     setActiveCategory(null)
+    setInStockOnly(false)
     setActiveOccasion(null)
     setActiveBudget('any')
   }
@@ -162,6 +167,18 @@ export function ShopCatalog({
                 </button>
               )
             })}
+            <button
+              type="button"
+              onClick={() => setInStockOnly((v) => !v)}
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                inStockOnly
+                  ? 'border-emerald-700 bg-emerald-50 text-emerald-800'
+                  : 'border-border bg-white text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+              )}
+            >
+              In stock only
+            </button>
           </div>
         </div>
 

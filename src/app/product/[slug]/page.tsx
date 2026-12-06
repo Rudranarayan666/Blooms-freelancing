@@ -250,6 +250,13 @@ export default async function ProductPage({
                       Orders are handcrafted prepaid only (no Cash on Delivery). Fresh bouquets
                       deliver within Mumbai &amp; Thane in 24–48 hours; hampers and keepsakes ship
                       across India in 3–7 working days.
+                      {content.deliveryFee && content.deliveryFee > 0
+                        ? ` Standard delivery is ${formatPrice(content.deliveryFee)}${
+                            content.freeDeliveryAbove && content.freeDeliveryAbove > 0
+                              ? ` (free on orders above ${formatPrice(content.freeDeliveryAbove)})`
+                              : ''
+                          }.`
+                        : ' Delivery charges are confirmed via WhatsApp by pincode.'}
                     </p>
                   </details>
 

@@ -5,11 +5,14 @@ import { InstagramIcon, YoutubeIcon } from '@/components/shared/social-icons'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/config/site'
 import { ContactForm } from '@/features/contact/components/contact-form'
 import { MapEmbed } from '@/components/shared/map-embed'
+import { PageHero } from '@/components/shared/page-hero'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 import { SiteHeader } from '@/components/layout/site-header'
 import { Footer } from '@/components/layout/footer'
 import { FloatingWhatsApp } from '@/components/shared/whatsapp-button'
 import { getSiteContent } from '@/server/services/catalog-service'
+
+export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Contact Us — Bloom Blossom',
@@ -45,20 +48,12 @@ export default async function ContactPage() {
     <>
       <SiteHeader />
       <main className="bg-white">
-        <section className="bg-blush py-8 md:py-12">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              CONTACT STUDIO
-            </span>
-            <h1 className="mt-1.5 text-2xl font-normal tracking-tight text-foreground sm:text-4xl">
-              Let&apos;s craft something unforgettable
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-              Same-day flower bouquets across Mumbai &amp; Thane, or pan-India gift hampers.
-              Message us directly and we will help you pick or customise your order.
-            </p>
-          </div>
-        </section>
+        <PageHero
+          eyebrow="CONTACT STUDIO"
+          title="Let's craft something unforgettable"
+          description="Same-day flower bouquets across Mumbai & Thane, or pan-India gift hampers. Message us directly and we will help you pick or customise your order."
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Contact' }]}
+        />
 
         <section className="mx-auto max-w-[1280px] px-3 py-10 sm:px-6 md:py-14 lg:px-10">
           <div className="grid gap-10 lg:grid-cols-12">
