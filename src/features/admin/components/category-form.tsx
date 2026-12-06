@@ -39,6 +39,7 @@ export function CategoryForm({
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [icon, setIcon] = useState<string>(category?.icon ?? '')
+  const [iconUrlInput, setIconUrlInput] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
@@ -74,8 +75,9 @@ export function CategoryForm({
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
-    if (next && !category) {
-      setIcon('')
+    if (next) {
+      setIcon(category?.icon ?? '')
+      setIconUrlInput('')
     }
   }
 
@@ -97,9 +99,31 @@ export function CategoryForm({
           <DialogDescription>Categories appear in the chip row and shop filters.</DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="flex flex-col gap-2 sm:col-span-2">
+              <Label htmlFor="cat-name">Category Name</Label>
+              <Input id="cat-name" name="name" defaultValue={category?.name} required />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="cat-order">Display Order</Label>
+              <Input
+                id="cat-order"
+                name="order"
+                type="number"
+                defaultValue={category?.order ?? 0}
+                placeholder="0"
+              />
+            </div>
+          </div>
+
           <div className="flex flex-col gap-2">
-            <Label htmlFor="cat-name">Name</Label>
-            <Input id="cat-name" name="name" defaultValue={category?.name} required />
+            <Label htmlFor="cat-label">Display Label (Optional, e.g. with emoji)</Label>
+            <Input
+              id="cat-label"
+              name="label"
+              defaultValue={category?.label}
+              placeholder="e.g. 🎂 Cake (defaults to Name)"
+            />
           </div>
           
           <div className="flex flex-col gap-2">
@@ -136,7 +160,32 @@ export function CategoryForm({
                   onChange={(e) => handleFiles(e.target.files)}
                 />
             </div>
-            <p className="text-xs text-muted-foreground">Upload a small image to represent this category instead of emoji.</p>
+              <p className="text-xs text-muted-foreground">Upload a small image or paste a URL to represent this category thumbnail.</p>
+            <div className="flex gap-2">
+              <Input
+                value={iconUrlInput}
+                onChange={(e) => setIconUrlInput(e.target.value)}
+                placeholder="Paste thumbnail URL (https://... or /products/...)"
+                className="h-8 text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  const trimmed = iconUrlInput.trim()
+                  if (!trimmed) return
+                  if (!trimmed.startsWith('https://') && !trimmed.startsWith('/')) {
+                    toast.error('URL must start with https:// or /')
+                    return
+                  }
+                  setIcon(trimmed)
+                  setIconUrlInput('')
+                }}
+              >
+                Use URL
+              </Button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2">

@@ -93,6 +93,55 @@ export function SettingsForm({ initial }: { initial: SiteContent }) {
       </section>
 
       <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">Social &amp; Maps Links</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Customize storefront social icons and Google Maps links across the homepage, contact page, and footer.
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="instagramUrl">Instagram URL</Label>
+            <Input
+              id="instagramUrl"
+              name="instagramUrl"
+              type="url"
+              defaultValue={initial.instagramUrl || ''}
+              placeholder="https://www.instagram.com/bloomblossom12"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="youtubeUrl">YouTube URL</Label>
+            <Input
+              id="youtubeUrl"
+              name="youtubeUrl"
+              type="url"
+              defaultValue={initial.youtubeUrl || ''}
+              placeholder="https://www.youtube.com/@BloomBlossom-12"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mapsUrl">Google Maps Directions URL</Label>
+            <Input
+              id="mapsUrl"
+              name="mapsUrl"
+              type="url"
+              defaultValue={initial.mapsUrl || ''}
+              placeholder="https://www.google.com/maps/..."
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mapEmbedUrl">Google Maps Embed URL</Label>
+            <Input
+              id="mapEmbedUrl"
+              name="mapEmbedUrl"
+              type="url"
+              defaultValue={initial.mapEmbedUrl || ''}
+              placeholder="https://www.google.com/maps?q=...&output=embed"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="text-sm font-semibold text-foreground">Display Preferences</h2>
         <div className="mt-4 flex items-center justify-between">
           <div>

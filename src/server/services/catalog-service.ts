@@ -31,6 +31,7 @@ type RawProductDoc = {
   bestSeller?: boolean
   inStock?: boolean
   stockQuantity?: number
+  active?: boolean
   originalPrice?: number
   seoTitle?: string
   seoDescription?: string
@@ -42,6 +43,7 @@ type RawCategoryDoc = {
   name: string
   icon?: string
   blurb?: string
+  order?: number
   seoTitle?: string
   seoDescription?: string
 }
@@ -60,6 +62,7 @@ function toProduct(doc: RawProductDoc): Product {
     bestSeller: Boolean(doc.bestSeller),
     inStock: doc.inStock ?? true,
     stockQuantity: doc.stockQuantity ?? 0,
+    active: doc.active ?? true,
     originalPrice: doc.originalPrice,
     seoTitle: doc.seoTitle,
     seoDescription: doc.seoDescription,
@@ -73,6 +76,7 @@ function toCategory(doc: RawCategoryDoc): Category {
     name: doc.name,
     ...(doc.icon ? { icon: doc.icon } : {}),
     blurb: doc.blurb ?? '',
+    order: doc.order ?? 0,
     ...(doc.seoTitle ? { seoTitle: doc.seoTitle } : {}),
     ...(doc.seoDescription ? { seoDescription: doc.seoDescription } : {}),
   }
@@ -110,13 +114,28 @@ export const getProductBySlug = cache(async (slug: string): Promise<Product | nu
   if (!isDbEnabled()) return seedProducts.find((p) => p.slug === slug) ?? null
   try {
     await connectToDatabase()
-    const doc = await ProductModel.findOne({ slug }).select('-__v').lean<RawProductDoc>()
-    return doc ? toProduct(doc) : (seedProducts.find((p) => p.slug === slug) ?? null)
+    const doc = await ProductModel.findOne({ slug, active: { $ne: false } })
+      .select('-__v')
+      .lean<RawProductDoc>()
+    return doc ? toProduct(doc) : null
   } catch (error) {
     console.error('[catalog] getProductBySlug fell back to seed:', error)
     return seedProducts.find((p) => p.slug === slug) ?? null
   }
 })
+
+/** Admin-only uncached product list including archived (`active: false`) items. */
+export async function getAllProductsForAdmin(): Promise<Product[]> {
+  if (!isDbEnabled()) return seedProducts.map((p) => ({ ...p, active: true }))
+  try {
+    await connectToDatabase()
+    const docs = await ProductModel.find().select('-__v').sort({ createdAt: -1 }).lean<RawProductDoc[]>()
+    return docs.length ? docs.map(toProduct) : seedProducts.map((p) => ({ ...p, active: true }))
+  } catch (error) {
+    console.error('[catalog] getAllProductsForAdmin error:', error)
+    return seedProducts.map((p) => ({ ...p, active: true }))
+  }
+}
 
 /**
  * Uncached live lookup for checkout price & stock verification.

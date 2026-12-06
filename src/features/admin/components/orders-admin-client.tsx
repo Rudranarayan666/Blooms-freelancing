@@ -1,0 +1,258 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import { MessageCircle, PackageOpen, Search } from 'lucide-react'
+import { formatPrice } from '@/lib/format'
+import { whatsappLink } from '@/config/site'
+import { ORDER_STATUSES, type Order } from '@/types/order'
+import { StatusSelect } from '@/features/admin/components/status-select'
+import { OrderFulfillmentPopover } from '@/features/admin/components/order-fulfillment-popover'
+import { Badge } from '@/components/ui/badge'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
+
+const STATUS_LABELS: Record<string, string> = {
+  all: 'All orders',
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  preparing: 'Preparing',
+  'out-for-delivery': 'Out for delivery',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+  'sent-via-whatsapp': 'Sent via WhatsApp',
+}
+
+export function OrdersAdminClient({
+  orders,
+  dbOn,
+}: {
+  orders: Order[]
+  dbOn: boolean
+}) {
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState<string>('all')
+  const [paymentFilter, setPaymentFilter] = useState<string>('all')
+
+  const metrics = useMemo(() => {
+    const paid = orders.filter((o) => o.paymentStatus === 'paid')
+    const needsAction = orders.filter(
+      (o) => o.status === 'pending' || o.status === 'confirmed' || o.status === 'preparing',
+    )
+    const revenue = paid.reduce((sum, o) => sum + (o.totalAmount ?? o.subtotal), 0)
+    return {
+      total: orders.length,
+      paidCount: paid.length,
+      needsActionCount: needsAction.length,
+      revenue,
+    }
+  }, [orders])
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return orders.filter((o) => {
+      if (statusFilter !== 'all' && o.status !== statusFilter) return false
+      if (paymentFilter !== 'all' && (o.paymentStatus ?? 'pending') !== paymentFilter) return false
+      if (q) {
+        const hay = `${o.orderNumber} ${o.customer.name || ''} ${o.customer.phone || ''} ${o.customer.city || ''} ${o.items.map((i) => i.name).join(' ')}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      return true
+    })
+  }, [orders, query, statusFilter, paymentFilter])
+
+  if (orders.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card py-16 text-center">
+        <PackageOpen className="h-8 w-8 text-muted-foreground" aria-hidden />
+        <p className="mt-3 font-medium text-foreground">No orders yet</p>
+        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+          {dbOn
+            ? 'Orders placed at checkout will appear here in real time.'
+            : 'Connect MongoDB (set MONGODB_URI) to receive and manage live orders.'}
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-3 sm:grid-cols-4">
+        <div className="rounded-lg border border-border bg-card p-3.5">
+          <p className="text-xs text-muted-foreground">Total Orders</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{metrics.total}</p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-3.5">
+          <p className="text-xs text-muted-foreground">Needs Action</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{metrics.needsActionCount}</p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-3.5">
+          <p className="text-xs text-muted-foreground">Prepaid Confirmed</p>
+          <p className="mt-1 text-xl font-semibold text-emerald-700">{metrics.paidCount}</p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-3.5">
+          <p className="text-xs text-muted-foreground">Collected Revenue</p>
+          <p className="mt-1 text-xl font-semibold text-foreground">{formatPrice(metrics.revenue)}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search order #, customer name, phone, city, or item..."
+              className="pl-9"
+            />
+          </div>
+          <select
+            value={paymentFilter}
+            onChange={(e) => setPaymentFilter(e.target.value)}
+            aria-label="Filter by payment status"
+            className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
+          >
+            <option value="all">All payment states</option>
+            <option value="paid">Paid</option>
+            <option value="pending">Payment Pending</option>
+            <option value="failed">Failed</option>
+            <option value="refunded">Refunded</option>
+          </select>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          {(['all', ...ORDER_STATUSES] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={cn(
+                'rounded-full border px-3 py-1 font-medium transition-colors',
+                statusFilter === st
+                  ? 'border-foreground bg-foreground text-white'
+                  : 'border-border bg-background text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+              )}
+            >
+              {STATUS_LABELS[st] || st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-border bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-4 py-3 font-medium">Order</th>
+                <th className="px-4 py-3 font-medium">Customer &amp; Notes</th>
+                <th className="px-4 py-3 font-medium">Items</th>
+                <th className="px-4 py-3 font-medium">Payment</th>
+                <th className="px-4 py-3 font-medium">Status &amp; Courier</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {filtered.map((o) => {
+                const customerWhatsappMsg = `Hi ${o.customer.name || 'there'}, this is Bloom Blossom regarding your order #${o.orderNumber}.`
+                return (
+                  <tr key={o.orderNumber} className="align-top transition-colors hover:bg-muted/30">
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-foreground">#{o.orderNumber}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {new Date(o.createdAt).toLocaleDateString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium text-foreground">{o.customer.name || '—'}</p>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <span className="text-xs text-muted-foreground">{o.customer.phone}</span>
+                        {o.customer.phone && (
+                          <a
+                            href={whatsappLink(customerWhatsappMsg, o.customer.phone)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="h-3 w-3" />
+                            WhatsApp
+                          </a>
+                        )}
+                      </div>
+                      {o.customer.address && (
+                        <p className="mt-1 max-w-[240px] text-xs text-muted-foreground">
+                          {o.customer.address}
+                          {o.customer.city ? `, ${o.customer.city}` : ''}
+                          {o.customer.pincode ? ` – ${o.customer.pincode}` : ''}
+                        </p>
+                      )}
+                      {o.customer.notes && (
+                        <p className="mt-1.5 max-w-[240px] rounded bg-muted/60 px-2 py-1 text-[11px] text-foreground">
+                          <span className="font-semibold">Note:</span> {o.customer.notes}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      <ul className="space-y-0.5">
+                        {o.items.map((it, idx) => (
+                          <li key={`${it.slug}-${idx}`}>
+                            {it.quantity} × {it.name}
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                    <td className="px-4 py-3">
+                      <p className="font-medium tabular-nums text-foreground">
+                        {formatPrice(o.totalAmount ?? o.subtotal)}
+                      </p>
+                      {Boolean(o.shippingFee && o.shippingFee > 0) && (
+                        <p className="text-[11px] text-muted-foreground">
+                          incl. {formatPrice(o.shippingFee!)} delivery
+                        </p>
+                      )}
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <Badge
+                          variant={o.paymentStatus === 'paid' ? 'secondary' : 'outline'}
+                          className="text-[10px] uppercase"
+                        >
+                          {o.paymentStatus ?? 'pending'}
+                        </Badge>
+                        {o.paymentMethod && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                            {o.paymentMethod === 'razorpay' ? 'Razorpay' : 'Prepaid'}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <StatusSelect orderNumber={o.orderNumber} status={o.status} />
+                      <div className="flex flex-col items-start">
+                        <OrderFulfillmentPopover order={o} />
+                        {o.awbCode && (
+                          <span className="mt-1 text-[11px] text-muted-foreground">
+                            {o.courierName ? `${o.courierName}: ` : ''}
+                            {o.awbCode}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+              {filtered.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">
+                    No matching orders found for the current filters.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}

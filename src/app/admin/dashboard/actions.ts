@@ -4,6 +4,7 @@ import { revalidatePath, updateTag } from 'next/cache'
 import { isAuthenticated } from '@/server/auth/admin-auth'
 import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
 import {
+  quickUpdateProductBySlug,
   removeCategoryBySlug,
   removeProductBySlug,
   seedCatalogAction,
@@ -38,6 +39,20 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
     updateTag(CATALOG_CACHE_TAGS.products)
     revalidateStore()
     if (res.slug) revalidatePath(`/product/${res.slug}`)
+  }
+  return res
+}
+
+export async function quickUpdateProduct(
+  slug: string,
+  patch: { inStock?: boolean; bestSeller?: boolean; active?: boolean },
+): Promise<ActionResult> {
+  await ensureAdmin()
+  const res = await quickUpdateProductBySlug(slug, patch)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+    revalidatePath(`/product/${slug}`)
   }
   return res
 }
@@ -82,6 +97,7 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
     revalidatePath('/about')
     revalidatePath('/contact')
     revalidatePath('/shop')
+    revalidatePath('/admin/dashboard/content')
   }
   return res
 }
@@ -95,6 +111,7 @@ export async function saveSettings(formData: FormData): Promise<ActionResult> {
     revalidatePath('/checkout')
     revalidatePath('/contact')
     revalidatePath('/about')
+    revalidatePath('/shop')
     revalidatePath('/admin/dashboard/settings')
   }
   return res

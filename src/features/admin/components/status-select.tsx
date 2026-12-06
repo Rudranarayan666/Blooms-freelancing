@@ -1,6 +1,6 @@
 'use client'
 
-import { useTransition } from 'react'
+import { useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import {
   Select,
@@ -30,18 +30,28 @@ export function StatusSelect({
   status: OrderStatus
 }) {
   const [pending, startTransition] = useTransition()
+  const [optimisticStatus, setOptimisticStatus] = useState<OrderStatus | null>(null)
 
   function onChange(next: string | null) {
     if (!next) return
+    const nextStatus = next as OrderStatus
+    setOptimisticStatus(nextStatus)
     startTransition(async () => {
-      const res = await updateOrderStatus(orderNumber, next)
-      if (res.ok) toast.success(res.message)
-      else toast.error(res.message)
+      try {
+        const res = await updateOrderStatus(orderNumber, nextStatus)
+        if (res.ok) {
+          toast.success(res.message)
+        } else {
+          toast.error(res.message)
+        }
+      } finally {
+        setOptimisticStatus(null)
+      }
     })
   }
 
   return (
-    <Select defaultValue={status} onValueChange={onChange} disabled={pending}>
+    <Select value={optimisticStatus ?? status} onValueChange={onChange} disabled={pending}>
       <SelectTrigger className="h-8 w-[160px] text-xs">
         <SelectValue />
       </SelectTrigger>

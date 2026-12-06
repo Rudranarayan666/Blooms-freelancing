@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { LayoutDashboard, Package, Tag, Image as ImageIcon, Settings, LogOut, ShoppingBag } from "lucide-react"
+import { LayoutDashboard, Package, Tag, Image as ImageIcon, Settings, LogOut, ShoppingBag, ExternalLink } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { logout } from "@/app/admin/actions"
 
@@ -20,11 +20,21 @@ export function AdminSidebar() {
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-border bg-card md:h-screen md:w-60 md:border-b-0 md:border-r">
-      <div className="flex items-center gap-2 border-b border-border px-5 py-4">
-        <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">
-          BB
-        </span>
-        <span className="font-serif text-lg text-foreground">Admin</span>
+      <div className="flex items-center justify-between border-b border-border px-5 py-4">
+        <div className="flex items-center gap-2">
+          <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">
+            BB
+          </span>
+          <span className="font-serif text-lg text-foreground">Admin</span>
+        </div>
+        <Link
+          href="/"
+          target="_blank"
+          className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs text-muted-foreground transition-colors hover:border-foreground hover:text-foreground"
+        >
+          Store
+          <ExternalLink className="h-3 w-3" />
+        </Link>
       </div>
 
       <nav className="flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-visible">

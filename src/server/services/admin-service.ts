@@ -53,11 +53,12 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       .map((d) => d.trim())
       .filter(Boolean)
 
-    const originalPriceRaw = formData.get('originalPrice')
+    const originalPriceRaw = String(formData.get('originalPrice') || '').trim()
     const originalPrice = originalPriceRaw ? Number(originalPriceRaw) : undefined
     const seoTitle = String(formData.get('seoTitle') || '').trim()
     const seoDescription = String(formData.get('seoDescription') || '').trim()
     const inStock = formData.get('inStock') === 'true'
+    const active = formData.get('active') !== 'false'
     const stockQuantity = Number(formData.get('stockQuantity') || 0)
 
     if (!name || !Number.isFinite(price) || price <= 0) {
@@ -90,35 +91,62 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
     }
 
-    await ProductModel.updateOne(
-      { slug },
-      {
-        $set: {
-          slug,
-          name,
-          price,
-          originalPrice,
-          description,
-          productDetails,
-          pleaseNote,
-          availability,
-          inStock,
-          stockQuantity,
-          bestSeller,
-          categories,
-          seoTitle,
-          seoDescription,
-          ...(images.length ? { images } : {}),
-          active: true,
-        },
+    const updateDoc: Record<string, unknown> = {
+      $set: {
+        slug,
+        name,
+        price,
+        ...(originalPrice && originalPrice > 0 ? { originalPrice } : {}),
+        description,
+        productDetails,
+        pleaseNote,
+        availability,
+        inStock,
+        stockQuantity,
+        bestSeller,
+        categories,
+        seoTitle,
+        seoDescription,
+        ...(images.length ? { images } : {}),
+        active,
       },
-      { upsert: true },
-    )
+    }
+    if (!originalPrice || originalPrice <= 0) {
+      updateDoc.$unset = { originalPrice: '' }
+    }
+
+    await ProductModel.updateOne({ slug }, updateDoc, { upsert: true })
 
     return { ok: true, message: originalSlug ? 'Product updated.' : 'Product added.', slug }
   } catch (error) {
     console.error('[admin] saveProduct error:', error)
     return { ok: false, message: 'Something went wrong saving the product.' }
+  }
+}
+
+export async function quickUpdateProductBySlug(
+  slug: string,
+  patch: { inStock?: boolean; bestSeller?: boolean; active?: boolean },
+): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const setFields: Record<string, boolean> = {}
+    if (typeof patch.inStock === 'boolean') setFields.inStock = patch.inStock
+    if (typeof patch.bestSeller === 'boolean') setFields.bestSeller = patch.bestSeller
+    if (typeof patch.active === 'boolean') setFields.active = patch.active
+    if (!Object.keys(setFields).length) {
+      return { ok: false, message: 'No product fields provided.' }
+    }
+    const res = await ProductModel.updateOne({ slug }, { $set: setFields })
+    if (!res.matchedCount) {
+      return { ok: false, message: 'Product not found in database. Run Seed Catalog if previewing.' }
+    }
+    return { ok: true, message: 'Product updated.', slug }
+  } catch (error) {
+    console.error('[admin] quickUpdateProduct error:', error)
+    return { ok: false, message: 'Could not update product status.' }
   }
 }
 
@@ -142,18 +170,21 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
     await connectToDatabase()
     const originalSlug = String(formData.get('originalSlug') || '')
     const name = String(formData.get('name') || '').trim()
+    const rawLabel = String(formData.get('label') || '').trim()
     const rawIcon = String(formData.get('icon') || '').trim()
     const blurb = String(formData.get('blurb') || '').trim()
+    const order = Number(formData.get('order') || 0)
     const seoTitle = String(formData.get('seoTitle') || '').trim()
     const seoDescription = String(formData.get('seoDescription') || '').trim()
 
     if (!name) return { ok: false, message: 'Category name is required.' }
+    if (!Number.isFinite(order)) return { ok: false, message: 'Display order must be a valid number.' }
 
     const slug = originalSlug || slugify(name)
     if (!slug) {
       return { ok: false, message: 'Category name must include letters or numbers to create a URL slug.' }
     }
-    const label = name
+    const label = rawLabel || name
 
     if (rawIcon && !isSafeImageSource(rawIcon)) {
       return { ok: false, message: 'Invalid icon image or file exceeds 5MB (JPG, PNG, WebP only).' }
@@ -163,7 +194,7 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
 
     await CategoryModel.updateOne(
       { slug },
-      { $set: { slug, name, icon, label, blurb, seoTitle, seoDescription } },
+      { $set: { slug, name, icon, label, blurb, order, seoTitle, seoDescription } },
       { upsert: true },
     )
     return { ok: true, message: originalSlug ? 'Category updated.' : 'Category added.' }
@@ -207,18 +238,26 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
     )
 
     const existing = await SiteContentModel.findOne({ key: 'site' }).select('value').lean<{ value?: Record<string, unknown> }>()
-    const contactPhone = String(formData.get('contactPhone') || '').trim().slice(0, 30)
-    const contactEmail = String(formData.get('contactEmail') || '').trim().slice(0, 120)
-    const contactAddress = String(formData.get('contactAddress') || '').trim().slice(0, 400)
+    const prev = existing?.value ?? {}
+
+    const contactPhone = String(formData.get('contactPhone') || prev.contactPhone || defaultSiteContent.contactPhone).trim().slice(0, 30)
+    const contactEmail = String(formData.get('contactEmail') || prev.contactEmail || defaultSiteContent.contactEmail).trim().slice(0, 120)
+    const contactAddress = String(formData.get('contactAddress') || prev.contactAddress || defaultSiteContent.contactAddress).trim().slice(0, 400)
     if (!contactPhone || !contactEmail || !contactAddress) {
       return { ok: false, message: 'Phone, email, and studio address are required.' }
     }
 
     const value = {
       ...defaultSiteContent,
-      ...(existing?.value ?? {}),
+      ...prev,
       heroHeadline: String(formData.get('heroHeadline') || '').trim().slice(0, 160),
       heroSubtext: String(formData.get('heroSubtext') || '').trim().slice(0, 400),
+      featuredSectionTitle: String(formData.get('featuredSectionTitle') || defaultSiteContent.featuredSectionTitle).trim().slice(0, 100),
+      promiseTitle: String(formData.get('promiseTitle') || defaultSiteContent.promiseTitle).trim().slice(0, 120),
+      promiseBody: String(formData.get('promiseBody') || defaultSiteContent.promiseBody).trim().slice(0, 1000),
+      promiseFooter: String(formData.get('promiseFooter') || defaultSiteContent.promiseFooter).trim().slice(0, 160),
+      showCollections: formData.get('showCollections') !== 'false',
+      showGiftDiscovery: formData.get('showGiftDiscovery') !== 'false',
       aboutTitle: String(formData.get('aboutTitle') || '').trim().slice(0, 160),
       aboutBody: String(formData.get('aboutBody') || '').trim().slice(0, 3000),
       announcement: String(formData.get('announcement') || '').trim().slice(0, 180),
@@ -237,6 +276,12 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
   }
 }
 
+function normalizeOptionalHttpsUrl(raw: unknown): string {
+  const val = String(raw || '').trim().slice(0, 500)
+  if (!val) return ''
+  return val.startsWith('https://') ? val : ''
+}
+
 export async function upsertSettingsFromForm(formData: FormData): Promise<ActionResult> {
   const disabled = requireDb()
   if (disabled) return disabled
@@ -248,6 +293,10 @@ export async function upsertSettingsFromForm(formData: FormData): Promise<Action
     const deliveryFee = Number(formData.get('deliveryFee') || 0)
     const freeDeliveryAbove = Number(formData.get('freeDeliveryAbove') || 0)
     const showFloatingWhatsApp = formData.get('showFloatingWhatsApp') === 'true'
+    const instagramUrl = normalizeOptionalHttpsUrl(formData.get('instagramUrl'))
+    const youtubeUrl = normalizeOptionalHttpsUrl(formData.get('youtubeUrl'))
+    const mapsUrl = normalizeOptionalHttpsUrl(formData.get('mapsUrl'))
+    const mapEmbedUrl = normalizeOptionalHttpsUrl(formData.get('mapEmbedUrl'))
 
     if (!contactPhone || !contactEmail || !contactAddress) {
       return { ok: false, message: 'Phone, email, and store address are required.' }
@@ -266,6 +315,10 @@ export async function upsertSettingsFromForm(formData: FormData): Promise<Action
       deliveryFee,
       freeDeliveryAbove,
       showFloatingWhatsApp,
+      ...(instagramUrl ? { instagramUrl } : {}),
+      ...(youtubeUrl ? { youtubeUrl } : {}),
+      ...(mapsUrl ? { mapsUrl } : {}),
+      ...(mapEmbedUrl ? { mapEmbedUrl } : {}),
     }
 
     await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })

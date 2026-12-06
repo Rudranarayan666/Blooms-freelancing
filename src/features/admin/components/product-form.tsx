@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
-import { Plus, Upload, X, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Plus, Star, Upload, X, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -19,6 +19,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import type { Product, Category } from '@/types/catalog'
+import { getDiscountInfo, formatPrice } from '@/lib/format'
 import { saveProduct } from '@/app/admin/dashboard/actions'
 
 function fileToDataUrl(file: File) {
@@ -42,10 +43,16 @@ export function ProductForm({
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [images, setImages] = useState<string[]>(product?.images ?? [])
+  const [imageUrlInput, setImageUrlInput] = useState('')
   const [selectedCats, setSelectedCats] = useState<string[]>(product?.categories ?? [])
   const [bestSeller, setBestSeller] = useState(Boolean(product?.bestSeller))
   const [availability, setAvailability] = useState(product?.availability ?? 'in-stock')
   const [inStock, setInStock] = useState(product?.inStock ?? true)
+  const [activeOnStore, setActiveOnStore] = useState(product?.active ?? true)
+  const [pricePreview, setPricePreview] = useState<string>(product ? String(product.price) : '')
+  const [mrpPreview, setMrpPreview] = useState<string>(
+    product?.originalPrice ? String(product.originalPrice) : '',
+  )
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
@@ -75,6 +82,37 @@ export function ProductForm({
     )
   }
 
+  function moveImage(index: number, dir: -1 | 1) {
+    setImages((prev) => {
+      const target = index + dir
+      if (target < 0 || target >= prev.length) return prev
+      const copy = [...prev]
+      const [item] = copy.splice(index, 1)
+      copy.splice(target, 0, item)
+      return copy
+    })
+  }
+
+  function makePrimaryImage(index: number) {
+    setImages((prev) => {
+      if (index <= 0 || index >= prev.length) return prev
+      const copy = [...prev]
+      const [item] = copy.splice(index, 1)
+      return [item, ...copy]
+    })
+  }
+
+  function addImageUrl() {
+    const trimmed = imageUrlInput.trim()
+    if (!trimmed) return
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('/')) {
+      toast.error('Image URL must start with https:// or /')
+      return
+    }
+    setImages((prev) => [...prev, trimmed])
+    setImageUrlInput('')
+  }
+
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
@@ -84,6 +122,7 @@ export function ProductForm({
     fd.set('bestSeller', bestSeller ? 'true' : 'false')
     fd.set('availability', availability)
     fd.set('inStock', inStock ? 'true' : 'false')
+    fd.set('active', activeOnStore ? 'true' : 'false')
     if (product) fd.set('originalSlug', product.slug)
 
     startTransition(async () => {
@@ -99,14 +138,22 @@ export function ProductForm({
 
   function handleOpenChange(next: boolean) {
     setOpen(next)
-    if (next && !product) {
-      setImages([])
-      setSelectedCats([])
-      setBestSeller(false)
-      setAvailability('in-stock')
-      setInStock(true)
+    if (next) {
+      setImages(product?.images ?? [])
+      setImageUrlInput('')
+      setSelectedCats(product?.categories ?? [])
+      setBestSeller(Boolean(product?.bestSeller))
+      setAvailability(product?.availability ?? 'in-stock')
+      setInStock(product?.inStock ?? true)
+      setActiveOnStore(product?.active ?? true)
+      setPricePreview(product ? String(product.price) : '')
+      setMrpPreview(product?.originalPrice ? String(product.originalPrice) : '')
     }
   }
+
+  const parsedPrice = Number(pricePreview || 0)
+  const parsedMrp = Number(mrpPreview || 0)
+  const discountPreview = getDiscountInfo(parsedPrice, parsedMrp > 0 ? parsedMrp : undefined)
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -137,13 +184,36 @@ export function ProductForm({
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="price">Current Price (₹)</Label>
-              <Input id="price" name="price" type="number" min={0} defaultValue={product?.price} required />
+              <Input
+                id="price"
+                name="price"
+                type="number"
+                min={1}
+                defaultValue={product?.price}
+                onChange={(e) => setPricePreview(e.target.value)}
+                required
+              />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="originalPrice">Original Price (₹)</Label>
-              <Input id="originalPrice" name="originalPrice" type="number" min={0} defaultValue={product?.originalPrice} placeholder="Optional MRP" />
+              <Label htmlFor="originalPrice">Original MRP (₹)</Label>
+              <Input
+                id="originalPrice"
+                name="originalPrice"
+                type="number"
+                min={0}
+                defaultValue={product?.originalPrice ?? ''}
+                onChange={(e) => setMrpPreview(e.target.value)}
+                placeholder="Blank removes discount"
+              />
             </div>
           </div>
+
+          {discountPreview.hasDiscount && (
+            <p className="rounded-md bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+              Live discount preview: <strong>{discountPreview.percent}% OFF</strong> (Customer saves{' '}
+              {formatPrice(discountPreview.savings)})
+            </p>
+          )}
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="description">Description</Label>
@@ -161,25 +231,58 @@ export function ProductForm({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label>Images</Label>
+            <Label>Images (First = Cover, Second = Hover photo)</Label>
             <div className="flex flex-wrap gap-2">
               {images.map((img, i) => (
-                <span key={i} className="relative h-20 w-20 overflow-hidden rounded-md border border-border">
-                  <Image src={img || '/placeholder.svg'} alt="" fill className="object-cover" sizes="80px" />
+                <span key={`${img}-${i}`} className="group relative h-24 w-24 overflow-hidden rounded-md border border-border bg-muted/40">
+                  <Image src={img || '/placeholder.svg'} alt="" fill className="object-cover" sizes="96px" />
+                  <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {i === 0 ? 'Cover' : i === 1 ? 'Hover' : `#${i + 1}`}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
-                    className="absolute right-0.5 top-0.5 rounded-full bg-background/80 p-0.5 text-foreground"
+                    className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5 text-foreground shadow"
                     aria-label="Remove image"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/65 py-1 text-white">
+                    <button
+                      type="button"
+                      disabled={i === 0}
+                      onClick={() => moveImage(i, -1)}
+                      aria-label="Move image left"
+                      className="rounded p-0.5 hover:bg-white/20 disabled:opacity-30"
+                    >
+                      <ArrowLeft className="h-3 w-3" />
+                    </button>
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => makePrimaryImage(i)}
+                        aria-label="Set as cover image"
+                        className="rounded p-0.5 hover:bg-white/20"
+                      >
+                        <Star className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={i === images.length - 1}
+                      onClick={() => moveImage(i, 1)}
+                      aria-label="Move image right"
+                      className="rounded p-0.5 hover:bg-white/20 disabled:opacity-30"
+                    >
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
                 </span>
               ))}
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
               >
                 <Upload className="h-4 w-4" />
                 Upload
@@ -192,6 +295,17 @@ export function ProductForm({
                 className="hidden"
                 onChange={(e) => handleFiles(e.target.files)}
               />
+            </div>
+            <div className="flex gap-2">
+              <Input
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="Or paste image URL (https://... or /products/...)"
+                className="h-8 text-xs"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={addImageUrl}>
+                Add URL
+              </Button>
             </div>
           </div>
 
@@ -249,6 +363,14 @@ export function ProductForm({
               <p className="text-xs text-muted-foreground">Show on the homepage best sellers row.</p>
             </div>
             <Switch id="best-toggle" checked={bestSeller} onCheckedChange={setBestSeller} />
+          </div>
+
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            <div>
+              <Label htmlFor="active-toggle">Visible on Storefront</Label>
+              <p className="text-xs text-muted-foreground">Turn off to archive/hide without deleting.</p>
+            </div>
+            <Switch id="active-toggle" checked={activeOnStore} onCheckedChange={setActiveOnStore} />
           </div>
           
           <div className="flex flex-col gap-2 border-t pt-4">

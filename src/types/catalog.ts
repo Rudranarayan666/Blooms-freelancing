@@ -14,6 +14,7 @@ export type Product = {
   bestSeller?: boolean
   inStock?: boolean
   stockQuantity?: number
+  active?: boolean
   originalPrice?: number
   seoTitle?: string
   seoDescription?: string
@@ -27,6 +28,7 @@ export type Category = {
   name: string
   icon?: string
   blurb: string
+  order?: number
   seoTitle?: string
   seoDescription?: string
 }
