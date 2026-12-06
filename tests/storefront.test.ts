@@ -15,6 +15,7 @@ import {
 } from '../src/lib/razorpay-verify'
 import { normalizeWhatsAppDigits, productInquiryMessage, whatsappLink } from '../src/config/site'
 import { getPolicy } from '../src/config/policies'
+import { ORDER_STATUSES, PAYMENT_STATUSES } from '../src/types/order'
 import type { Product } from '../src/types/catalog'
 
 const sampleProducts: Product[] = [
@@ -152,4 +153,12 @@ test('required legal policies (privacy, terms, cookie) exist with sections', () 
     assert.ok(doc, `Missing policy: ${slug}`)
     assert.ok(doc.sections.length >= 2)
   }
+})
+
+test('order and payment status enums enforce prepaid-only fulfillment', () => {
+  assert.ok(ORDER_STATUSES.includes('confirmed'))
+  assert.ok(ORDER_STATUSES.includes('out-for-delivery'))
+  assert.ok(ORDER_STATUSES.includes('delivered'))
+  assert.equal((ORDER_STATUSES as readonly string[]).includes('cod'), false)
+  assert.deepEqual(PAYMENT_STATUSES, ['pending', 'paid', 'failed', 'refunded'])
 })
