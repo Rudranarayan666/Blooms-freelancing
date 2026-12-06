@@ -37,15 +37,41 @@ export function isAllowedOrigin(req: Request): boolean {
   const fetchSite = req.headers.get('sec-fetch-site')
   if (fetchSite === 'cross-site') return false
 
-  const origin = req.headers.get('origin')
-  if (!origin) return true
-  const host = req.headers.get('x-forwarded-host') || req.headers.get('host')
-  if (!host) return false
-  try {
-    return new URL(origin).host === host
-  } catch {
-    return false
+  const allowedHosts = new Set<string>()
+  const hostHeader = req.headers.get('host')?.split(',')[0]?.trim()
+  if (hostHeader) allowedHosts.add(hostHeader)
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+  if (forwardedHost && (!hostHeader || process.env.VERCEL === '1')) {
+    allowedHosts.add(forwardedHost)
   }
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim()
+  if (appUrl) {
+    try {
+      allowedHosts.add(new URL(appUrl).host)
+    } catch {
+      // ignore invalid app URL
+    }
+  }
+
+  const origin = req.headers.get('origin')
+  if (origin) {
+    try {
+      return allowedHosts.has(new URL(origin).host)
+    } catch {
+      return false
+    }
+  }
+
+  const referer = req.headers.get('referer')
+  if (referer) {
+    try {
+      return allowedHosts.has(new URL(referer).host)
+    } catch {
+      return false
+    }
+  }
+
+  return true
 }
 
 export const authVerifySchema = z.object({

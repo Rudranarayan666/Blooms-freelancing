@@ -12,9 +12,12 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   const ip = getClientIp(reqHeaders)
   const identifier = `admin_login_${ip}`
 
-  if (!rateLimit(identifier, 5, 5 * 60 * 1000)) { // 5 attempts per 5 minutes
+  if (!rateLimit(identifier, 5, 5 * 60 * 1000)) { // 5 attempts per 5 minutes per IP
     const remaining = getRemainingTime(identifier)
     return { error: `Too many login attempts. Please try again in ${remaining} seconds.` }
+  }
+  if (!rateLimit('admin_login_global', 25, 10 * 60 * 1000)) { // Global spray guard
+    return { error: 'Too many failed login attempts across the admin portal. Please wait a few minutes.' }
   }
 
   const password = String(formData.get("password") ?? "")

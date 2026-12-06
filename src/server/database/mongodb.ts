@@ -25,7 +25,10 @@ export async function connectToDatabase() {
     throw new Error('MONGODB_URI is not set')
   }
 
-  if (cache.conn) return cache.conn
+  if (cache.conn && mongoose.connection.readyState === 1) return cache.conn
+  if (mongoose.connection.readyState !== 1) {
+    cache.conn = null
+  }
 
   if (!cache.promise) {
     cache.promise = mongoose.connect(MONGODB_URI, {

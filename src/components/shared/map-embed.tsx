@@ -1,6 +1,24 @@
 import { site } from '@/config/site'
 import { cn } from '@/lib/utils'
 
+function safeGoogleMapsEmbedUrl(raw?: string): string {
+  if (!raw) return site.mapEmbedUrl
+  try {
+    const parsed = new URL(raw)
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'www.google.com' ||
+        parsed.hostname === 'maps.google.com' ||
+        parsed.hostname === 'google.com')
+    ) {
+      return parsed.toString()
+    }
+  } catch {
+    // fallback to default boutique map
+  }
+  return site.mapEmbedUrl
+}
+
 export function MapEmbed({
   className,
   src,
@@ -8,7 +26,7 @@ export function MapEmbed({
   className?: string
   src?: string
 }) {
-  const embedSrc = src && src.startsWith('https://') ? src : site.mapEmbedUrl
+  const embedSrc = safeGoogleMapsEmbedUrl(src)
 
   return (
     <div

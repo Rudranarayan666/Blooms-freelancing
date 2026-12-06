@@ -12,12 +12,19 @@ function pruneExpired(now: number) {
 }
 
 export function getClientIp(reqHeaders: Headers): string {
+  // Prefer platform-set non-spoofable headers before falling back to x-forwarded-for.
+  const vercelIp = reqHeaders.get('x-vercel-forwarded-for')?.split(',')[0]?.trim()
+  if (vercelIp) return vercelIp
+  const cfIp = reqHeaders.get('cf-connecting-ip')?.trim()
+  if (cfIp) return cfIp
+  const realIp = reqHeaders.get('x-real-ip')?.trim()
+  if (realIp) return realIp
   const forwarded = reqHeaders.get('x-forwarded-for')
   if (forwarded) {
     const first = forwarded.split(',')[0]?.trim()
     if (first) return first
   }
-  return reqHeaders.get('x-real-ip')?.trim() || '127.0.0.1'
+  return '127.0.0.1'
 }
 
 export function rateLimit(identifier: string, limit: number, windowMs: number): boolean {

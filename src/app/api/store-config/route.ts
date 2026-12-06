@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server'
 import { getProducts, getSiteContent } from '@/server/services/catalog-service'
+import { getClientIp, rateLimit } from '@/server/security/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: Request) {
+  const ip = getClientIp(req.headers)
+  if (!rateLimit(`store_config_${ip}`, 120, 60 * 1000)) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+  }
+
   const [content, products] = await Promise.all([getSiteContent(), getProducts()])
 
   const catalogBySlug: Record<
@@ -29,10 +35,13 @@ export async function GET() {
     }
   }
 
-  return NextResponse.json({
-    deliveryFee: content.deliveryFee ?? 0,
-    freeDeliveryAbove: content.freeDeliveryAbove ?? 999,
-    contactPhone: content.contactPhone,
-    catalogBySlug,
-  })
+  return NextResponse.json(
+    {
+      deliveryFee: content.deliveryFee ?? 0,
+      freeDeliveryAbove: content.freeDeliveryAbove ?? 999,
+      contactPhone: content.contactPhone,
+      catalogBySlug,
+    },
+    { headers: { 'Cache-Control': 'no-store' } },
+  )
 }

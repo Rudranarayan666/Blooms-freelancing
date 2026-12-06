@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { isDbEnabled } from '@/config/env'
 import { getCustomerSession } from '@/server/auth/customer-auth'
 import { getClientIp, rateLimit } from '@/server/security/rate-limit'
 import {
@@ -16,6 +17,13 @@ export async function POST(req: Request) {
     const session = await getCustomerSession()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    if (!isDbEnabled()) {
+      return NextResponse.json(
+        { error: 'Profile database is not configured right now.' },
+        { status: 503 },
+      )
     }
 
     const ip = getClientIp(req.headers)

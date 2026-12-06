@@ -223,15 +223,10 @@ export function generateOrderNumber() {
 export async function createOrder(
   order: Omit<Order, 'orderNumber' | 'status' | 'createdAt'>,
 ) {
-  const orderNumber = generateOrderNumber()
   if (!isDbEnabled()) {
-    return {
-      ...order,
-      orderNumber,
-      status: 'pending' as OrderStatus,
-      createdAt: new Date().toISOString(),
-    }
+    throw new Error('Order persistence requires MONGODB_URI to be configured.')
   }
+  const orderNumber = generateOrderNumber()
   await connectToDatabase()
   const created = await OrderModel.create({
     ...order,
@@ -268,8 +263,14 @@ export async function getOrdersByCustomer(uid: string, phone?: string | null): P
   if (!isDbEnabled()) return []
   try {
     await connectToDatabase()
-    const query = phone
-      ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': phone }] }
+    const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
+    const phoneVariants = cleanDigits.length === 10
+      ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`].filter(Boolean)
+      : phone
+        ? [phone]
+        : []
+    const query = phoneVariants.length
+      ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
       : { 'customer.uid': uid }
     const docs = await OrderModel.find(query).sort({ createdAt: -1 }).lean()
     return docs.map(toOrder)

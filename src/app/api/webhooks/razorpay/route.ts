@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { isDbEnabled, isRazorpayWebhookEnabled } from '@/config/env'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { OrderModel } from '@/server/database/models'
@@ -13,6 +14,8 @@ type WebhookPayload = {
       entity?: {
         id?: string
         order_id?: string
+        amount?: number
+        currency?: string
       }
     }
   }
@@ -36,31 +39,77 @@ export async function POST(req: Request) {
     }
 
     const parsed = JSON.parse(rawBody) as WebhookPayload
-    const rzpOrderId = parsed.payload?.payment?.entity?.order_id
-    const rzpPaymentId = parsed.payload?.payment?.entity?.id
+    const paymentEntity = parsed.payload?.payment?.entity
+    const rzpOrderId = paymentEntity?.order_id
+    const rzpPaymentId = paymentEntity?.id
 
     if (!rzpOrderId) {
       return NextResponse.json({ received: true })
     }
 
     await connectToDatabase()
-    const order = await OrderModel.findOne({ razorpayOrderId: rzpOrderId })
-    if (!order) {
-      return NextResponse.json({ received: true })
-    }
 
-    if (parsed.event === 'payment.captured' && order.paymentStatus !== 'paid') {
-      order.paymentStatus = 'paid'
-      if (rzpPaymentId) order.razorpayPaymentId = rzpPaymentId
-      if (order.status === 'pending') order.status = 'confirmed'
-      await order.save()
-      await decrementTrackedStock((order.items ?? []) as OrderItem[])
-    } else if (parsed.event === 'payment.failed' && order.paymentStatus === 'pending') {
-      order.paymentStatus = 'failed'
-      await order.save()
+    if (parsed.event === 'payment.captured') {
+      const existing = await OrderModel.findOne({ razorpayOrderId: rzpOrderId })
+        .select('totalAmount subtotal paymentStatus status')
+        .lean()
+      if (!existing) {
+        return NextResponse.json({ received: true })
+      }
+      const expectedPaise = Math.round((existing.totalAmount ?? existing.subtotal ?? 0) * 100)
+      if (
+        typeof paymentEntity?.amount === 'number' &&
+        expectedPaise > 0 &&
+        paymentEntity.amount !== expectedPaise
+      ) {
+        console.error('[webhooks/razorpay] amount mismatch:', {
+          rzpOrderId,
+          expectedPaise,
+          captured: paymentEntity.amount,
+        })
+        return NextResponse.json({ error: 'Payment amount mismatch' }, { status: 400 })
+      }
+
+      const lockedPrev = await OrderModel.findOneAndUpdate(
+        {
+          razorpayOrderId: rzpOrderId,
+          paymentStatus: { $nin: ['paid', 'refunded'] },
+          status: { $ne: 'cancelled' },
+        },
+        {
+          $set: {
+            paymentStatus: 'paid',
+            ...(rzpPaymentId ? { razorpayPaymentId: rzpPaymentId } : {}),
+          },
+        },
+        { new: false },
+      )
+      if (lockedPrev) {
+        if (lockedPrev.status === 'pending') {
+          await OrderModel.updateOne(
+            { _id: lockedPrev._id, status: 'pending' },
+            { $set: { status: 'confirmed' } },
+          )
+        }
+        await decrementTrackedStock((lockedPrev.items ?? []) as OrderItem[])
+        revalidatePath('/admin/dashboard/orders')
+        revalidatePath('/admin/dashboard')
+        revalidatePath('/account')
+      }
+    } else if (parsed.event === 'payment.failed') {
+      await OrderModel.updateOne(
+        { razorpayOrderId: rzpOrderId, paymentStatus: 'pending' },
+        { $set: { paymentStatus: 'failed' } },
+      )
+      revalidatePath('/admin/dashboard/orders')
     } else if (parsed.event === 'refund.processed') {
-      order.paymentStatus = 'refunded'
-      await order.save()
+      await OrderModel.updateOne(
+        { razorpayOrderId: rzpOrderId, paymentStatus: 'paid' },
+        { $set: { paymentStatus: 'refunded' } },
+      )
+      revalidatePath('/admin/dashboard/orders')
+      revalidatePath('/admin/dashboard')
+      revalidatePath('/account')
     }
 
     return NextResponse.json({ received: true })

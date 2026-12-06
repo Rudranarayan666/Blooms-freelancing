@@ -2,6 +2,7 @@ import 'server-only'
 import { connectToDatabase } from '@/server/database/mongodb'
 import { CategoryModel, ProductModel, SiteContentModel, OrderModel } from '@/server/database/models'
 import { isDbEnabled } from '@/config/env'
+import { isAuthenticated } from '@/server/auth/admin-auth'
 import { uploadImage } from '@/server/integrations/cloudinary'
 import { seedDatabase } from '@/server/seed/seed-service'
 import {
@@ -13,7 +14,10 @@ import { defaultSiteContent } from '@/server/seed/catalog-data'
 
 export type ActionResult = { ok: boolean; message: string; slug?: string }
 
-function requireDb(): ActionResult | null {
+async function requireAdminAndDb(): Promise<ActionResult | null> {
+  if (!(await isAuthenticated())) {
+    return { ok: false, message: 'Unauthorized.' }
+  }
   if (!isDbEnabled()) {
     return {
       ok: false,
@@ -32,8 +36,8 @@ function slugify(input: string) {
 }
 
 export async function upsertProductFromForm(formData: FormData): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
 
   try {
     await connectToDatabase()
@@ -129,8 +133,8 @@ export async function quickUpdateProductBySlug(
   slug: string,
   patch: { inStock?: boolean; bestSeller?: boolean; active?: boolean },
 ): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const setFields: Record<string, boolean> = {}
@@ -152,8 +156,8 @@ export async function quickUpdateProductBySlug(
 }
 
 export async function removeProductBySlug(slug: string): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     await ProductModel.deleteOne({ slug })
@@ -165,8 +169,8 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
 }
 
 export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const src = await ProductModel.findOne({ slug }).lean()
@@ -202,8 +206,8 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
 }
 
 export async function upsertCategoryFromForm(formData: FormData): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const originalSlug = String(formData.get('originalSlug') || '')
@@ -243,8 +247,8 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
 }
 
 export async function removeCategoryBySlug(slug: string): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     await CategoryModel.deleteOne({ slug })
@@ -256,8 +260,8 @@ export async function removeCategoryBySlug(slug: string): Promise<ActionResult> 
 }
 
 export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     await Promise.all(
@@ -273,8 +277,8 @@ export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<
 }
 
 export async function upsertSiteContentFromForm(formData: FormData): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const rawBanners = String(formData.get('banners') || '')
@@ -391,9 +395,28 @@ function normalizeOptionalHttpsUrl(raw: unknown): string {
   return val.startsWith('https://') ? val : ''
 }
 
+function normalizeGoogleMapsEmbedUrl(raw: unknown): string {
+  const val = String(raw || '').trim().slice(0, 500)
+  if (!val) return ''
+  try {
+    const parsed = new URL(val)
+    if (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'www.google.com' ||
+        parsed.hostname === 'maps.google.com' ||
+        parsed.hostname === 'google.com')
+    ) {
+      return parsed.toString()
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return ''
+}
+
 export async function upsertSettingsFromForm(formData: FormData): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const contactPhone = String(formData.get('contactPhone') || '').trim()
@@ -405,7 +428,11 @@ export async function upsertSettingsFromForm(formData: FormData): Promise<Action
     const instagramUrl = normalizeOptionalHttpsUrl(formData.get('instagramUrl'))
     const youtubeUrl = normalizeOptionalHttpsUrl(formData.get('youtubeUrl'))
     const mapsUrl = normalizeOptionalHttpsUrl(formData.get('mapsUrl'))
-    const mapEmbedUrl = normalizeOptionalHttpsUrl(formData.get('mapEmbedUrl'))
+    const rawMapEmbed = String(formData.get('mapEmbedUrl') || '').trim()
+    const mapEmbedUrl = normalizeGoogleMapsEmbedUrl(rawMapEmbed)
+    if (rawMapEmbed && !mapEmbedUrl) {
+      return { ok: false, message: 'Map embed URL must be an https://google.com/maps link.' }
+    }
 
     if (!contactPhone || !contactEmail || !contactAddress) {
       return { ok: false, message: 'Phone, email, and store address are required.' }
@@ -442,8 +469,8 @@ export async function setOrderFulfillment(
   orderNumber: string,
   payload: Record<string, unknown>,
 ): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   const parsed = orderFulfillmentSchema.safeParse(payload)
   if (!parsed.success) {
     return { ok: false, message: parsed.error.issues[0]?.message || 'Invalid fulfillment details.' }
@@ -473,8 +500,8 @@ export async function setOrderStatus(
   orderNumber: string,
   status: string,
 ): Promise<ActionResult & { stockRestored?: boolean }> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   const parsedStatus = orderStatusSchema.safeParse(status)
   if (!parsedStatus.success) {
     return { ok: false, message: 'Invalid order status.' }
@@ -514,8 +541,8 @@ export async function setOrderStatus(
 }
 
 export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     const order = await OrderModel.findOne({ orderNumber }).select('status').lean()
@@ -533,8 +560,8 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
 }
 
 export async function removeOrderByNumber(orderNumber: string): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     await connectToDatabase()
     await OrderModel.deleteOne({ orderNumber })
@@ -546,8 +573,8 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
 }
 
 export async function seedCatalogAction(): Promise<ActionResult> {
-  const disabled = requireDb()
-  if (disabled) return disabled
+  const blocked = await requireAdminAndDb()
+  if (blocked) return blocked
   try {
     const result = await seedDatabase()
     return {

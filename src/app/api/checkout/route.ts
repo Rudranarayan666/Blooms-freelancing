@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server'
+import { isDbEnabled } from '@/config/env'
 import { createOrder, upsertCustomerAddress } from '@/server/services/order-service'
 import {
-  decrementTrackedStock,
+  releaseTrackedStock,
+  reserveTrackedStock,
   verifyAndPriceCartItems,
 } from '@/server/services/checkout-service'
 import { getCustomerSession } from '@/server/auth/customer-auth'
@@ -17,6 +19,13 @@ export async function POST(req: Request) {
     const session = await getCustomerSession()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    if (!isDbEnabled()) {
+      return NextResponse.json(
+        { error: 'Order database is not configured right now. Please place your order via WhatsApp.' },
+        { status: 503 },
+      )
     }
 
     const ip = getClientIp(req.headers)
@@ -39,28 +48,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: calc.error }, { status: calc.status })
     }
 
-    const order = await createOrder({
-      items: calc.items,
-      subtotal: calc.subtotal,
-      shippingFee: calc.shippingFee,
-      totalAmount: calc.totalAmount,
-      customer: {
-        ...parsed.data.customer,
-        phone: session.phone ?? undefined,
-        uid: session.uid,
-      },
-      paymentMethod: 'prepaid-whatsapp',
-      paymentStatus: 'pending',
-    })
+    const reservation = await reserveTrackedStock(calc.items)
+    if (!reservation.ok) {
+      return NextResponse.json({ error: reservation.error }, { status: 409 })
+    }
 
-    await Promise.all([
-      decrementTrackedStock(calc.items),
-      upsertCustomerAddress(session.uid, session.phone, parsed.data.customer.name, {
-        address: parsed.data.customer.address,
-        city: parsed.data.customer.city,
-        pincode: parsed.data.customer.pincode,
-      }),
-    ])
+    let order
+    try {
+      order = await createOrder({
+        items: calc.items,
+        subtotal: calc.subtotal,
+        shippingFee: calc.shippingFee,
+        totalAmount: calc.totalAmount,
+        customer: {
+          ...parsed.data.customer,
+          phone: session.phone ?? undefined,
+          uid: session.uid,
+        },
+        paymentMethod: 'prepaid-whatsapp',
+        paymentStatus: 'pending',
+      })
+    } catch (createErr) {
+      await releaseTrackedStock(reservation.reserved)
+      throw createErr
+    }
+
+    await upsertCustomerAddress(session.uid, session.phone, parsed.data.customer.name, {
+      address: parsed.data.customer.address,
+      city: parsed.data.customer.city,
+      pincode: parsed.data.customer.pincode,
+    })
 
     return NextResponse.json({ orderNumber: order.orderNumber })
   } catch (err) {

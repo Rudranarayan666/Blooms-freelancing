@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { isRazorpayEnabled } from '@/config/env'
+import { isDbEnabled, isRazorpayEnabled } from '@/config/env'
 import { getCustomerSession } from '@/server/auth/customer-auth'
 import { getClientIp, rateLimit } from '@/server/security/rate-limit'
 import { checkoutPayloadSchema, isAllowedOrigin } from '@/server/validation/schemas'
@@ -11,9 +11,9 @@ export async function POST(req: Request) {
     if (!isAllowedOrigin(req)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
-    if (!isRazorpayEnabled()) {
+    if (!isRazorpayEnabled() || !isDbEnabled()) {
       return NextResponse.json(
-        { error: 'Online card/UPI gateway is not configured.' },
+        { error: 'Online prepaid payment gateway or order database is not configured.' },
         { status: 503 },
       )
     }
@@ -42,9 +42,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: calc.error }, { status: calc.status })
     }
 
+    const amountPaise = Math.round(calc.totalAmount * 100)
+    if (amountPaise < 100) {
+      return NextResponse.json({ error: 'Minimum online payable amount is ₹1.' }, { status: 400 })
+    }
+
     const keyId = process.env.RAZORPAY_KEY_ID!
     const keySecret = process.env.RAZORPAY_KEY_SECRET!
-    const amountPaise = Math.round(calc.totalAmount * 100)
 
     const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`
     const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
@@ -66,6 +70,10 @@ export async function POST(req: Request) {
     }
 
     const rzpOrder = (await rzpRes.json()) as { id: string; amount: number; currency: string }
+    if (!rzpOrder?.id || rzpOrder.amount !== amountPaise || rzpOrder.currency !== 'INR') {
+      console.error('[razorpay/order] unexpected upstream order response:', rzpOrder)
+      return NextResponse.json({ error: 'Payment gateway returned invalid order details.' }, { status: 502 })
+    }
 
     const order = await createOrder({
       items: calc.items,

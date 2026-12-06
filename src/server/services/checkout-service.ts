@@ -93,14 +93,95 @@ export async function verifyAndPriceCartItems(
   }
 }
 
+function revalidateCatalogItems(items: OrderItem[]) {
+  updateTag(CATALOG_CACHE_TAGS.products)
+  revalidatePath('/')
+  revalidatePath('/shop')
+  revalidatePath('/gift-finder')
+  revalidatePath('/build-hamper')
+  for (const item of items) {
+    revalidatePath(`/product/${item.slug}`)
+  }
+}
+
 /**
- * Atomically decrements stockQuantity for tracked products upon order confirmation.
+ * Atomically reserves tracked inventory BEFORE order creation so concurrent checkouts
+ * cannot oversell finite stock. Rolls back automatically if any item lacks quantity.
+ */
+export async function reserveTrackedStock(
+  items: OrderItem[],
+): Promise<{ ok: true; reserved: OrderItem[] } | { ok: false; error: string }> {
+  if (!isDbEnabled()) return { ok: true, reserved: [] }
+  await connectToDatabase()
+  const reserved: OrderItem[] = []
+
+  try {
+    for (const item of items) {
+      const prod = await ProductModel.findOne({ slug: item.slug, active: { $ne: false } })
+        .select('inStock stockQuantity')
+        .lean<{ inStock?: boolean; stockQuantity?: number }>()
+      if (!prod || prod.inStock === false) {
+        await releaseTrackedStock(reserved)
+        return { ok: false, error: `"${item.name}" is currently out of stock.` }
+      }
+      if (typeof prod.stockQuantity === 'number' && prod.stockQuantity > 0) {
+        const updated = await ProductModel.findOneAndUpdate(
+          { slug: item.slug, inStock: { $ne: false }, stockQuantity: { $gte: item.quantity } },
+          { $inc: { stockQuantity: -item.quantity } },
+          { new: true },
+        )
+        if (!updated) {
+          await releaseTrackedStock(reserved)
+          return {
+            ok: false,
+            error: `Insufficient studio stock remaining for "${item.name}".`,
+          }
+        }
+        reserved.push(item)
+        if (typeof updated.stockQuantity === 'number' && updated.stockQuantity <= 0) {
+          await ProductModel.updateOne(
+            { _id: updated._id },
+            { $set: { stockQuantity: 0, inStock: false } },
+          )
+        }
+      }
+    }
+    if (reserved.length) revalidateCatalogItems(reserved)
+    return { ok: true, reserved }
+  } catch (error) {
+    await releaseTrackedStock(reserved)
+    console.error('[checkout] reserveTrackedStock error:', error)
+    return { ok: false, error: 'Could not reserve stock. Please try again.' }
+  }
+}
+
+/**
+ * Restores previously reserved stock (e.g. if order insertion failed after stock lock).
+ */
+export async function releaseTrackedStock(items: OrderItem[]) {
+  if (!isDbEnabled() || !items.length) return
+  try {
+    await connectToDatabase()
+    for (const item of items) {
+      await ProductModel.updateOne(
+        { slug: item.slug },
+        { $inc: { stockQuantity: item.quantity }, $set: { inStock: true } },
+      )
+    }
+    revalidateCatalogItems(items)
+  } catch (error) {
+    console.error('[checkout] releaseTrackedStock error:', error)
+  }
+}
+
+/**
+ * Atomically decrements stockQuantity for tracked products upon payment capture.
  */
 export async function decrementTrackedStock(items: OrderItem[]) {
   if (!isDbEnabled()) return
   try {
     await connectToDatabase()
-    let updatedAny = false
+    const updatedItems: OrderItem[] = []
     for (const item of items) {
       const doc = await ProductModel.findOneAndUpdate(
         { slug: item.slug, stockQuantity: { $gte: item.quantity } },
@@ -113,17 +194,10 @@ export async function decrementTrackedStock(items: OrderItem[]) {
           { $set: { stockQuantity: 0, inStock: false } },
         )
       }
-      if (doc) updatedAny = true
+      if (doc) updatedItems.push(item)
     }
-    if (updatedAny) {
-      updateTag(CATALOG_CACHE_TAGS.products)
-      revalidatePath('/')
-      revalidatePath('/shop')
-      revalidatePath('/gift-finder')
-      revalidatePath('/build-hamper')
-      for (const item of items) {
-        revalidatePath(`/product/${item.slug}`)
-      }
+    if (updatedItems.length) {
+      revalidateCatalogItems(updatedItems)
     }
   } catch (error) {
     console.error('[checkout] decrementTrackedStock error:', error)
