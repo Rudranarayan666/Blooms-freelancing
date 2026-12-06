@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Heart,
+  Loader2,
   LogOut,
   MapPin,
   Package,
@@ -16,6 +17,7 @@ import {
   Printer,
   RefreshCw,
   Trash2,
+  Truck,
 } from 'lucide-react'
 import type { CustomerSession } from '@/types/auth'
 import type { Order } from '@/types/order'
@@ -74,6 +76,70 @@ export function AccountClient({
   const [newAddr, setNewAddr] = useState({ label: 'Home', address: '', city: 'Thane', pincode: '' })
   const [confirmDeleteData, setConfirmDeleteData] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
+  const [trackingByOrder, setTrackingByOrder] = useState<
+    Record<
+      string,
+      {
+        loading?: boolean
+        trackingStatus?: string
+        courierName?: string
+        awbCode?: string
+        trackingUrl?: string
+        etd?: string
+        activities?: Array<{ date: string; status: string; activity: string; location: string }>
+        message?: string
+      }
+    >
+  >({})
+
+  async function handleCheckTracking(orderNumber: string) {
+    setTrackingByOrder((prev) => ({
+      ...prev,
+      [orderNumber]: { ...(prev[orderNumber] || {}), loading: true },
+    }))
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}/track`)
+      const body = (await res.json().catch(() => null)) as {
+        error?: string
+        trackingStatus?: string
+        courierName?: string
+        awbCode?: string
+        trackingUrl?: string
+        etd?: string
+        activities?: Array<{ date: string; status: string; activity: string; location: string }>
+        message?: string
+      } | null
+      if (!res.ok || !body) {
+        toast.error(body?.error || 'Unable to load tracking updates.')
+        setTrackingByOrder((prev) => ({
+          ...prev,
+          [orderNumber]: { ...(prev[orderNumber] || {}), loading: false },
+        }))
+        return
+      }
+      setTrackingByOrder((prev) => ({
+        ...prev,
+        [orderNumber]: {
+          loading: false,
+          trackingStatus: body.trackingStatus,
+          courierName: body.courierName,
+          awbCode: body.awbCode,
+          trackingUrl: body.trackingUrl,
+          etd: body.etd,
+          activities: body.activities ?? [],
+          message: body.message,
+        },
+      }))
+      if (body.message) toast.info(body.message)
+      else toast.success('Order tracking refreshed.')
+    } catch {
+      toast.error('Could not reach tracking service right now.')
+      setTrackingByOrder((prev) => ({
+        ...prev,
+        [orderNumber]: { ...(prev[orderNumber] || {}), loading: false },
+      }))
+    }
+  }
 
   const catalogBySlug = new Map(catalogProducts.map((p) => [p.slug, p]))
 
@@ -417,22 +483,76 @@ export function AccountClient({
                       </p>
                     )}
 
-                    {(order.trackingUrl || order.awbCode) && (
-                      <div className="mt-2 flex flex-wrap items-center gap-2 bg-blue-50 px-3 py-2 text-xs text-blue-900">
-                        <span>
-                          {order.courierName ? `${order.courierName} · ` : ''}
-                          {order.awbCode ? `Ref: ${order.awbCode}` : ''}
-                        </span>
-                        {order.trackingUrl && (
-                          <a
-                            href={order.trackingUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-bold underline"
-                          >
-                            Track shipment <ExternalLink className="h-3 w-3" />
-                          </a>
+                    {(order.trackingUrl || order.awbCode || order.shiprocketOrderId || trackingByOrder[order.orderNumber]) && (
+                      <div className="mt-3 space-y-2 border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-xs text-blue-950">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Truck className="h-3.5 w-3.5 text-blue-800" />
+                            <span className="font-semibold">
+                              {trackingByOrder[order.orderNumber]?.courierName || order.courierName || 'Courier Dispatch'}
+                            </span>
+                            {(trackingByOrder[order.orderNumber]?.awbCode || order.awbCode) && (
+                              <span>· AWB: {trackingByOrder[order.orderNumber]?.awbCode || order.awbCode}</span>
+                            )}
+                            {(trackingByOrder[order.orderNumber]?.trackingStatus || order.trackingStatus) && (
+                              <span className="rounded bg-white px-2 py-0.5 font-semibold text-blue-900">
+                                {trackingByOrder[order.orderNumber]?.trackingStatus || order.trackingStatus}
+                              </span>
+                            )}
+                          </div>
+                          {(trackingByOrder[order.orderNumber]?.trackingUrl || order.trackingUrl) && (
+                            <a
+                              href={trackingByOrder[order.orderNumber]?.trackingUrl || order.trackingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-bold underline"
+                            >
+                              Track shipment <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                        {trackingByOrder[order.orderNumber]?.etd && (
+                          <p className="text-[11px] text-blue-900">
+                            Estimated delivery: {trackingByOrder[order.orderNumber]?.etd}
+                          </p>
                         )}
+                        {trackingByOrder[order.orderNumber]?.activities &&
+                          trackingByOrder[order.orderNumber]!.activities!.length > 0 && (
+                            <ul className="space-y-1 border-t border-blue-200 pt-2 text-[11px]">
+                              {trackingByOrder[order.orderNumber]!.activities!.slice(0, 4).map((act, idx) => (
+                                <li key={idx} className="flex flex-wrap justify-between gap-2">
+                                  <span>
+                                    <strong>{act.status || act.activity}</strong>
+                                    {act.location ? ` · ${act.location}` : ''}
+                                  </span>
+                                  <span className="text-blue-800">{act.date}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                      </div>
+                    )}
+
+                    {/* Lightweight order progress indicator */}
+                    {order.status !== 'cancelled' && (
+                      <div className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] font-medium text-muted-foreground">
+                        {[
+                          { key: 'confirmed', label: 'Confirmed', active: order.paymentStatus === 'paid' || ['confirmed', 'preparing', 'out-for-delivery', 'delivered'].includes(order.status) },
+                          { key: 'preparing', label: 'Crafting', active: ['preparing', 'out-for-delivery', 'delivered'].includes(order.status) },
+                          { key: 'out-for-delivery', label: 'Dispatched', active: ['out-for-delivery', 'delivered'].includes(order.status) },
+                          { key: 'delivered', label: 'Delivered', active: order.status === 'delivered' },
+                        ].map((step) => (
+                          <div
+                            key={step.key}
+                            className={`rounded py-1 ${
+                              step.active
+                                ? 'bg-blush text-plum font-semibold'
+                                : 'bg-zinc-100 text-muted-foreground'
+                            }`}
+                          >
+                            {step.label}
+                          </div>
+                        ))}
                       </div>
                     )}
 
@@ -450,6 +570,19 @@ export function AccountClient({
                       </div>
 
                       <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleCheckTracking(order.orderNumber)}
+                          disabled={Boolean(trackingByOrder[order.orderNumber]?.loading)}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-xs font-medium text-foreground hover:border-foreground disabled:opacity-60"
+                        >
+                          {trackingByOrder[order.orderNumber]?.loading ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Truck className="h-3.5 w-3.5 text-plum" />
+                          )}
+                          Track Order
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleReorder(order)}

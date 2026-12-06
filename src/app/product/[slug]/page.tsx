@@ -7,6 +7,7 @@ import { Footer } from '@/components/layout/footer'
 import { ProductGallery } from '@/features/catalog/components/product-gallery'
 import { ProductGrid } from '@/features/catalog/components/product-grid'
 import { ShareProductButton } from '@/features/catalog/components/share-product-button'
+import { ProductReviews } from '@/features/catalog/components/product-reviews'
 import {
   RecentlyViewedSection,
   RecordRecentlyViewed,
@@ -22,6 +23,7 @@ import {
   getProducts,
   getSiteContent,
 } from '@/server/services/catalog-service'
+import { getApprovedReviewsForProduct } from '@/server/services/review-service'
 import { formatPrice, getDiscountInfo } from '@/lib/format'
 import { whatsappLink, productInquiryMessage } from '@/config/site'
 
@@ -55,10 +57,11 @@ export default async function ProductPage({
   const product = await getProductBySlug(slug)
   if (!product) notFound()
 
-  const [related, allCategories, content] = await Promise.all([
+  const [related, allCategories, content, approvedReviews] = await Promise.all([
     getRelatedProducts(product),
     getCategories(),
     getSiteContent(),
+    getApprovedReviewsForProduct(product.slug),
   ])
   const categoryMap = new Map(allCategories.map((c) => [c.slug, c]))
   const availabilityLabel =
@@ -292,6 +295,12 @@ export default async function ProductPage({
               </div>
             </div>
           </div>
+
+          <ProductReviews
+            productSlug={product.slug}
+            productName={product.name}
+            initialReviews={approvedReviews}
+          />
 
           {related.length > 0 && (
             <section className="mt-14 border-t border-border pt-10 md:mt-20">
