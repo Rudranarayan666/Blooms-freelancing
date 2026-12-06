@@ -149,7 +149,7 @@ export function ProductCard({
               {formatPrice(product.price)}
             </span>
             {hasDiscount && (
-              <span className="text-xs text-[#767676] line-through sm:text-sm">
+              <span className="text-xs text-muted-foreground line-through sm:text-sm">
                 {formatPrice(product.originalPrice!)}
               </span>
             )}

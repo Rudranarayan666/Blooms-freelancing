@@ -55,6 +55,18 @@ export function Header({
     }
   }, [searchOpen])
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchOpen(false)
+        setMenuOpen(false)
+        setCatOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   const liveMatches = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!q) return { matchedCategories: [], matchedProducts: [] }
@@ -81,6 +93,12 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-white">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[120] focus:rounded-full focus:bg-foreground focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
         {/* Desktop 2-row header */}
         <div className="hidden lg:block">

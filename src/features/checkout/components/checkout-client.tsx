@@ -11,6 +11,7 @@ import type { CustomerSession } from '@/types/auth'
 import type { SavedAddress } from '@/server/services/order-service'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, MapPin, ShieldCheck, Smartphone } from 'lucide-react'
+import { Checkbox } from '@/components/ui/checkbox'
 
 const AuthModal = dynamic(
   () => import('@/features/auth/components/auth-modal').then((m) => m.AuthModal),
@@ -74,6 +75,7 @@ export function CheckoutClient({
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
   const [isVerified, setIsVerified] = useState(Boolean(session))
+  const [agreedTerms, setAgreedTerms] = useState(true)
   const [loading, setLoading] = useState(false)
 
   const defaultAddr = savedAddresses[0]
@@ -111,6 +113,10 @@ export function CheckoutClient({
   const handlePlaceOrder = async (bypassAuthCheck = false) => {
     if (items.length === 0) {
       toast.error('Your cart is empty')
+      return
+    }
+    if (!agreedTerms) {
+      toast.error('Please accept the Terms & Conditions and Privacy Policy to continue.')
       return
     }
     if (!isVerified && !bypassAuthCheck) {
@@ -321,12 +327,14 @@ export function CheckoutClient({
             <h2 className="mb-4 text-xl font-medium text-foreground">Delivery Details</h2>
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Full Name *
                 </label>
                 <input
+                  id="checkout-name"
                   type="text"
                   required
+                  autoComplete="name"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Recipient or sender full name"
@@ -334,12 +342,14 @@ export function CheckoutClient({
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-address" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Full Address &amp; Landmark *
                 </label>
                 <input
+                  id="checkout-address"
                   type="text"
                   required
+                  autoComplete="street-address"
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   placeholder="House/Flat no., building, street, landmark"
@@ -348,26 +358,30 @@ export function CheckoutClient({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  <label htmlFor="checkout-city" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                     City *
                   </label>
                   <input
+                    id="checkout-city"
                     type="text"
                     required
+                    autoComplete="address-level2"
                     value={formData.city}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                     className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  <label htmlFor="checkout-pincode" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                     6-Digit Pincode *
                   </label>
                   <input
+                    id="checkout-pincode"
                     type="text"
                     required
                     maxLength={6}
                     inputMode="numeric"
+                    autoComplete="postal-code"
                     value={formData.pincode}
                     onChange={(e) =>
                       setFormData({ ...formData, pincode: e.target.value.replace(/\D/g, '') })
@@ -378,10 +392,11 @@ export function CheckoutClient({
                 </div>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Gift Card Message &amp; Delivery Slot Notes (Optional)
                 </label>
                 <textarea
+                  id="checkout-notes"
                   rows={3}
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
@@ -482,10 +497,24 @@ export function CheckoutClient({
               </span>
             </div>
 
+            <div className="mb-3">
+              <Checkbox id="checkout-terms" checked={agreedTerms} onCheckedChange={setAgreedTerms}>
+                I accept the{' '}
+                <Link href="/policies/terms-and-conditions" className="font-medium text-plum underline">
+                  Terms &amp; Conditions
+                </Link>
+                ,{' '}
+                <Link href="/policies/privacy-policy" className="font-medium text-plum underline">
+                  Privacy Policy
+                </Link>
+                , and handmade substitution guidelines.
+              </Checkbox>
+            </div>
+
             <button
               type="button"
               onClick={() => void handlePlaceOrder()}
-              disabled={loading || hasUnavailableItem}
+              disabled={loading || hasUnavailableItem || !agreedTerms}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? (

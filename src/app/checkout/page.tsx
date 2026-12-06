@@ -35,7 +35,7 @@ export default async function CheckoutPage() {
   return (
     <>
       <SiteHeader />
-      <main className="min-h-[70vh] bg-white">
+      <main id="main-content" className="min-h-[70vh] bg-white">
         <PageHero
           eyebrow="PREPAID CHECKOUT ONLY"
           title="Checkout"

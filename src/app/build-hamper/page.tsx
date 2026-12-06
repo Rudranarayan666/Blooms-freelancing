@@ -20,7 +20,7 @@ export default async function BuildHamperPage() {
   return (
     <>
       <SiteHeader />
-      <main className="bg-blush/50">
+      <main id="main-content" className="bg-blush/50">
         <PageHero
           eyebrow="PERSONALISED GIFTING"
           title="Build your gift combo"

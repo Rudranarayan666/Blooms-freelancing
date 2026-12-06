@@ -206,7 +206,7 @@ export function ProductsAdminClient({
                         <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-muted/40">
                           <Image
                             src={p.images[0] || '/placeholder.svg'}
-                            alt=""
+                            alt={p.name}
                             fill
                             unoptimized={isUnoptimizedImageSrc(p.images[0])}
                             className="object-cover"

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { isUnoptimizedImageSrc } from '@/lib/format'
@@ -10,6 +10,15 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   const gallery = images.length > 0 ? images : ['/products/red-rose-bouquet.png']
   const [active, setActive] = useState(0)
   const [zoomed, setZoomed] = useState(false)
+
+  useEffect(() => {
+    if (!zoomed) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [zoomed])
 
   function prev() {
     setActive((a) => (a - 1 + gallery.length) % gallery.length)

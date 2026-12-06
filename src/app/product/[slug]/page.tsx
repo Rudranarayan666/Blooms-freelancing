@@ -80,7 +80,7 @@ export default async function ProductPage({
     <>
       <SiteHeader />
       <RecordRecentlyViewed product={product} />
-      <main className="bg-white">
+      <main id="main-content" className="bg-white">
         <div className="mx-auto max-w-[1280px] px-3 py-6 sm:px-6 md:py-10 lg:px-10">
           {/* Clean breadcrumb */}
           <nav
@@ -122,7 +122,7 @@ export default async function ProductPage({
                   {formatPrice(product.price)}
                 </span>
                 {hasDiscount && (
-                  <span className="text-base text-[#767676] line-through sm:text-lg">
+                  <span className="text-base text-muted-foreground line-through sm:text-lg">
                     {formatPrice(product.originalPrice!)}
                   </span>
                 )}

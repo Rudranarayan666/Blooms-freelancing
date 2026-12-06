@@ -47,7 +47,7 @@ export default async function CategoryPage({
   return (
     <>
       <SiteHeader />
-      <main>
+      <main id="main-content">
         <PageHero
           eyebrow="COLLECTION"
           title={cat.name}

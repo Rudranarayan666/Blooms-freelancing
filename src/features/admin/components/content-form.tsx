@@ -218,7 +218,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
               <div className="relative h-20 w-28 overflow-hidden rounded-md border border-border bg-muted/40">
                 <Image
                   src={heroImage || '/products/studio.png'}
-                  alt=""
+                  alt="Hero editorial preview"
                   fill
                   unoptimized={isUnoptimizedImageSrc(heroImage)}
                   className="object-cover"
@@ -309,7 +309,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
                 <span key={`${img}-${i}`} className="relative h-24 w-36 overflow-hidden rounded-md border border-border">
                   <Image
                     src={img || '/placeholder.svg'}
-                    alt=""
+                    alt={`Promotional banner ${i + 1} preview`}
                     fill
                     unoptimized={isUnoptimizedImageSrc(img)}
                     className="object-cover"

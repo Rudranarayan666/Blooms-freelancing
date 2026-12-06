@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Check, ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
@@ -22,6 +22,14 @@ export function QuickViewModal({
   const gallery = product.images.length > 0 ? product.images : ['/products/red-rose-bouquet.png']
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
 
   const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
@@ -109,7 +117,7 @@ export function QuickViewModal({
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <span className="text-lg font-bold text-sale">{formatPrice(product.price)}</span>
             {hasDiscount && (
-              <span className="text-sm text-[#767676] line-through">
+              <span className="text-sm text-muted-foreground line-through">
                 {formatPrice(product.originalPrice!)}
               </span>
             )}

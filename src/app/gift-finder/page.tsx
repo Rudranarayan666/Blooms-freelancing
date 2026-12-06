@@ -20,7 +20,7 @@ export default async function GiftFinderPage() {
   return (
     <>
       <SiteHeader />
-      <main className="bg-blush/50">
+      <main id="main-content" className="bg-blush/50">
         <PageHero
           eyebrow="GUIDED SELECTION"
           title="Help me choose a gift"

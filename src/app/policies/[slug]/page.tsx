@@ -49,7 +49,7 @@ export default async function PolicyPage({
   return (
     <>
       <SiteHeader />
-      <main className="bg-white">
+      <main id="main-content" className="bg-white">
         <div className="mx-auto max-w-3xl px-4 py-10 md:py-16">
           <nav
             className="flex items-center gap-1.5 text-xs text-muted-foreground sm:text-sm"

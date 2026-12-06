@@ -43,7 +43,7 @@ export default async function AboutPage() {
   return (
     <>
       <SiteHeader />
-      <main className="bg-white">
+      <main id="main-content" className="bg-white">
         <PageHero
           eyebrow="OUR THANE BOUTIQUE"
           title={content.aboutTitle}

@@ -37,7 +37,7 @@ export default async function AccountPage({
   return (
     <>
       <SiteHeader />
-      <main className="min-h-[70vh] bg-blush/50">
+      <main id="main-content" className="min-h-[70vh] bg-blush/50">
         <PageHero
           eyebrow="CUSTOMER STUDIO ACCOUNT"
           title="My Account & Orders"

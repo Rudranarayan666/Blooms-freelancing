@@ -7,7 +7,7 @@ export default function NotFound() {
   return (
     <>
       <SiteHeader />
-      <main className="bg-blush/50 py-20">
+      <main id="main-content" className="bg-blush/50 py-20">
         <div className="mx-auto max-w-lg px-4 text-center">
           <span className="text-xs font-bold uppercase tracking-[0.14em] text-plum">
             404 · PAGE NOT FOUND

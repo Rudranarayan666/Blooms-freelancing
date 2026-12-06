@@ -26,7 +26,7 @@ export default async function ShopPage() {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main id="main-content">
         <PageHero
           eyebrow="ALL COLLECTIONS"
           title="All Products"

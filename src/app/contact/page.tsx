@@ -47,7 +47,7 @@ export default async function ContactPage() {
   return (
     <>
       <SiteHeader />
-      <main className="bg-white">
+      <main id="main-content" className="bg-white">
         <PageHero
           eyebrow="CONTACT STUDIO"
           title="Let's craft something unforgettable"

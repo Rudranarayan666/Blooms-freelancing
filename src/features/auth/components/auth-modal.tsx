@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react'
 import { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult } from 'firebase/auth'
 import { ArrowLeft, X, Loader2 } from 'lucide-react'
+import Link from 'next/link'
+import { Checkbox } from '@/components/ui/checkbox'
 import { getFirebaseAuth } from '@/features/auth/firebase-client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
@@ -24,6 +26,7 @@ export function AuthModal({
 }) {
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
+  const [agreedPolicy, setAgreedPolicy] = useState(true)
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [loading, setLoading] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -58,6 +61,15 @@ export function AuthModal({
     }, 1000)
     return () => window.clearInterval(timer)
   }, [cooldown])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, onClose])
 
   if (!isOpen) return null
 
@@ -131,7 +143,12 @@ export function AuthModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      className="fixed inset-0 z-[115] flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+    >
       <div className="relative w-full max-w-sm border border-border bg-white p-6 shadow-soft-lg">
         <button
           type="button"
@@ -142,7 +159,7 @@ export function AuthModal({
           <X className="h-5 w-5" strokeWidth={1.5} />
         </button>
 
-        <h2 className="mb-1.5 text-xl font-bold text-foreground">
+        <h2 id="auth-modal-title" className="mb-1.5 text-xl font-bold text-foreground">
           {step === 'phone' ? 'Login or Sign Up' : 'Enter OTP'}
         </h2>
         <p className="mb-5 text-sm text-muted-foreground">
@@ -179,9 +196,20 @@ export function AuthModal({
                 />
               </div>
             </div>
+            <Checkbox id="auth-policy-consent" checked={agreedPolicy} onCheckedChange={setAgreedPolicy}>
+              I accept the{' '}
+              <Link href="/policies/terms-and-conditions" className="font-medium text-plum underline">
+                Terms
+              </Link>{' '}
+              &amp;{' '}
+              <Link href="/policies/privacy-policy" className="font-medium text-plum underline">
+                Privacy Policy
+              </Link>
+              .
+            </Checkbox>
             <button
               type="submit"
-              disabled={loading || phone.length !== 10 || !firebaseAvailable}
+              disabled={loading || phone.length !== 10 || !firebaseAvailable || !agreedPolicy}
               className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Continue'}

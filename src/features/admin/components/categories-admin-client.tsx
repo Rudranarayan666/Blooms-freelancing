@@ -58,7 +58,7 @@ export function CategoriesAdminClient({
               <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-md border border-border bg-muted/40">
                 <Image
                   src={c.icon}
-                  alt=""
+                  alt={c.name}
                   fill
                   unoptimized={isUnoptimizedImageSrc(c.icon)}
                   className="object-cover"

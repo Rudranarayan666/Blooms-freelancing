@@ -112,7 +112,7 @@ export function WishlistDrawer() {
                           </span>
                           {hasDiscount && (
                             <>
-                              <span className="text-xs text-[#767676] line-through">
+                              <span className="text-xs text-muted-foreground line-through">
                                 {formatPrice(liveOrig!)}
                               </span>
                               <span className="text-[11px] font-bold text-plum">

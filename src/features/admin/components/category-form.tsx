@@ -134,7 +134,7 @@ export function CategoryForm({
                 <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
                   <Image
                     src={icon}
-                    alt=""
+                    alt={`${category?.name || 'Category'} thumbnail preview`}
                     width={40}
                     height={40}
                     unoptimized={isUnoptimizedImageSrc(icon)}

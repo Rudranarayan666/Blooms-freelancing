@@ -78,7 +78,7 @@ export default async function HomePage() {
   return (
     <>
       <SiteHeader />
-      <main>
+      <main id="main-content">
         {/* Editorial Hero OR Admin Promotional Banners */}
         {activeBanners.length > 0 ? (
           <>
