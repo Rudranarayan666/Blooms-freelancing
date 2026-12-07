@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from 'react'
 import Image from 'next/image'
-import { Plus, Upload, X, Loader2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Plus, Star, Upload, X, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -19,8 +19,17 @@ import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import type { Product, Category } from '@/shared/types/catalog'
+import { getDiscountInfo, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { saveProduct } from '@/app/admin/dashboard/actions'
-import { readValidatedImageFiles } from '@/frontend/features/admin/image-helpers'
+
+function fileToDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
 
 export function ProductForm({
   product,
@@ -34,27 +43,74 @@ export function ProductForm({
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [images, setImages] = useState<string[]>(product?.images ?? [])
+  const [imageUrlInput, setImageUrlInput] = useState('')
   const [selectedCats, setSelectedCats] = useState<string[]>(product?.categories ?? [])
   const [bestSeller, setBestSeller] = useState(Boolean(product?.bestSeller))
   const [availability, setAvailability] = useState(product?.availability ?? 'in-stock')
   const [inStock, setInStock] = useState(product?.inStock ?? true)
-  const [trackInventory, setTrackInventory] = useState(Boolean(product?.trackInventory))
-  const [shippingType, setShippingType] = useState<'local-fresh' | 'pan-india'>(
-    product?.shippingType ?? 'pan-india',
+  const [activeOnStore, setActiveOnStore] = useState(product?.active ?? true)
+  const [pricePreview, setPricePreview] = useState<string>(product ? String(product.price) : '')
+  const [mrpPreview, setMrpPreview] = useState<string>(
+    product?.originalPrice ? String(product.originalPrice) : '',
   )
-  const [isHamperBase, setIsHamperBase] = useState(Boolean(product?.isHamperBase))
-  const [isHamperAddon, setIsHamperAddon] = useState(product?.isHamperAddon ?? true)
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    const urls = await readValidatedImageFiles(files)
-    if (urls.length) setImages((prev) => [...prev, ...urls])
+    if (!files?.length) return
+    
+    const validFiles = []
+    for (const file of Array.from(files)) {
+      if (file.size > 5 * 1024 * 1024) {
+        toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
+        continue
+      }
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+        toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
+        continue
+      }
+      validFiles.push(file)
+    }
+    
+    if (!validFiles.length) return
+    const urls = await Promise.all(validFiles.map(fileToDataUrl))
+    setImages((prev) => [...prev, ...urls])
   }
 
   function toggleCat(slug: string) {
     setSelectedCats((prev) =>
       prev.includes(slug) ? prev.filter((c) => c !== slug) : [...prev, slug],
     )
+  }
+
+  function moveImage(index: number, dir: -1 | 1) {
+    setImages((prev) => {
+      const target = index + dir
+      if (target < 0 || target >= prev.length) return prev
+      const copy = [...prev]
+      const [item] = copy.splice(index, 1)
+      copy.splice(target, 0, item)
+      return copy
+    })
+  }
+
+  function makePrimaryImage(index: number) {
+    setImages((prev) => {
+      if (index <= 0 || index >= prev.length) return prev
+      const copy = [...prev]
+      const [item] = copy.splice(index, 1)
+      return [item, ...copy]
+    })
+  }
+
+  function addImageUrl() {
+    const trimmed = imageUrlInput.trim()
+    if (!trimmed) return
+    if (!trimmed.startsWith('https://') && !trimmed.startsWith('/')) {
+      toast.error('Image URL must start with https:// or /')
+      return
+    }
+    setImages((prev) => [...prev, trimmed])
+    setImageUrlInput('')
   }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -66,10 +122,7 @@ export function ProductForm({
     fd.set('bestSeller', bestSeller ? 'true' : 'false')
     fd.set('availability', availability)
     fd.set('inStock', inStock ? 'true' : 'false')
-    fd.set('trackInventory', trackInventory ? 'true' : 'false')
-    fd.set('shippingType', shippingType)
-    fd.set('isHamperBase', isHamperBase ? 'true' : 'false')
-    fd.set('isHamperAddon', isHamperAddon ? 'true' : 'false')
+    fd.set('active', activeOnStore ? 'true' : 'false')
     if (product) fd.set('originalSlug', product.slug)
 
     startTransition(async () => {
@@ -83,8 +136,27 @@ export function ProductForm({
     })
   }
 
+  function handleOpenChange(next: boolean) {
+    setOpen(next)
+    if (next) {
+      setImages(product?.images ?? [])
+      setImageUrlInput('')
+      setSelectedCats(product?.categories ?? [])
+      setBestSeller(Boolean(product?.bestSeller))
+      setAvailability(product?.availability ?? 'in-stock')
+      setInStock(product?.inStock ?? true)
+      setActiveOnStore(product?.active ?? true)
+      setPricePreview(product ? String(product.price) : '')
+      setMrpPreview(product?.originalPrice ? String(product.originalPrice) : '')
+    }
+  }
+
+  const parsedPrice = Number(pricePreview || 0)
+  const parsedMrp = Number(mrpPreview || 0)
+  const discountPreview = getDiscountInfo(parsedPrice, parsedMrp > 0 ? parsedMrp : undefined)
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
           trigger ?? (
@@ -104,27 +176,56 @@ export function ProductForm({
         </DialogHeader>
 
         <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="flex flex-col gap-2 sm:col-span-2">
-              <Label htmlFor="name">Product name</Label>
-              <Input id="name" name="name" defaultValue={product?.name} required />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="sku">SKU (Optional)</Label>
-              <Input id="sku" name="sku" defaultValue={product?.sku} placeholder="BB-ROSE-01" />
-            </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="name">Product name</Label>
+            <Input id="name" name="name" defaultValue={product?.name} required />
           </div>
+
+          {!product && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="customSlug">Custom URL Slug (Optional)</Label>
+              <Input
+                id="customSlug"
+                name="customSlug"
+                placeholder="Auto-generated from name if left blank (e.g. rose-chocolate-box)"
+                className="text-xs"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
               <Label htmlFor="price">Current Price (₹)</Label>
-              <Input id="price" name="price" type="number" min={0} defaultValue={product?.price} required />
+              <Input
+                id="price"
+                name="price"
+                type="number"
+                min={1}
+                defaultValue={product?.price}
+                onChange={(e) => setPricePreview(e.target.value)}
+                required
+              />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="originalPrice">Original Price (₹)</Label>
-              <Input id="originalPrice" name="originalPrice" type="number" min={0} defaultValue={product?.originalPrice} placeholder="Optional MRP" />
+              <Label htmlFor="originalPrice">Original MRP (₹)</Label>
+              <Input
+                id="originalPrice"
+                name="originalPrice"
+                type="number"
+                min={0}
+                defaultValue={product?.originalPrice ?? ''}
+                onChange={(e) => setMrpPreview(e.target.value)}
+                placeholder="Blank removes discount"
+              />
             </div>
           </div>
+
+          {discountPreview.hasDiscount && (
+            <p className="rounded-md bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
+              Live discount preview: <strong>{discountPreview.percent}% OFF</strong> (Customer saves{' '}
+              {formatPrice(discountPreview.savings)})
+            </p>
+          )}
 
           <div className="flex flex-col gap-2">
             <Label htmlFor="description">Description</Label>
@@ -142,25 +243,65 @@ export function ProductForm({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label>Images</Label>
+            <Label>Images (First = Cover, Second = Hover photo)</Label>
             <div className="flex flex-wrap gap-2">
               {images.map((img, i) => (
-                <span key={i} className="relative h-20 w-20 overflow-hidden rounded-md border border-border">
-                  <Image src={img || '/placeholder.svg'} alt="" fill className="object-cover" sizes="80px" />
+                <span key={`${img}-${i}`} className="group relative h-24 w-24 overflow-hidden rounded-md border border-border bg-muted/40">
+                  <Image
+                    src={img || '/placeholder.svg'}
+                    alt={`${product?.name || 'Product'} photo ${i + 1}`}
+                    fill
+                    unoptimized={isUnoptimizedImageSrc(img)}
+                    className="object-cover"
+                    sizes="96px"
+                  />
+                  <span className="absolute left-1 top-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {i === 0 ? 'Cover' : i === 1 ? 'Hover' : `#${i + 1}`}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setImages((prev) => prev.filter((_, idx) => idx !== i))}
-                    className="absolute right-0.5 top-0.5 rounded-full bg-background/80 p-0.5 text-foreground"
+                    className="absolute right-1 top-1 rounded-full bg-background/90 p-0.5 text-foreground shadow"
                     aria-label="Remove image"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 bg-black/65 py-1 text-white">
+                    <button
+                      type="button"
+                      disabled={i === 0}
+                      onClick={() => moveImage(i, -1)}
+                      aria-label="Move image left"
+                      className="rounded p-0.5 hover:bg-white/20 disabled:opacity-30"
+                    >
+                      <ArrowLeft className="h-3 w-3" />
+                    </button>
+                    {i > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => makePrimaryImage(i)}
+                        aria-label="Set as cover image"
+                        className="rounded p-0.5 hover:bg-white/20"
+                      >
+                        <Star className="h-3 w-3" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={i === images.length - 1}
+                      onClick={() => moveImage(i, 1)}
+                      aria-label="Move image right"
+                      className="rounded p-0.5 hover:bg-white/20 disabled:opacity-30"
+                    >
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
                 </span>
               ))}
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                className="flex h-24 w-24 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-primary hover:text-primary"
               >
                 <Upload className="h-4 w-4" />
                 Upload
@@ -173,6 +314,17 @@ export function ProductForm({
                 className="hidden"
                 onChange={(e) => handleFiles(e.target.files)}
               />
+            </div>
+            <div className="flex gap-2">
+              <Input
+                value={imageUrlInput}
+                onChange={(e) => setImageUrlInput(e.target.value)}
+                placeholder="Or paste image URL (https://... or /products/...)"
+                className="h-8 text-xs"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={addImageUrl}>
+                Add URL
+              </Button>
             </div>
           </div>
 
@@ -199,31 +351,6 @@ export function ProductForm({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="shippingType">Delivery Coverage</Label>
-              <select
-                id="shippingType"
-                value={shippingType}
-                onChange={(e) => setShippingType(e.target.value as 'local-fresh' | 'pan-india')}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-              >
-                <option value="pan-india">Pan-India Shipping</option>
-                <option value="local-fresh">Mumbai &amp; Thane Fresh Only</option>
-              </select>
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="weightGrams">Parcel Weight (g)</Label>
-              <Input
-                id="weightGrams"
-                name="weightGrams"
-                type="number"
-                min={50}
-                defaultValue={product?.weightGrams ?? 500}
-              />
-            </div>
-          </div>
-
           <div className="flex items-center justify-between rounded-md border border-border p-3">
             <div>
               <Label htmlFor="stock-toggle">In Stock</Label>
@@ -231,40 +358,10 @@ export function ProductForm({
             </div>
             <Switch id="stock-toggle" checked={inStock} onCheckedChange={setInStock} />
           </div>
-
-          <div className="flex items-center justify-between rounded-md border border-border p-3">
-            <div>
-              <Label htmlFor="track-inv-toggle">Strict Stock Tracking</Label>
-              <p className="text-xs text-muted-foreground">Atomically deduct stock quantity on checkout.</p>
-            </div>
-            <Switch
-              id="track-inv-toggle"
-              checked={trackInventory}
-              onCheckedChange={setTrackInventory}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="stockQuantity">Stock Quantity</Label>
-              <Input
-                id="stockQuantity"
-                name="stockQuantity"
-                type="number"
-                min={0}
-                defaultValue={product?.stockQuantity ?? 0}
-              />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="lowStockThreshold">Low Stock Alert</Label>
-              <Input
-                id="lowStockThreshold"
-                name="lowStockThreshold"
-                type="number"
-                min={0}
-                defaultValue={product?.lowStockThreshold ?? 3}
-              />
-            </div>
+          
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="stockQuantity">Stock Quantity (Optional)</Label>
+            <Input id="stockQuantity" name="stockQuantity" type="number" min={0} defaultValue={product?.stockQuantity} placeholder="e.g. 5" />
           </div>
 
           <div className="flex items-center justify-between rounded-md border border-border p-3">
@@ -287,20 +384,17 @@ export function ProductForm({
             <Switch id="best-toggle" checked={bestSeller} onCheckedChange={setBestSeller} />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-center justify-between rounded-md border border-border p-3">
-              <Label htmlFor="hamper-base-toggle" className="text-xs">Hamper Base</Label>
-              <Switch id="hamper-base-toggle" checked={isHamperBase} onCheckedChange={setIsHamperBase} />
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            <div>
+              <Label htmlFor="active-toggle">Visible on Storefront</Label>
+              <p className="text-xs text-muted-foreground">Turn off to archive/hide without deleting.</p>
             </div>
-            <div className="flex items-center justify-between rounded-md border border-border p-3">
-              <Label htmlFor="hamper-addon-toggle" className="text-xs">Hamper Add-on</Label>
-              <Switch id="hamper-addon-toggle" checked={isHamperAddon} onCheckedChange={setIsHamperAddon} />
-            </div>
+            <Switch id="active-toggle" checked={activeOnStore} onCheckedChange={setActiveOnStore} />
           </div>
-
+          
           <div className="flex flex-col gap-2 border-t pt-4">
             <Label className="font-semibold">SEO Configuration</Label>
-            <div className="mt-2 flex flex-col gap-2">
+            <div className="flex flex-col gap-2 mt-2">
               <Label htmlFor="seoTitle" className="text-xs">SEO Title</Label>
               <Input id="seoTitle" name="seoTitle" defaultValue={product?.seoTitle} placeholder="Custom page title for search engines" />
             </div>

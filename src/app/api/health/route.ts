@@ -38,6 +38,6 @@ export async function GET() {
         shiprocket: isShiprocketEnabled() ? 'configured' : 'disabled',
       },
     },
-    { status: healthy ? 200 : 503 },
+    { status: healthy ? 200 : 503, headers: { 'Cache-Control': 'no-store' } },
   )
 }

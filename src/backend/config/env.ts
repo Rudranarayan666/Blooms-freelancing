@@ -45,4 +45,7 @@ export const isShiprocketWebhookEnabled = () =>
 export const isProduction = () => process.env.NODE_ENV === 'production'
 
 export const getAppUrl = () =>
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || 'https://bloomblossom.vercel.app'
+  process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+  process.env.RENDER_EXTERNAL_URL?.trim() ||
+  process.env.CF_PAGES_URL?.trim() ||
+  'https://bloomblossom.in'

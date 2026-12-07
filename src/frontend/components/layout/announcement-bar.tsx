@@ -1,14 +1,22 @@
-export function AnnouncementBar({ text }: { text: string }) {
-  const highlights = [
-    ...(text ? [text] : []),
-    'FREE SHIPPING ON ORDERS ABOVE ₹1,499',
-    'HANDCRAFTED IN THANE · SAME-DAY MUMBAI BOUQUET DISPATCH',
-    'PERSONALISED GIFT NOTES & LUXE WRAPPING AVAILABLE',
-  ]
+const DEFAULT_HIGHLIGHTS = [
+  'HANDCRAFTED FRESH TO ORDER IN THANE',
+  'PREPAID ORDERS VIA UPI & WHATSAPP',
+  'PERSONALISED GIFT NOTES INCLUDED FREE',
+]
+
+export function AnnouncementBar({
+  text,
+  highlights,
+}: {
+  text: string
+  highlights?: string[]
+}) {
+  const extra = (highlights && highlights.length > 0 ? highlights : DEFAULT_HIGHLIGHTS).filter(Boolean)
+  const items = [...(text ? [text] : []), ...extra]
 
   const strip = (
     <div className="flex shrink-0 items-center gap-8 px-4">
-      {highlights.map((item, idx) => (
+      {items.map((item, idx) => (
         <span key={idx} className="inline-flex items-center gap-8 whitespace-nowrap">
           <span>{item}</span>
           <span aria-hidden="true" className="text-[10px] opacity-85">

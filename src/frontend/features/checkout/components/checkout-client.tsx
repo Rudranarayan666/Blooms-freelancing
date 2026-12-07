@@ -3,39 +3,158 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
+import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { useCart } from '@/frontend/features/cart/cart-context'
-import { formatPrice } from '@/frontend/lib/format'
+import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import type { CustomerSession } from '@/shared/types/auth'
-import type { SavedAddress } from '@/backend/orders/order-service'
+import type { SavedAddress } from '@/shared/types/commerce'
 import { toast } from 'sonner'
-import { Loader2, MapPin, ShieldCheck } from 'lucide-react'
+import { CheckCircle2, Loader2, MapPin, ShieldCheck, Smartphone, Tag } from 'lucide-react'
+import { Checkbox } from '@/frontend/components/ui/checkbox'
 
 const AuthModal = dynamic(
   () => import('@/frontend/features/auth/components/auth-modal').then((m) => m.AuthModal),
   { ssr: false },
 )
 
+type RazorpaySuccessResponse = {
+  razorpay_order_id: string
+  razorpay_payment_id: string
+  razorpay_signature: string
+}
+
+type RazorpayConstructor = new (options: {
+  key: string
+  amount: number
+  currency: string
+  name: string
+  description: string
+  order_id: string
+  prefill?: { name?: string; contact?: string }
+  theme?: { color?: string }
+  handler: (response: RazorpaySuccessResponse) => void
+  modal?: { ondismiss?: () => void }
+}) => { open: () => void }
+
+function loadRazorpayScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') return resolve(false)
+    if ((window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay) {
+      return resolve(true)
+    }
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => resolve(true)
+    script.onerror = () => resolve(false)
+    document.body.appendChild(script)
+  })
+}
+
 export function CheckoutClient({
   session,
+  savedName = '',
   savedAddresses = [],
+  deliveryFee = 0,
+  freeDeliveryAbove = 999,
+  couponsEnabled = false,
+  razorpayEnabled = false,
+  liveCatalog = {},
 }: {
   session: CustomerSession | null
+  savedName?: string
   savedAddresses?: SavedAddress[]
+  deliveryFee?: number
+  freeDeliveryAbove?: number
+  couponsEnabled?: boolean
+  razorpayEnabled?: boolean
+  liveCatalog?: Record<string, { price: number; inStock: boolean; stockQuantity: number }>
 }) {
-  const { items, subtotal, clear, giftNote, substitutionPreference } = useCart()
+  const { items, clear, removeItem, giftNote, substitutionPreference } = useCart()
   const router = useRouter()
 
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
+  const [isVerified, setIsVerified] = useState(Boolean(session))
+  const [agreedTerms, setAgreedTerms] = useState(true)
   const [loading, setLoading] = useState(false)
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState('')
+  const [couponDiscount, setCouponDiscount] = useState(0)
+  const [quotedShipping, setQuotedShipping] = useState<number | null>(null)
+  const [applyingCoupon, setApplyingCoupon] = useState(false)
 
   const defaultAddr = savedAddresses[0]
   const [formData, setFormData] = useState({
-    name: session?.name || '',
+    name: savedName || session?.name || '',
     address: defaultAddr?.address || '',
     city: defaultAddr?.city || 'Thane',
     pincode: defaultAddr?.pincode || '',
     notes: giftNote || '',
+  })
+
+  const effectiveSubtotal = items.reduce(
+    (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
+    0,
+  )
+  const shippingCost =
+    quotedShipping !== null
+      ? quotedShipping
+      : computeShippingFee(effectiveSubtotal, deliveryFee, freeDeliveryAbove)
+  const orderTotal = Math.max(0, effectiveSubtotal - couponDiscount + shippingCost)
+
+  async function handleApplyCoupon() {
+    const code = couponInput.trim().toUpperCase()
+    if (!code) {
+      setAppliedCoupon('')
+      setCouponDiscount(0)
+      setQuotedShipping(null)
+      return
+    }
+    setApplyingCoupon(true)
+    try {
+      const cleanPin = /^\d{6}$/.test(formData.pincode.trim()) ? formData.pincode.trim() : undefined
+      const res = await fetch('/api/cart/quote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: items.map((i) => ({ slug: i.slug, qty: i.qty })),
+          pincode: cleanPin,
+          couponCode: code,
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as {
+        discountAmount?: number
+        shippingFee?: number
+        couponCode?: string
+        couponError?: string
+        error?: string
+      } | null
+      if (!res.ok) {
+        toast.error(data?.error || 'Could not validate coupon right now.')
+        return
+      }
+      if (data?.couponError) {
+        toast.error(data.couponError)
+        setAppliedCoupon('')
+        setCouponDiscount(0)
+        return
+      }
+      setAppliedCoupon(data?.couponCode || code)
+      setCouponDiscount(data?.discountAmount ?? 0)
+      if (typeof data?.shippingFee === 'number') setQuotedShipping(data.shippingFee)
+      toast.success(`Coupon ${code} applied!`)
+    } finally {
+      setApplyingCoupon(false)
+    }
+  }
+
+  const hasUnavailableItem = items.some((it) => {
+    const live = liveCatalog[it.slug]
+    if (!live) return false
+    if (!live.inStock) return true
+    return live.stockQuantity > 0 && it.qty > live.stockQuantity
   })
 
   function applySavedAddress(addr: SavedAddress) {
@@ -47,17 +166,20 @@ export function CheckoutClient({
     }))
   }
 
-  const handlePlaceOrder = async () => {
+  const handlePlaceOrder = async (bypassAuthCheck = false) => {
     if (items.length === 0) {
       toast.error('Your cart is empty')
       return
     }
-
-    if (!session) {
+    if (!agreedTerms) {
+      toast.error('Please accept the Terms & Conditions and Privacy Policy to continue.')
+      return
+    }
+    if (!isVerified && !bypassAuthCheck) {
+      setPendingSubmitOnAuth(true)
       setAuthModalOpen(true)
       return
     }
-
     if (formData.name.trim().length < 2) {
       toast.error('Please enter recipient / full name')
       return
@@ -84,32 +206,104 @@ export function CheckoutClient({
       .join(' ')
       .slice(0, 500)
 
+    const customerPayload = {
+      name: formData.name.trim(),
+      address: formData.address.trim(),
+      city: formData.city.trim(),
+      pincode: formData.pincode.trim(),
+      notes: combinedNotes,
+    }
+
     setLoading(true)
     try {
+      if (razorpayEnabled) {
+        const sdkLoaded = await loadRazorpayScript()
+        if (!sdkLoaded) {
+          toast.error('Could not load Razorpay checkout. Please try again.')
+          return
+        }
+      }
+
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? `chk_${crypto.randomUUID()}`
+          : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items,
-          customer: {
-            name: formData.name.trim(),
-            address: formData.address.trim(),
-            city: formData.city.trim(),
-            pincode: formData.pincode.trim(),
-            notes: combinedNotes,
-          },
+          items: items.map((it) => ({ slug: it.slug, qty: it.qty })),
+          customer: customerPayload,
+          ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
+          substitutionPreference,
+          personalisation: formData.notes.trim() ? { giftNote: formData.notes.trim().slice(0, 250) } : undefined,
+          paymentMethod: razorpayEnabled ? 'razorpay' : 'prepaid-whatsapp',
+          idempotencyKey,
         }),
       })
 
-      if (res.ok) {
-        const { orderNumber } = (await res.json()) as { orderNumber: string }
-        clear()
-        toast.success('Order reserved! Complete prepaid UPI confirmation on the next screen.')
-        router.push(`/account?order=${encodeURIComponent(orderNumber)}`)
-      } else {
-        const errBody = await res.json().catch(() => null)
-        toast.error(errBody?.error || 'Failed to place order. Please check your details.')
+      const data = (await res.json().catch(() => null)) as {
+        orderNumber?: string
+        error?: string
+        razorpay?: {
+          keyId: string
+          orderId: string
+          amountPaise: number
+          currency: string
+        } | null
+      } | null
+
+      if (!res.ok || !data?.orderNumber) {
+        toast.error(data?.error || 'Failed to place order. Please check your details.')
+        return
       }
+
+      if (razorpayEnabled && data.razorpay?.orderId) {
+        const RazorpayCtor = (window as unknown as { Razorpay: RazorpayConstructor }).Razorpay
+        const rzp = new RazorpayCtor({
+          key: data.razorpay.keyId,
+          amount: data.razorpay.amountPaise,
+          currency: data.razorpay.currency,
+          name: 'Bloom Blossom',
+          description: `Order #${data.orderNumber}`,
+          order_id: data.razorpay.orderId,
+          prefill: {
+            name: customerPayload.name,
+            contact: session?.phone ?? undefined,
+          },
+          theme: { color: '#121212' },
+          handler: async (paymentResp) => {
+            const verifyRes = await fetch('/api/payments/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderNumber: data.orderNumber,
+                ...paymentResp,
+              }),
+            })
+            if (verifyRes.ok) {
+              clear()
+              toast.success('Payment verified and order confirmed!')
+              router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
+            } else {
+              toast.error('Payment verification pending. Check your order history.')
+              router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
+            }
+          },
+          modal: {
+            ondismiss: () => {
+              toast.info('Payment paused. Your reserved order is visible under My Account.')
+            },
+          },
+        })
+        rzp.open()
+        return
+      }
+
+      clear()
+      toast.success('Order reserved! Complete prepaid UPI confirmation on the next screen.')
+      router.push(`/account?order=${encodeURIComponent(data.orderNumber)}`)
     } catch (err) {
       console.error(err)
       toast.error('Something went wrong. Please try again.')
@@ -137,6 +331,44 @@ export function CheckoutClient({
     <>
       <div className="grid gap-10 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
+          {/* Customer verification & autofill status bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-border bg-white p-4">
+            {isVerified ? (
+              <>
+                <div className="flex items-center gap-2 text-xs text-foreground">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                  <span>
+                    Mobile verified:{' '}
+                    <strong className="font-semibold">{session?.phone || 'Active session'}</strong>
+                  </span>
+                </div>
+                <Link
+                  href="/account"
+                  className="text-xs font-semibold text-plum hover:underline"
+                >
+                  Manage addresses →
+                </Link>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Smartphone className="h-4 w-4 text-plum" />
+                  <span>Verify mobile with OTP to autofill saved delivery addresses</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSubmitOnAuth(false)
+                    setAuthModalOpen(true)
+                  }}
+                  className="rounded-full border border-foreground px-4 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
+                >
+                  Sign in with OTP
+                </button>
+              </>
+            )}
+          </div>
+
           {savedAddresses.length > 0 && (
             <div className="border border-border bg-blush-soft p-4">
               <p className="text-xs font-bold uppercase tracking-wide text-plum">
@@ -164,12 +396,14 @@ export function CheckoutClient({
             <h2 className="mb-4 text-xl font-medium text-foreground">Delivery Details</h2>
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-name" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Full Name *
                 </label>
                 <input
+                  id="checkout-name"
                   type="text"
                   required
+                  autoComplete="name"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Recipient or sender full name"
@@ -177,12 +411,14 @@ export function CheckoutClient({
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-address" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Full Address &amp; Landmark *
                 </label>
                 <input
+                  id="checkout-address"
                   type="text"
                   required
+                  autoComplete="street-address"
                   value={formData.address}
                   onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   placeholder="House/Flat no., building, street, landmark"
@@ -191,26 +427,30 @@ export function CheckoutClient({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  <label htmlFor="checkout-city" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                     City *
                   </label>
                   <input
+                    id="checkout-city"
                     type="text"
                     required
+                    autoComplete="address-level2"
                     value={formData.city}
                     onChange={(e) => setFormData({ ...formData, city: e.target.value })}
                     className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  <label htmlFor="checkout-pincode" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                     6-Digit Pincode *
                   </label>
                   <input
+                    id="checkout-pincode"
                     type="text"
                     required
                     maxLength={6}
                     inputMode="numeric"
+                    autoComplete="postal-code"
                     value={formData.pincode}
                     onChange={(e) =>
                       setFormData({ ...formData, pincode: e.target.value.replace(/\D/g, '') })
@@ -221,10 +461,11 @@ export function CheckoutClient({
                 </div>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                <label htmlFor="checkout-notes" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
                   Gift Card Message &amp; Delivery Slot Notes (Optional)
                 </label>
                 <textarea
+                  id="checkout-notes"
                   rows={3}
                   value={formData.notes}
                   onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
@@ -240,13 +481,20 @@ export function CheckoutClient({
           <div className="border border-border bg-blush-soft p-6 md:p-7">
             <h2 className="mb-5 text-xl font-medium text-foreground">Order Summary</h2>
             <ul className="mb-5 flex flex-col gap-4 border-b border-border pb-5">
-              {items.map((item) => (
+              {items.map((item) => {
+                const live = liveCatalog[item.slug]
+                const soldOut = live ? !live.inStock : false
+                const overStock =
+                  live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false
+                const livePrice = live?.price ?? item.price
+                return (
                 <li key={item.slug} className="flex gap-3.5">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-border bg-white">
                     <Image
                       src={item.image || '/products/red-rose-bouquet.png'}
                       alt={item.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(item.image)}
                       sizes="64px"
                       className="object-cover"
                     />
@@ -256,51 +504,130 @@ export function CheckoutClient({
                       {item.name}
                     </span>
                     <span className="mt-1 text-xs text-muted-foreground">Qty: {item.qty}</span>
+                    {(soldOut || overStock) && (
+                      <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-sale">
+                        <span>
+                          {soldOut
+                            ? 'Sold out'
+                            : `Only ${live?.stockQuantity} left`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.slug)}
+                          className="underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center text-sm font-bold text-foreground">
-                    {formatPrice(item.price * item.qty)}
+                    {formatPrice(livePrice * item.qty)}
                   </div>
                 </li>
-              ))}
+                )
+              })}
             </ul>
+
+            {couponsEnabled && (
+              <div className="mb-4 flex gap-2 border-b border-border pb-4">
+                <label htmlFor="checkout-coupon" className="sr-only">
+                  Coupon code
+                </label>
+                <div className="relative flex-1">
+                  <Tag className="pointer-events-none absolute left-2.5 top-3 h-3.5 w-3.5 text-muted-foreground" />
+                  <input
+                    id="checkout-coupon"
+                    type="text"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    placeholder="Have a coupon code?"
+                    className="h-9 w-full border border-border bg-white pl-8 pr-2.5 text-xs uppercase outline-none focus:border-foreground"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleApplyCoupon}
+                  disabled={applyingCoupon}
+                  className="h-9 rounded-full border border-foreground px-4 text-xs font-medium text-foreground hover:bg-foreground hover:text-white disabled:opacity-50"
+                >
+                  {applyingCoupon ? '...' : appliedCoupon ? 'Update' : 'Apply'}
+                </button>
+              </div>
+            )}
 
             <div className="space-y-2 border-b border-border pb-4 text-xs text-foreground/80">
               <div className="flex justify-between">
                 <span>Items Subtotal</span>
-                <span className="font-semibold text-foreground">{formatPrice(subtotal)}</span>
+                <span className="font-semibold text-foreground">{formatPrice(effectiveSubtotal)}</span>
               </div>
+              {couponDiscount > 0 && (
+                <div className="flex justify-between text-emerald-700">
+                  <span>Coupon Discount ({appliedCoupon})</span>
+                  <span className="font-semibold">-{formatPrice(couponDiscount)}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Delivery Charges</span>
-                <span>Confirmed via WhatsApp by pincode</span>
+                <span>
+                  {deliveryFee > 0
+                    ? shippingCost === 0
+                      ? 'Free (threshold met)'
+                      : formatPrice(shippingCost)
+                    : 'Confirmed via WhatsApp by pincode'}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Payment Method</span>
-                <span className="font-bold text-plum">Prepaid Only (UPI / WhatsApp)</span>
+                <span className="font-bold text-plum">
+                  {razorpayEnabled
+                    ? 'Prepaid Online (UPI / Cards / NetBanking)'
+                    : 'Prepaid Only (UPI / WhatsApp)'}
+                </span>
               </div>
             </div>
 
             <div className="my-4 flex items-baseline justify-between text-base font-bold text-foreground">
-              <span>Items Total</span>
-              <span className="text-lg text-sale">{formatPrice(subtotal)}</span>
+              <span>Total Payable</span>
+              <span className="text-lg text-sale">{formatPrice(orderTotal)}</span>
             </div>
 
             <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
               <span>
-                No Cash on Delivery. Crafting begins once prepaid payment is confirmed with our
-                Thane studio.
+                No Cash on Delivery. Crafting begins once prepaid payment is verified.
               </span>
+            </div>
+
+            <div className="mb-3">
+              <Checkbox id="checkout-terms" checked={agreedTerms} onCheckedChange={setAgreedTerms}>
+                I accept the{' '}
+                <Link href="/policies/terms-and-conditions" className="font-medium text-plum underline">
+                  Terms &amp; Conditions
+                </Link>
+                ,{' '}
+                <Link href="/policies/privacy-policy" className="font-medium text-plum underline">
+                  Privacy Policy
+                </Link>
+                , and handmade substitution guidelines.
+              </Checkbox>
             </div>
 
             <button
               type="button"
-              onClick={handlePlaceOrder}
-              disabled={loading}
+              onClick={() => void handlePlaceOrder()}
+              disabled={loading || hasUnavailableItem || !agreedTerms}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
-              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Confirm Prepaid Order'}
+              {loading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : razorpayEnabled ? (
+                `Pay ${formatPrice(orderTotal)} Now`
+              ) : (
+                'Confirm Prepaid Order'
+              )}
             </button>
-            {!session && (
+            {!isVerified && (
               <p className="mt-3 text-center text-xs text-muted-foreground">
                 Verify your phone number via OTP to save your order and view order status.
               </p>
@@ -312,8 +639,20 @@ export function CheckoutClient({
       {authModalOpen && (
         <AuthModal
           isOpen={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
-          onSuccess={handlePlaceOrder}
+          onClose={() => {
+            setAuthModalOpen(false)
+            setPendingSubmitOnAuth(false)
+          }}
+          onSuccess={() => {
+            setIsVerified(true)
+            setAuthModalOpen(false)
+            const shouldSubmit = pendingSubmitOnAuth
+            setPendingSubmitOnAuth(false)
+            router.refresh()
+            if (shouldSubmit) {
+              void handlePlaceOrder(true)
+            }
+          }}
         />
       )}
     </>

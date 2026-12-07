@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation"
 import { headers } from "next/headers"
 import { checkPassword, createSession, destroySession } from "@/backend/auth/admin-auth"
-import { distributedRateLimit, getClientIp } from "@/backend/security/rate-limit"
+import { getClientIp, rateLimit, getRemainingTime } from "@/backend/security/rate-limit"
 
 export type LoginState = { error?: string }
 
@@ -12,9 +12,12 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   const ip = getClientIp(reqHeaders)
   const identifier = `admin_login_${ip}`
 
-  const rl = await distributedRateLimit(identifier, 5, 5 * 60 * 1000)
-  if (!rl.allowed) {
-    return { error: `Too many login attempts. Please try again in ${rl.remainingSeconds} seconds.` }
+  if (!rateLimit(identifier, 5, 5 * 60 * 1000)) { // 5 attempts per 5 minutes per IP
+    const remaining = getRemainingTime(identifier)
+    return { error: `Too many login attempts. Please try again in ${remaining} seconds.` }
+  }
+  if (!rateLimit('admin_login_global', 25, 10 * 60 * 1000)) { // Global spray guard
+    return { error: 'Too many failed login attempts across the admin portal. Please wait a few minutes.' }
   }
 
   const password = String(formData.get("password") ?? "")

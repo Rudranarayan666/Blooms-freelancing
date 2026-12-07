@@ -20,6 +20,7 @@ export type Product = {
   availability: Availability
   bestSeller?: boolean
   inStock?: boolean
+  active?: boolean
   stockQuantity?: number
   trackInventory?: boolean
   lowStockThreshold?: number

@@ -1,7 +1,7 @@
-import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Assistant } from 'next/font/google'
 import { Toaster } from '@/frontend/components/ui/sonner'
+import { CookieConsentManager } from '@/frontend/components/shared/cookie-consent'
 import { CartProvider } from '@/frontend/features/cart/cart-context'
 import { CartDrawerHost } from '@/frontend/features/cart/components/cart-drawer-host'
 import { WishlistProvider } from '@/frontend/features/wishlist/wishlist-context'
@@ -15,8 +15,14 @@ const assistant = Assistant({
   display: 'swap',
 })
 
+const siteOrigin =
+  process.env.NEXT_PUBLIC_APP_URL ||
+  process.env.RENDER_EXTERNAL_URL ||
+  process.env.CF_PAGES_URL ||
+  'https://bloomblossom.in'
+
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://blossomblooms.vercel.app'),
+  metadataBase: new URL(siteOrigin),
   title: 'Bloom Blossom — Handmade Bouquets, Hampers & Personalised Gifts',
   description:
     'Handmade bouquets, gift hampers, chocolate combos, and personalised gifts for birthdays, anniversaries, proposals, and every moment worth celebrating. Handcrafted in Thane, India.',
@@ -58,7 +64,7 @@ export default function RootLayout({
           </WishlistProvider>
         </CartProvider>
         <Toaster position="top-center" />
-        {process.env.NODE_ENV === 'production' && <Analytics />}
+        <CookieConsentManager />
       </body>
     </html>
   )

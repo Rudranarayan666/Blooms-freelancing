@@ -7,10 +7,18 @@ import { getClientIp } from '@/backend/security/rate-limit'
 import { CATALOG_CACHE_TAGS } from '@/backend/catalog/catalog-service'
 import { SETTINGS_CACHE_TAG } from '@/backend/catalog/pricing-service'
 import {
+  cloneProductBySlug,
+  pushOrderToShiprocketService,
+  quickUpdateProductBySlug,
   removeCategoryBySlug,
+  removeOrderByNumber,
   removeProductBySlug,
+  reorderCategoriesInOrder,
   seedCatalogAction,
+  setOrderFulfillment,
+  setOrderPaid,
   setOrderStatus,
+  syncOrderShiprocketTrackingService,
   upsertCategoryFromForm,
   upsertProductFromForm,
   upsertSiteContentFromForm,
@@ -145,6 +153,111 @@ export async function runSeed(): Promise<ActionResult> {
     updateTag(CATALOG_CACHE_TAGS.categories)
     updateTag(SETTINGS_CACHE_TAG)
     revalidateStore()
+  }
+  return res
+}
+
+export async function quickUpdateProduct(
+  slug: string,
+  patch: { inStock?: boolean; bestSeller?: boolean; active?: boolean },
+): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await quickUpdateProductBySlug(slug, patch)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+    revalidatePath(`/product/${slug}`)
+  }
+  return res
+}
+
+export async function cloneProduct(slug: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await cloneProductBySlug(slug)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+  }
+  return res
+}
+
+export async function reorderCategories(orderedSlugs: string[]): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await reorderCategoriesInOrder(orderedSlugs)
+  if (res.ok) {
+    updateTag(CATALOG_CACHE_TAGS.categories)
+    revalidateStore()
+  }
+  return res
+}
+
+export async function markOrderPaid(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await setOrderPaid(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function deleteOrder(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await removeOrderByNumber(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function updateOrderFulfillment(formData: FormData): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const orderNumber = String(formData.get('orderNumber') || '').trim()
+  if (!orderNumber) return { ok: false, message: 'Missing order number.' }
+  const res = await setOrderFulfillment(orderNumber, {
+    paymentStatus: formData.get('paymentStatus') || undefined,
+    courierName: formData.get('courierName') || '',
+    awbCode: formData.get('awbCode') || '',
+    trackingUrl: formData.get('trackingUrl') || '',
+    substitutionNote: formData.get('substitutionNote') || '',
+  })
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function pushOrderToShiprocket(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await pushOrderToShiprocketService(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+  }
+  return res
+}
+
+export async function syncOrderShiprocketTracking(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  const res = await syncOrderShiprocketTrackingService(orderNumber)
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/account')
   }
   return res
 }

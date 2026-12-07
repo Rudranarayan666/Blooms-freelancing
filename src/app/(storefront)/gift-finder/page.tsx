@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
 import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
+import { PageHero } from '@/frontend/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { GiftFinderClient } from '@/frontend/features/catalog/components/gift-finder-client'
-import { getProducts } from '@/backend/catalog/catalog-service'
+import { getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 
 export const metadata: Metadata = {
   title: 'Gift Finder — Bloom Blossom',
@@ -14,33 +15,27 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 export default async function GiftFinderPage() {
-  const products = await getProducts()
+  const [products, content] = await Promise.all([getProducts(), getSiteContent()])
 
   return (
     <>
       <SiteHeader />
-      <main className="bg-blush/50">
-        <section className="bg-blush py-8 md:py-11">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              GUIDED SELECTION
-            </span>
-            <h1 className="mt-1 text-2xl font-normal tracking-tight text-foreground sm:text-3xl">
-              Help me choose a gift
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-muted-foreground sm:text-[15px]">
-              Pick the occasion, recipient, and budget — see real in-stock bouquets and hampers
-              matched right away.
-            </p>
-          </div>
-        </section>
+      <main id="main-content" className="bg-blush/50">
+        <PageHero
+          eyebrow="GUIDED SELECTION"
+          title="Help me choose a gift"
+          description="Pick the occasion, recipient, and budget — see real in-stock bouquets and hampers matched right away."
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Gift Finder' }]}
+        />
 
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <GiftFinderClient products={products} />
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

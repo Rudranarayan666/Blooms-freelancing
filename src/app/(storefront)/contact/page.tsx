@@ -5,11 +5,14 @@ import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
 import { ContactForm } from '@/frontend/features/contact/components/contact-form'
 import { MapEmbed } from '@/frontend/components/shared/map-embed'
+import { PageHero } from '@/frontend/components/shared/page-hero'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { getSiteContent } from '@/backend/catalog/catalog-service'
+
+export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Contact Us — Bloom Blossom',
@@ -37,28 +40,20 @@ export default async function ContactPage() {
       icon: MapPin,
       label: 'Thane boutique',
       value: content.contactAddress,
-      href: site.mapsUrl,
+      href: content.mapsUrl || site.mapsUrl,
     },
   ]
 
   return (
     <>
       <SiteHeader />
-      <main className="bg-white">
-        <section className="bg-blush py-8 md:py-12">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              CONTACT STUDIO
-            </span>
-            <h1 className="mt-1.5 text-2xl font-normal tracking-tight text-foreground sm:text-4xl">
-              Let&apos;s craft something unforgettable
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-[15px]">
-              Same-day flower bouquets across Mumbai &amp; Thane, or pan-India gift hampers.
-              Message us directly and we will help you pick or customise your order.
-            </p>
-          </div>
-        </section>
+      <main id="main-content" className="bg-white">
+        <PageHero
+          eyebrow="CONTACT STUDIO"
+          title="Let's craft something unforgettable"
+          description="Same-day flower bouquets across Mumbai & Thane, or pan-India gift hampers. Message us directly and we will help you pick or customise your order."
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Contact' }]}
+        />
 
         <section className="mx-auto max-w-[1280px] px-3 py-10 sm:px-6 md:py-14 lg:px-10">
           <div className="grid gap-10 lg:grid-cols-12">
@@ -68,7 +63,7 @@ export default async function ContactPage() {
                 Opens a pre-filled WhatsApp message directly with our boutique team.
               </p>
               <div className="mt-6">
-                <ContactForm />
+                <ContactForm studioPhone={content.contactPhone} />
               </div>
             </div>
 
@@ -101,7 +96,7 @@ export default async function ContactPage() {
                 </ul>
 
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, content.contactPhone)}
                   target="_blank"
                   rel="noreferrer"
                   className="mt-6 inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-transform hover:scale-[1.01]"
@@ -112,7 +107,7 @@ export default async function ContactPage() {
 
                 <div className="mt-5 flex items-center gap-2.5">
                   <Link
-                    href={site.socials.instagram}
+                    href={content.instagramUrl || site.socials.instagram}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Instagram"
@@ -121,7 +116,7 @@ export default async function ContactPage() {
                     <InstagramIcon className="h-4 w-4" />
                   </Link>
                   <Link
-                    href={site.socials.youtube}
+                    href={content.youtubeUrl || site.socials.youtube}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="YouTube"
@@ -133,14 +128,16 @@ export default async function ContactPage() {
               </div>
 
               <div className="overflow-hidden border border-border">
-                <MapEmbed className="h-64" />
+                <MapEmbed src={content.mapEmbedUrl} className="h-64" />
               </div>
             </div>
           </div>
         </section>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

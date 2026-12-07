@@ -10,14 +10,29 @@ export function isAllowedOrigin(req: Request): boolean {
     return false
   }
 
-  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host'))?.toLowerCase()
+  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host'))?.split(',')[0]?.trim().toLowerCase()
+  const allowedHosts = new Set<string>()
+  if (host) allowedHosts.add(host)
+  for (const envUrl of [
+    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.RENDER_EXTERNAL_URL,
+    process.env.CF_PAGES_URL,
+  ]) {
+    const trimmed = envUrl?.trim()
+    if (!trimmed) continue
+    try {
+      allowedHosts.add(new URL(trimmed).host.toLowerCase())
+    } catch {
+      // ignore invalid URL
+    }
+  }
   const origin = req.headers.get('origin')
 
   if (origin) {
-    if (origin === 'null' || !host) return false
+    if (origin === 'null' || allowedHosts.size === 0) return false
     try {
       const parsed = new URL(origin)
-      if (parsed.host.toLowerCase() !== host) return false
+      if (!allowedHosts.has(parsed.host.toLowerCase())) return false
       const proto = req.headers.get('x-forwarded-proto')?.toLowerCase()
       const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
       if (process.env.NODE_ENV === 'production' && !isLocalhost && proto === 'https' && parsed.protocol !== 'https:') {
@@ -31,10 +46,10 @@ export function isAllowedOrigin(req: Request): boolean {
 
   const referer = req.headers.get('referer')
   if (referer) {
-    if (!host) return false
+    if (allowedHosts.size === 0) return false
     try {
       const parsed = new URL(referer)
-      return parsed.host.toLowerCase() === host
+      return allowedHosts.has(parsed.host.toLowerCase())
     } catch {
       return false
     }

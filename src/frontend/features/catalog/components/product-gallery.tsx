@@ -1,14 +1,24 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
 
 export function ProductGallery({ images, name }: { images: string[]; name: string }) {
   const gallery = images.length > 0 ? images : ['/products/red-rose-bouquet.png']
   const [active, setActive] = useState(0)
   const [zoomed, setZoomed] = useState(false)
+
+  useEffect(() => {
+    if (!zoomed) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomed(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [zoomed])
 
   function prev() {
     setActive((a) => (a - 1 + gallery.length) % gallery.length)
@@ -26,6 +36,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
           alt={name}
           fill
           priority
+          unoptimized={isUnoptimizedImageSrc(gallery[active])}
           fetchPriority="high"
           sizes="(max-width: 1024px) 100vw, 55vw"
           className="object-cover transition-opacity duration-200"
@@ -97,6 +108,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
                 alt={`${name} thumbnail ${i + 1}`}
                 fill
                 loading="lazy"
+                unoptimized={isUnoptimizedImageSrc(img)}
                 sizes="80px"
                 className="object-cover"
               />
@@ -130,6 +142,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
               src={gallery[active]}
               alt={name}
               fill
+              unoptimized={isUnoptimizedImageSrc(gallery[active])}
               sizes="(max-width: 768px) 95vw, 600px"
               className="object-contain"
             />

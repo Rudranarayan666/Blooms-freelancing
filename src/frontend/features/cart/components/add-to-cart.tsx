@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, Minus, Plus, Sparkles } from 'lucide-react'
 import { useCart } from '../cart-context'
+import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
 
@@ -11,13 +12,30 @@ type AddToCartProps = {
   slug: string
   name: string
   price: number
+  originalPrice?: number
   image: string
+  maxQty?: number
 }
 
-export function AddToCart({ slug, name, price, image }: AddToCartProps) {
+export function AddToCart({
+  slug,
+  name,
+  price,
+  originalPrice,
+  image,
+  maxQty = 50,
+}: AddToCartProps) {
   const router = useRouter()
-  const { addItem, close, isOpen: cartOpen, giftNote, setGiftNote, substitutionPreference, setSubstitutionPreference } =
-    useCart()
+  const {
+    addItem,
+    close,
+    isOpen: cartOpen,
+    giftNote,
+    setGiftNote,
+    substitutionPreference,
+    setSubstitutionPreference,
+  } = useCart()
+  const { isOpen: wishlistOpen } = useWishlist()
   const [qty, setQty] = useState(1)
   const [noteOpen, setNoteOpen] = useState(false)
   const [justAdded, setJustAdded] = useState(false)
@@ -29,22 +47,27 @@ export function AddToCart({ slug, name, price, image }: AddToCartProps) {
     if (!target || typeof IntersectionObserver === 'undefined') return
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setShowStickyMobile(!entry.isIntersecting && entry.boundingClientRect.top < 0)
+        const visible = !entry.isIntersecting && entry.boundingClientRect.top < 0
+        setShowStickyMobile(visible)
+        window.dispatchEvent(new CustomEvent('bb-sticky-atc', { detail: visible }))
       },
       { threshold: 0 },
     )
     observer.observe(target)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      window.dispatchEvent(new CustomEvent('bb-sticky-atc', { detail: false }))
+    }
   }, [])
 
   function handleAdd() {
-    addItem({ slug, name, price, image }, qty)
+    addItem({ slug, name, price, originalPrice, image }, qty)
     setJustAdded(true)
     setTimeout(() => setJustAdded(false), 1200)
   }
 
   function handleBuyNow() {
-    addItem({ slug, name, price, image }, qty)
+    addItem({ slug, name, price, originalPrice, image }, qty)
     close()
     router.push('/checkout')
   }
@@ -69,9 +92,10 @@ export function AddToCart({ slug, name, price, image }: AddToCartProps) {
           </span>
           <button
             type="button"
-            onClick={() => setQty((q) => q + 1)}
+            disabled={qty >= maxQty}
+            onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
             aria-label="Increase quantity"
-            className="flex h-full w-11 items-center justify-center text-foreground transition-colors hover:bg-blush-soft"
+            className="flex h-full w-11 items-center justify-center text-foreground transition-colors hover:bg-blush-soft disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
           </button>
@@ -175,7 +199,7 @@ export function AddToCart({ slug, name, price, image }: AddToCartProps) {
       </div>
 
       {/* Mobile Sticky Add-to-Cart Bar */}
-      {showStickyMobile && !cartOpen && (
+      {showStickyMobile && !cartOpen && !wishlistOpen && (
         <div className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-border bg-white/95 px-3 py-2.5 shadow-soft-lg backdrop-blur-sm md:hidden">
           <div className="min-w-0">
             <p className="truncate text-xs font-bold text-foreground">{name}</p>

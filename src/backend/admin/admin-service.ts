@@ -4,9 +4,16 @@ import { CategoryModel, ProductModel, SiteContentModel } from '@/backend/databas
 import { isDbEnabled } from '@/backend/config/env'
 import { uploadImage } from '@/backend/media/cloudinary'
 import { seedDatabase } from '@/backend/database/seed/seed-service'
-import { isSafeImageSource, orderStatusSchema } from '@/backend/validation/schemas'
+import { isSafeImageSource, orderFulfillmentSchema, orderStatusSchema } from '@/backend/validation/schemas'
+import { defaultSiteContent } from '@/backend/database/seed/catalog-data'
 import { updateOrderStatusChecked } from '@/backend/orders/order-service'
 import { logAdminAction } from '@/backend/admin/audit-service'
+import {
+  approveOrderForDispatch,
+  createAndDispatchShiprocketShipment,
+  syncShipmentTracking,
+} from '@/backend/shipping/shipment-service'
+import { OrderModel } from '@/backend/database/models'
 import type { OrderStatus } from '@/shared/types/order'
 
 export type ActionResult = { ok: boolean; message: string; slug?: string }
@@ -255,17 +262,85 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       rawBanners.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/banners') : img)),
     )
 
+    const existing = await SiteContentModel.findOne({ key: 'site' }).select('value').lean<{ value?: Record<string, unknown> }>()
+    const prev = existing?.value ?? {}
+
+    const rawHeroImg = String(formData.get('heroImage') || '').trim()
+    if (rawHeroImg && !isSafeImageSource(rawHeroImg)) {
+      return { ok: false, message: 'Hero image is invalid or exceeds 5MB (JPG, PNG, WebP only).' }
+    }
+    const heroImage = rawHeroImg
+      ? rawHeroImg.startsWith('data:')
+        ? await uploadImage(rawHeroImg, 'bloom-blossom/banners')
+        : rawHeroImg
+      : String(prev.heroImage || defaultSiteContent.heroImage || '/products/studio.png')
+
+    const announcementHighlights = String(formData.get('announcementHighlights') || '')
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8)
+
+    const trustPillars = [0, 1, 2]
+      .map((idx) => ({
+        title: String(formData.get(`trustTitle${idx}`) || '').trim().slice(0, 100),
+        body: String(formData.get(`trustBody${idx}`) || '').trim().slice(0, 300),
+      }))
+      .filter((item) => item.title && item.body)
+
+    const aboutHighlights = [0, 1, 2]
+      .map((idx) => ({
+        title: String(formData.get(`aboutCardTitle${idx}`) || '').trim().slice(0, 100),
+        body: String(formData.get(`aboutCardBody${idx}`) || '').trim().slice(0, 300),
+      }))
+      .filter((item) => item.title && item.body)
+
+    const policyOverridesRaw = String(formData.get('policyOverridesJson') || '').trim()
+    let policyOverrides = prev.policyOverrides ?? []
+    if (policyOverridesRaw) {
+      try {
+        const parsed = JSON.parse(policyOverridesRaw)
+        if (Array.isArray(parsed)) {
+          policyOverrides = parsed
+            .map((p) => ({
+              slug: String(p?.slug || '').trim().slice(0, 80),
+              title: String(p?.title || '').trim().slice(0, 120),
+              body: String(p?.body || '').trim().slice(0, 8000),
+            }))
+            .filter((p) => p.slug && p.body)
+        }
+      } catch {
+        return { ok: false, message: 'Invalid policy overrides format.' }
+      }
+    }
+
     const value = {
-      heroHeadline: String(formData.get('heroHeadline') || ''),
-      heroSubtext: String(formData.get('heroSubtext') || ''),
-      aboutTitle: String(formData.get('aboutTitle') || ''),
-      aboutBody: String(formData.get('aboutBody') || ''),
-      announcement: String(formData.get('announcement') || ''),
+      ...defaultSiteContent,
+      ...prev,
+      heroHeadline: String(formData.get('heroHeadline') || prev.heroHeadline || defaultSiteContent.heroHeadline),
+      heroSubtext: String(formData.get('heroSubtext') || prev.heroSubtext || defaultSiteContent.heroSubtext),
+      heroImage,
+      aboutTitle: String(formData.get('aboutTitle') || prev.aboutTitle || defaultSiteContent.aboutTitle),
+      aboutBody: String(formData.get('aboutBody') || prev.aboutBody || defaultSiteContent.aboutBody),
+      announcement: String(formData.get('announcement') || prev.announcement || defaultSiteContent.announcement),
       announcementEnabled: formData.get('announcementEnabled') === 'true',
+      announcementHighlights:
+        announcementHighlights.length > 0 ? announcementHighlights : prev.announcementHighlights,
       banners,
-      contactPhone: String(formData.get('contactPhone') || ''),
-      contactEmail: String(formData.get('contactEmail') || ''),
-      contactAddress: String(formData.get('contactAddress') || ''),
+      contactPhone: String(formData.get('contactPhone') || prev.contactPhone || defaultSiteContent.contactPhone),
+      contactEmail: String(formData.get('contactEmail') || prev.contactEmail || defaultSiteContent.contactEmail),
+      contactAddress: String(formData.get('contactAddress') || prev.contactAddress || defaultSiteContent.contactAddress),
+      promiseTitle: String(formData.get('promiseTitle') || prev.promiseTitle || defaultSiteContent.promiseTitle || ''),
+      promiseBody: String(formData.get('promiseBody') || prev.promiseBody || defaultSiteContent.promiseBody || ''),
+      promiseFooter: String(formData.get('promiseFooter') || prev.promiseFooter || defaultSiteContent.promiseFooter || ''),
+      featuredSectionTitle: String(
+        formData.get('featuredSectionTitle') || prev.featuredSectionTitle || defaultSiteContent.featuredSectionTitle || '',
+      ),
+      showCollections: formData.get('showCollections') !== 'false',
+      showGiftDiscovery: formData.get('showGiftDiscovery') !== 'false',
+      ...(trustPillars.length > 0 ? { trustPillars } : {}),
+      ...(aboutHighlights.length > 0 ? { aboutHighlights } : {}),
+      policyOverrides,
     }
 
     await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })
@@ -316,5 +391,192 @@ export async function seedCatalogAction(): Promise<ActionResult> {
   } catch (error) {
     console.error('[admin] runSeed error:', error)
     return { ok: false, message: 'Seeding failed. Check your MongoDB connection.' }
+  }
+}
+
+export async function quickUpdateProductBySlug(
+  slug: string,
+  patch: { inStock?: boolean; bestSeller?: boolean; active?: boolean },
+): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const update: Record<string, boolean> = {}
+    if (typeof patch.inStock === 'boolean') update.inStock = patch.inStock
+    if (typeof patch.bestSeller === 'boolean') update.bestSeller = patch.bestSeller
+    if (typeof patch.active === 'boolean') update.active = patch.active
+    await ProductModel.updateOne({ slug }, { $set: update })
+    return { ok: true, message: 'Product updated.' }
+  } catch (error) {
+    console.error('[admin] quickUpdateProduct error:', error)
+    return { ok: false, message: 'Could not update product status.' }
+  }
+}
+
+export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const source = await ProductModel.findOne({ slug }).lean()
+    if (!source) return { ok: false, message: 'Source product not found.' }
+    const newSlug = `${source.slug}-copy-${Date.now().toString().slice(-4)}`
+    await ProductModel.create({
+      slug: newSlug,
+      name: `${source.name} (Copy)`,
+      price: source.price,
+      ...(source.originalPrice ? { originalPrice: source.originalPrice } : {}),
+      images: source.images ?? [],
+      categories: source.categories ?? [],
+      description: source.description ?? '',
+      productDetails: source.productDetails ?? [],
+      pleaseNote: source.pleaseNote ?? '',
+      inStock: source.inStock ?? true,
+      stockQuantity: source.stockQuantity ?? 0,
+      trackInventory: Boolean(source.trackInventory),
+      lowStockThreshold: source.lowStockThreshold ?? 3,
+      shippingType: source.shippingType ?? 'pan-india',
+      weightGrams: source.weightGrams ?? 500,
+      isHamperBase: Boolean(source.isHamperBase),
+      isHamperAddon: Boolean(source.isHamperAddon),
+      availability: source.availability ?? 'in-stock',
+      bestSeller: false,
+      active: true,
+    })
+    return { ok: true, message: `Duplicated as "${source.name} (Copy)".`, slug: newSlug }
+  } catch (error) {
+    console.error('[admin] cloneProduct error:', error)
+    return { ok: false, message: 'Failed to duplicate product.' }
+  }
+}
+
+export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    await Promise.all(
+      orderedSlugs.map((slug, idx) => CategoryModel.updateOne({ slug }, { $set: { order: idx } })),
+    )
+    return { ok: true, message: 'Category display order updated.' }
+  } catch (error) {
+    console.error('[admin] reorderCategories error:', error)
+    return { ok: false, message: 'Could not reorder categories.' }
+  }
+}
+
+export async function setOrderFulfillment(
+  orderNumber: string,
+  payload: Record<string, unknown>,
+): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  const parsed = orderFulfillmentSchema.safeParse(payload)
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message || 'Invalid fulfillment details.' }
+  }
+  try {
+    await connectToDatabase()
+    await OrderModel.updateOne(
+      { orderNumber },
+      {
+        $set: {
+          ...(parsed.data.paymentStatus ? { paymentStatus: parsed.data.paymentStatus } : {}),
+          courierName: parsed.data.courierName,
+          awbCode: parsed.data.awbCode,
+          trackingUrl: parsed.data.trackingUrl,
+          ...(parsed.data.substitutionNote
+            ? {
+                'substitutionRecord.note': parsed.data.substitutionNote,
+                'substitutionRecord.requested': true,
+                'substitutionRecord.updatedAt': new Date(),
+              }
+            : {}),
+        },
+      },
+    )
+    return { ok: true, message: 'Order payment & fulfillment updated.' }
+  } catch (error) {
+    console.error('[admin] setOrderFulfillment error:', error)
+    return { ok: false, message: 'Could not update fulfillment details.' }
+  }
+}
+
+export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    const order = await OrderModel.findOne({ orderNumber }).select('status').lean()
+    if (!order) return { ok: false, message: 'Order not found.' }
+    const nextStatus = order.status === 'pending' ? 'confirmed' : order.status
+    await OrderModel.updateOne(
+      { orderNumber },
+      { $set: { paymentStatus: 'paid', paidAt: new Date(), status: nextStatus } },
+    )
+    await logAdminAction({
+      action: 'order.markPaid',
+      entityType: 'order',
+      entityId: orderNumber,
+      summary: `Marked prepaid order #${orderNumber} as paid`,
+    })
+    return { ok: true, message: `Order #${orderNumber} marked paid.` }
+  } catch (error) {
+    console.error('[admin] setOrderPaid error:', error)
+    const msg = error instanceof Error ? error.message : 'Could not mark order as paid.'
+    return { ok: false, message: msg }
+  }
+}
+
+export async function removeOrderByNumber(orderNumber: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await connectToDatabase()
+    await OrderModel.deleteOne({ orderNumber })
+    return { ok: true, message: `Order #${orderNumber} deleted.` }
+  } catch (error) {
+    console.error('[admin] deleteOrder error:', error)
+    return { ok: false, message: 'Could not delete order.' }
+  }
+}
+
+export async function pushOrderToShiprocketService(orderNumber: string): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    await approveOrderForDispatch(orderNumber, 'admin-dashboard')
+    const shipment = await createAndDispatchShiprocketShipment({
+      orderNumber,
+      ip: 'admin-dashboard',
+    })
+    return {
+      ok: true,
+      message: `Shiprocket shipment synced (AWB: ${shipment.awbCode || 'created'}).`,
+    }
+  } catch (error) {
+    console.error('[admin] pushOrderToShiprocketService error:', error)
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : 'Could not push order to Shiprocket.',
+    }
+  }
+}
+
+export async function syncOrderShiprocketTrackingService(
+  orderNumber: string,
+): Promise<ActionResult> {
+  const disabled = requireDb()
+  if (disabled) return disabled
+  try {
+    const shipment = await syncShipmentTracking(orderNumber)
+    return { ok: true, message: `Synced Shiprocket status: ${shipment.status}` }
+  } catch (error) {
+    console.error('[admin] syncOrderShiprocketTrackingService error:', error)
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : 'Failed to sync Shiprocket tracking.',
+    }
   }
 }

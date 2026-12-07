@@ -267,6 +267,20 @@ export const siteSettingsUpdateSchema = z.object({
 
 export const orderStatusSchema = z.enum(ORDER_STATUSES as [string, ...string[]])
 
+export const orderFulfillmentSchema = z.object({
+  paymentStatus: z.enum(['pending', 'paid', 'failed', 'refunded']).optional(),
+  courierName: z.string().trim().max(80).optional().default(''),
+  awbCode: z.string().trim().max(80).optional().default(''),
+  trackingUrl: z
+    .string()
+    .trim()
+    .max(400)
+    .refine((v) => !v || /^https?:\/\//i.test(v), 'Tracking URL must start with http:// or https://')
+    .optional()
+    .default(''),
+  substitutionNote: z.string().trim().max(300).optional().default(''),
+})
+
 export const substitutionPreferenceSchema = z.enum(['confirm-whatsapp', 'artist-choice'])
 
 export const personalisationSchema = z.object({

@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
-  const productSlug = searchParams.get('productSlug')?.trim()
+  const productSlug = (searchParams.get('productSlug') || searchParams.get('slug') || '').trim()
   if (!productSlug) {
     return apiError('productSlug query parameter is required.', 400, 'MISSING_PRODUCT_SLUG')
   }
@@ -46,7 +46,15 @@ export async function POST(req: Request) {
     return apiError(bodyResult.error, bodyResult.status, 'INVALID_BODY')
   }
 
-  const parsed = reviewCreateSchema.safeParse(bodyResult.data)
+  const rawBody =
+    bodyResult.data && typeof bodyResult.data === 'object'
+      ? { ...(bodyResult.data as Record<string, unknown>) }
+      : {}
+  if (typeof rawBody.imageUrl === 'string' && rawBody.imageUrl.trim() && !Array.isArray(rawBody.images)) {
+    rawBody.images = [rawBody.imageUrl.trim()]
+  }
+
+  const parsed = reviewCreateSchema.safeParse(rawBody)
   if (!parsed.success) {
     return apiError(
       parsed.error.issues[0]?.message || 'Invalid review payload',
@@ -57,7 +65,11 @@ export async function POST(req: Request) {
 
   try {
     const profile = await getCustomerProfile(session.uid, session.phone)
-    const customerName = profile.name || session.name || 'Verified Customer'
+    const suppliedName =
+      typeof rawBody.customerName === 'string' && rawBody.customerName.trim().length >= 2
+        ? rawBody.customerName.trim().slice(0, 80)
+        : ''
+    const customerName = suppliedName || profile.name || session.name || 'Verified Customer'
     const review = await submitProductReview({
       uid: session.uid,
       customerName,

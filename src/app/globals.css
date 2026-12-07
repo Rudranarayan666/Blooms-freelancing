@@ -76,18 +76,18 @@
 
   --radius: 0.5rem;
 
-  /* Bold Petals-aligned retail tokens for Bloom Blossom */
+  /* WCAG AA compliant Bold Petals-aligned retail tokens for Bloom Blossom */
   --brand: #121212;
   --brand-dark: #000000;
   --blush: #f6ebf1;
   --blush-soft: #fdf4f7;
   --blush-banner: #f8dce8;
   --plum: #54263d;
-  --cta: #e5005a;
-  --cta-hover: #c4004d;
-  --sale: #e5005a;
+  --cta: #c8004e;
+  --cta-hover: #a60040;
+  --sale: #c8004e;
   --gold: #8c2d4f;
-  --whatsapp: #25d366;
+  --whatsapp: #128c7e;
   --bg-alt: #f6ebf1;
 }
 
@@ -101,6 +101,15 @@
   body {
     @apply bg-background text-foreground font-sans;
     overflow-x: clip;
+  }
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible,
+  summary:focus-visible {
+    outline: 2px solid var(--foreground);
+    outline-offset: 2px;
   }
 }
 

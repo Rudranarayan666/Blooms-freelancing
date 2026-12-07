@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Minus, Plus, Trash2, ShoppingBag, ShieldCheck, Truck } from 'lucide-react'
@@ -11,8 +12,17 @@ import {
   SheetFooter,
 } from '@/frontend/components/ui/sheet'
 import { useCart } from '../cart-context'
-import { formatPrice } from '@/frontend/lib/format'
+import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
+
+type LiveCatalogItem = {
+  name: string
+  price: number
+  originalPrice?: number
+  inStock: boolean
+  stockQuantity: number
+  image: string
+}
 
 export function CartDrawer() {
   const {
@@ -21,12 +31,62 @@ export function CartDrawer() {
     close,
     setQty,
     removeItem,
+    syncPrices,
     subtotal,
+    totalSavings,
     giftNote,
     setGiftNote,
     substitutionPreference,
     setSubstitutionPreference,
   } = useCart()
+
+  const [storeConfig, setStoreConfig] = useState<{
+    deliveryFee: number
+    freeDeliveryAbove: number
+    catalogBySlug: Record<string, LiveCatalogItem>
+  }>({
+    deliveryFee: 0,
+    freeDeliveryAbove: 999,
+    catalogBySlug: {},
+  })
+
+  useEffect(() => {
+    if (!isOpen) return
+    let cancelled = false
+    fetch('/api/store-config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return
+        setStoreConfig({
+          deliveryFee: Number(data.deliveryFee ?? 0),
+          freeDeliveryAbove: Number(data.freeDeliveryAbove ?? 999),
+          catalogBySlug: data.catalogBySlug ?? {},
+        })
+        if (data.catalogBySlug) {
+          syncPrices(data.catalogBySlug)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isOpen, syncPrices])
+
+  const shippingCost = computeShippingFee(
+    subtotal,
+    storeConfig.deliveryFee,
+    storeConfig.freeDeliveryAbove,
+  )
+  const amountToFreeDelivery =
+    storeConfig.deliveryFee > 0 && storeConfig.freeDeliveryAbove > 0
+      ? Math.max(0, storeConfig.freeDeliveryAbove - subtotal)
+      : 0
+  const hasStockIssue = items.some((it) => {
+    const live = storeConfig.catalogBySlug[it.slug]
+    if (!live) return false
+    if (!live.inStock) return true
+    return live.stockQuantity > 0 && it.qty > live.stockQuantity
+  })
 
   return (
     <Sheet open={isOpen} onOpenChange={(o) => (o ? null : close())}>
@@ -64,7 +124,6 @@ export function CartDrawer() {
           </div>
         ) : (
           <>
-            {/* Honest shipping & prepaid clarity banner */}
             <div className="mx-4 mt-4 rounded-lg border border-border bg-blush-soft px-4 py-3 text-xs leading-relaxed text-plum">
               <div className="flex items-start gap-2">
                 <Truck className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.6} />
@@ -73,8 +132,22 @@ export function CartDrawer() {
                     Handcrafted in Thane · Prepaid Only
                   </p>
                   <p className="mt-0.5 text-foreground/80">
-                    Fresh bouquets deliver within Mumbai &amp; Thane; hampers ship across India.
-                    Delivery fee (if any) is confirmed on WhatsApp before preparation.
+                    {storeConfig.deliveryFee > 0 ? (
+                      amountToFreeDelivery > 0 ? (
+                        <>
+                          Add <strong>{formatPrice(amountToFreeDelivery)}</strong> more to unlock{' '}
+                          <strong>FREE delivery</strong> (Orders above{' '}
+                          {formatPrice(storeConfig.freeDeliveryAbove)}).
+                        </>
+                      ) : (
+                        <>
+                          <strong>Free delivery unlocked!</strong> Fresh bouquets deliver across
+                          Mumbai &amp; Thane; hampers ship pan-India.
+                        </>
+                      )
+                    ) : (
+                      'Fresh bouquets deliver across Mumbai & Thane; delivery confirmed via WhatsApp by pincode.'
+                    )}
                   </p>
                 </div>
               </div>
@@ -87,7 +160,15 @@ export function CartDrawer() {
 
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <ul className="space-y-5">
-                {items.map((item) => (
+                {items.map((item) => {
+                  const live = storeConfig.catalogBySlug[item.slug]
+                  const isSoldOut = live ? !live.inStock : false
+                  const maxStock =
+                    live && live.stockQuantity > 0 ? live.stockQuantity : 50
+                  const exceedsStock =
+                    live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false
+
+                  return (
                   <li key={item.slug} className="flex gap-3.5">
                     <Link
                       href={`/product/${item.slug}`}
@@ -98,6 +179,7 @@ export function CartDrawer() {
                         src={item.image || '/products/red-rose-bouquet.png'}
                         alt={item.name}
                         fill
+                        unoptimized={isUnoptimizedImageSrc(item.image)}
                         sizes="80px"
                         className="object-cover"
                       />
@@ -117,9 +199,16 @@ export function CartDrawer() {
                         </span>
                       </div>
 
-                      <span className="mt-0.5 text-xs text-muted-foreground">
-                        {formatPrice(item.price)}
-                      </span>
+                      <div className="mt-0.5 flex items-baseline gap-2">
+                        <span className="text-xs font-semibold text-sale">
+                          {formatPrice(item.price)}
+                        </span>
+                        {item.originalPrice && item.originalPrice > item.price && (
+                          <span className="text-[11px] text-[#767676] line-through">
+                            {formatPrice(item.originalPrice)}
+                          </span>
+                        )}
+                      </div>
 
                       <div className="mt-2.5 flex items-center gap-3">
                         <div className="inline-flex h-8 items-center border border-foreground/35 bg-white">
@@ -136,9 +225,10 @@ export function CartDrawer() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => setQty(item.slug, item.qty + 1)}
+                            disabled={isSoldOut || item.qty >= maxStock}
+                            onClick={() => setQty(item.slug, Math.min(maxStock, item.qty + 1))}
                             aria-label="Increase quantity"
-                            className="flex h-full w-8 items-center justify-center text-foreground hover:bg-blush-soft"
+                            className="flex h-full w-8 items-center justify-center text-foreground hover:bg-blush-soft disabled:opacity-40"
                           >
                             <Plus className="h-3 w-3" strokeWidth={1.8} />
                           </button>
@@ -153,9 +243,17 @@ export function CartDrawer() {
                           <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                         </button>
                       </div>
+                      {(isSoldOut || exceedsStock) && (
+                        <p className="mt-1.5 text-[11px] font-semibold text-sale">
+                          {isSoldOut
+                            ? 'Currently sold out — remove to continue.'
+                            : `Only ${maxStock} left in stock — reduce quantity.`}
+                        </p>
+                      )}
                     </div>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
 
               <div className="mt-5 space-y-3 border-t border-border pt-4">
@@ -213,23 +311,48 @@ export function CartDrawer() {
             </div>
 
             <SheetFooter className="border-t border-border bg-white px-5 py-4">
+              {totalSavings > 0 && (
+                <div className="mb-1 flex w-full items-center justify-between text-xs font-semibold text-plum">
+                  <span>Product discounts saved</span>
+                  <span>−{formatPrice(totalSavings)}</span>
+                </div>
+              )}
               <div className="flex w-full items-baseline justify-between">
                 <span className="text-sm font-medium text-foreground">Items subtotal</span>
                 <span className="text-base font-bold tabular-nums text-foreground">
                   {formatPrice(subtotal)}
                 </span>
               </div>
-              <p className="mb-3 w-full text-xs text-muted-foreground">
-                Prepaid via UPI / WhatsApp confirmation. Delivery charge (if applicable) shared
-                before crafting.
+              {storeConfig.deliveryFee > 0 && (
+                <div className="mt-1 flex w-full items-baseline justify-between text-xs text-muted-foreground">
+                  <span>Estimated delivery</span>
+                  <span className="font-medium text-foreground">
+                    {shippingCost === 0 ? 'Free' : formatPrice(shippingCost)}
+                  </span>
+                </div>
+              )}
+              <p className="mb-3 mt-1 w-full text-xs text-muted-foreground">
+                {storeConfig.deliveryFee > 0
+                  ? 'Prepaid checkout (UPI / Cards / WhatsApp).'
+                  : 'Delivery charge confirmed via WhatsApp by pincode.'}
               </p>
-              <Link
-                href="/checkout"
-                onClick={close}
-                className="flex h-11 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85"
-              >
-                Proceed to Prepaid Checkout
-              </Link>
+              {hasStockIssue ? (
+                <button
+                  type="button"
+                  disabled
+                  className="flex h-11 w-full cursor-not-allowed items-center justify-center rounded-full border border-border bg-muted px-6 text-xs font-medium text-muted-foreground"
+                >
+                  Update sold-out / low-stock items above
+                </button>
+              ) : (
+                <Link
+                  href="/checkout"
+                  onClick={close}
+                  className="flex h-11 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85"
+                >
+                  Proceed to Prepaid Checkout
+                </Link>
+              )}
             </SheetFooter>
           </>
         )}

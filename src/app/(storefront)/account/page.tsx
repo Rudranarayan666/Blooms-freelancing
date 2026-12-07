@@ -1,11 +1,13 @@
 import type { Metadata } from 'next'
 import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
+import { PageHero } from '@/frontend/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { AccountClient } from '@/frontend/features/account/components/account-client'
 import { getCustomerSession } from '@/backend/auth/customer-auth'
-import { getOrdersByCustomer, getSavedAddresses } from '@/backend/orders/order-service'
-import { getProducts } from '@/backend/catalog/catalog-service'
+import { getCustomerProfile } from '@/backend/customers/customer-service'
+import { getOrdersByCustomer } from '@/backend/orders/order-service'
+import { getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 
 export const metadata: Metadata = {
   title: 'My Account & Orders — Bloom Blossom',
@@ -19,46 +21,46 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ order?: string }>
 }) {
-  const [{ order }, session, catalogProducts] = await Promise.all([
+  const [{ order }, session, catalogProducts, content] = await Promise.all([
     searchParams,
     getCustomerSession(),
     getProducts(),
+    getSiteContent(),
   ])
 
-  const [orders, savedAddresses] = session
+  const [orders, profile] = session
     ? await Promise.all([
         getOrdersByCustomer(session.uid, session.phone),
-        getSavedAddresses(session.uid),
+        getCustomerProfile(session.uid, session.phone),
       ])
-    : [[], []]
+    : [[], { name: '', addresses: [] }]
 
   return (
     <>
       <SiteHeader />
-      <main className="min-h-[70vh] bg-blush/50">
-        <section className="bg-blush py-8 md:py-10">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-plum">
-              CUSTOMER STUDIO ACCOUNT
-            </span>
-            <h1 className="mt-1 text-2xl font-normal tracking-tight text-foreground sm:text-3xl">
-              My Account &amp; Orders
-            </h1>
-          </div>
-        </section>
+      <main id="main-content" className="min-h-[70vh] bg-blush/50">
+        <PageHero
+          eyebrow="CUSTOMER STUDIO ACCOUNT"
+          title="My Account & Orders"
+          crumbs={[{ label: 'Home', href: '/' }, { label: 'Account' }]}
+        />
 
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <AccountClient
             session={session}
+            initialName={profile.name}
             orders={orders}
-            savedAddresses={savedAddresses}
+            initialAddresses={profile.addresses}
             catalogProducts={catalogProducts}
             highlightedOrderNumber={order}
+            studioPhone={content.contactPhone}
           />
         </div>
       </main>
       <Footer />
-      <FloatingWhatsApp />
+      {content.showFloatingWhatsApp !== false && (
+        <FloatingWhatsApp phone={content.contactPhone} />
+      )}
     </>
   )
 }

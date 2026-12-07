@@ -6,12 +6,18 @@ import Link from 'next/link'
 import { Check, Plus, Minus, Sparkles, ShoppingBag, ShieldCheck } from 'lucide-react'
 import type { Product } from '@/shared/types/catalog'
 import { useCart, type SubstitutionPreference } from '@/frontend/features/cart/cart-context'
-import { formatPrice } from '@/frontend/lib/format'
+import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { cn } from '@/frontend/lib/utils'
 
-export function HamperBuilderClient({ products }: { products: Product[] }) {
+export function HamperBuilderClient({
+  products,
+  studioPhone,
+}: {
+  products: Product[]
+  studioPhone?: string
+}) {
   const { addItem, setGiftNote, setSubstitutionPreference, open } = useCart()
 
   const inStockProducts = useMemo(
@@ -158,6 +164,7 @@ export function HamperBuilderClient({ products }: { products: Product[] }) {
                       src={product.images[0] || '/products/red-rose-bouquet.png'}
                       alt={product.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(product.images[0])}
                       sizes="(max-width: 639px) 45vw, 220px"
                       className="object-cover"
                     />
@@ -215,6 +222,7 @@ export function HamperBuilderClient({ products }: { products: Product[] }) {
                       src={product.images[0] || '/products/red-rose-bouquet.png'}
                       alt={product.name}
                       fill
+                      unoptimized={isUnoptimizedImageSrc(product.images[0])}
                       sizes="56px"
                       className="object-cover"
                     />
@@ -415,7 +423,7 @@ export function HamperBuilderClient({ products }: { products: Product[] }) {
               <ShoppingBag className="h-4 w-4" /> Add Gift Combo to Cart
             </button>
             <a
-              href={whatsappLink(customDiscussText)}
+              href={whatsappLink(customDiscussText, studioPhone)}
               target="_blank"
               rel="noopener noreferrer"
               className="flex h-11 w-full items-center justify-center gap-2 rounded-full border border-border text-xs font-medium text-foreground transition-colors hover:border-foreground"

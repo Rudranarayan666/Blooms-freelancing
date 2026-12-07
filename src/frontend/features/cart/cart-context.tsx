@@ -13,16 +13,16 @@ export type CartItem = {
   slug: string
   name: string
   price: number
+  originalPrice?: number
   image: string
   qty: number
 }
-
-export type SubstitutionPreference = 'artist-choice' | 'confirm-whatsapp'
 
 type CartContextValue = {
   items: CartItem[]
   count: number
   subtotal: number
+  totalSavings: number
   isOpen: boolean
   giftNote: string
   substitutionPreference: SubstitutionPreference
@@ -33,8 +33,13 @@ type CartContextValue = {
   addItem: (item: Omit<CartItem, 'qty'>, qty?: number) => void
   removeItem: (slug: string) => void
   setQty: (slug: string, qty: number) => void
+  syncPrices: (
+    catalogBySlug: Record<string, { name: string; price: number; originalPrice?: number; image: string }>,
+  ) => void
   clear: () => void
 }
+
+export type SubstitutionPreference = 'artist-choice' | 'confirm-whatsapp'
 
 const CartContext = createContext<CartContextValue | null>(null)
 const STORAGE_KEY = 'bloom-blossom-cart'
@@ -117,7 +122,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (note) localStorage.setItem(NOTE_STORAGE_KEY, note)
       else localStorage.removeItem(NOTE_STORAGE_KEY)
     } catch {
-      // ignore storage quota errors
+      // ignore
     }
   }, [])
 
@@ -134,7 +139,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const prev = readCartSnapshot()
     const existing = prev.find((i) => i.slug === item.slug)
     const next = existing
-      ? prev.map((i) => (i.slug === item.slug ? { ...i, qty: i.qty + qty } : i))
+      ? prev.map((i) =>
+          i.slug === item.slug
+            ? {
+                ...i,
+                name: item.name,
+                price: item.price,
+                originalPrice: item.originalPrice,
+                image: item.image,
+                qty: i.qty + qty,
+              }
+            : i,
+        )
       : [...prev, { ...item, qty }]
     writeCart(next)
     setIsOpen(true)
@@ -147,12 +163,47 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const setQty = useCallback((slug: string, qty: number) => {
     const prev = readCartSnapshot()
+    const bounded = Math.min(50, qty)
     const next =
-      qty <= 0
+      bounded <= 0
         ? prev.filter((i) => i.slug !== slug)
-        : prev.map((i) => (i.slug === slug ? { ...i, qty } : i))
+        : prev.map((i) => (i.slug === slug ? { ...i, qty: bounded } : i))
     writeCart(next)
   }, [])
+
+  const syncPrices = useCallback(
+    (
+      catalogBySlug: Record<
+        string,
+        { name: string; price: number; originalPrice?: number; image: string }
+      >,
+    ) => {
+      const prev = readCartSnapshot()
+      if (!prev.length) return
+      let changed = false
+      const next = prev.map((item) => {
+        const live = catalogBySlug[item.slug]
+        if (!live) return item
+        if (
+          live.price !== item.price ||
+          live.name !== item.name ||
+          live.originalPrice !== item.originalPrice
+        ) {
+          changed = true
+          return {
+            ...item,
+            name: live.name,
+            price: live.price,
+            originalPrice: live.originalPrice,
+            image: live.image || item.image,
+          }
+        }
+        return item
+      })
+      if (changed) writeCart(next)
+    },
+    [],
+  )
 
   const clear = useCallback(() => {
     writeCart(EMPTY_CART)
@@ -161,6 +212,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const count = items.reduce((sum, i) => sum + i.qty, 0)
   const subtotal = items.reduce((sum, i) => sum + i.qty * i.price, 0)
+  const totalSavings = items.reduce((sum, i) => {
+    if (i.originalPrice && i.originalPrice > i.price) {
+      return sum + (i.originalPrice - i.price) * i.qty
+    }
+    return sum
+  }, 0)
 
   return (
     <CartContext.Provider
@@ -168,6 +225,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         items,
         count,
         subtotal,
+        totalSavings,
         isOpen,
         giftNote,
         substitutionPreference,
@@ -178,6 +236,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         addItem,
         removeItem,
         setQty,
+        syncPrices,
         clear,
       }}
     >

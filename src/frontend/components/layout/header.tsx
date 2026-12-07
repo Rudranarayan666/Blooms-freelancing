@@ -8,7 +8,7 @@ import { Search, Menu, X, ChevronDown, ChevronRight, User } from 'lucide-react'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import type { Category } from '@/shared/types/catalog'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
-import { formatPrice } from '@/frontend/lib/format'
+import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
 import { CartButton } from '@/frontend/features/cart/components/cart-button'
 import { WishlistButton } from '@/frontend/features/wishlist/components/wishlist-button'
@@ -26,16 +26,17 @@ const navLinks = [
   { label: 'ALL PRODUCTS', href: '/shop' },
   { label: 'GIFT FINDER', href: '/gift-finder' },
   { label: 'BUILD HAMPER', href: '/build-hamper' },
-  { label: 'CONTACT US', href: '/contact' },
-  { label: 'ABOUT US', href: '/about' },
+  { label: 'CONTACT', href: '/contact' },
 ]
 
 export function Header({
   categories = [],
   searchProducts = [],
+  contactPhone,
 }: {
   categories?: Category[]
   searchProducts?: SearchProductSummary[]
+  contactPhone?: string
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -53,6 +54,18 @@ export function Header({
       searchInputRef.current?.focus()
     }
   }, [searchOpen])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchOpen(false)
+        setMenuOpen(false)
+        setCatOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
 
   const liveMatches = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -80,6 +93,12 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/80 bg-white">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[120] focus:rounded-full focus:bg-foreground focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
         {/* Desktop 2-row header */}
         <div className="hidden lg:block">
@@ -121,7 +140,7 @@ export function Header({
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center justify-center gap-6 pb-3 pt-1"
+            className="flex items-center justify-center gap-5 pb-3 pt-1 xl:gap-7"
           >
             <Link
               href="/"
@@ -189,13 +208,16 @@ export function Header({
           </nav>
         </div>
 
-        {/* Mobile compact 3-col layout */}
-        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-2 lg:hidden">
+        {/* Mobile compact 3-col layout (tightened for 320px screens) */}
+        <div className="grid h-[64px] grid-cols-[auto_1fr_auto] items-center gap-1 lg:hidden">
           <button
             type="button"
             aria-label={menuOpen ? 'Close menu' : 'Open menu'}
-            onClick={() => setMenuOpen((v) => !v)}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-foreground hover:bg-blush-soft"
+            onClick={() => {
+              setSearchOpen(false)
+              setMenuOpen((v) => !v)
+            }}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft sm:h-10 sm:w-10"
           >
             {menuOpen ? (
               <X className="h-5 w-5" strokeWidth={1.6} />
@@ -206,18 +228,18 @@ export function Header({
 
           <Link
             href="/"
-            className="flex min-w-0 items-center justify-center gap-2"
+            className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2"
             aria-label="Bloom Blossom home"
           >
             <Image
               src="/logo/bloom-blossom-logo.png"
               alt="Bloom Blossom logo"
-              width={34}
-              height={34}
-              sizes="34px"
-              className="h-8 w-8 shrink-0 rounded-full object-cover"
+              width={32}
+              height={32}
+              sizes="32px"
+              className="h-7 w-7 shrink-0 rounded-full object-cover sm:h-8 sm:w-8"
             />
-            <span className="truncate whitespace-nowrap text-[15px] font-bold tracking-tight text-foreground sm:text-base">
+            <span className="truncate whitespace-nowrap text-[13px] font-bold tracking-tight text-foreground min-[360px]:text-[14px] sm:text-base">
               Bloom Blossom
             </span>
           </Link>
@@ -226,15 +248,18 @@ export function Header({
             <button
               type="button"
               aria-label="Search products"
-              onClick={() => setSearchOpen((v) => !v)}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft"
+              onClick={() => {
+                setMenuOpen(false)
+                setSearchOpen((v) => !v)
+              }}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[360px]:h-9 min-[360px]:w-9"
             >
               <Search className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </button>
             <Link
               href="/account"
               aria-label="My account"
-              className="hidden h-9 w-9 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[375px]:flex"
+              className="hidden h-8 w-8 items-center justify-center rounded-full text-foreground hover:bg-blush-soft min-[350px]:flex min-[360px]:h-9 min-[360px]:w-9"
             >
               <User className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </Link>
@@ -306,6 +331,7 @@ export function Header({
                           src={item.image}
                           alt={item.name}
                           fill
+                          unoptimized={isUnoptimizedImageSrc(item.image)}
                           sizes="48px"
                           className="object-cover"
                         />
@@ -458,7 +484,7 @@ export function Header({
                   My Account &amp; Orders
                 </Link>
                 <a
-                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE)}
+                  href={whatsappLink(DEFAULT_WHATSAPP_MESSAGE, contactPhone)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-full bg-whatsapp px-3.5 py-2 text-xs font-semibold text-white"
@@ -467,7 +493,7 @@ export function Header({
                   WhatsApp
                 </a>
               </div>
-              <p className="mt-2 px-2 text-xs text-muted-foreground">{site.phone}</p>
+              <p className="mt-2 px-2 text-xs text-muted-foreground">{contactPhone || site.phone}</p>
             </div>
           </aside>
         </>

@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-icons'
 import { NewsletterSubscribe } from '@/frontend/components/layout/newsletter-subscribe'
+import { CookiePreferencesButton } from '@/frontend/components/layout/cookie-preferences-button'
 import { site } from '@/shared/config/site'
 import { policies } from '@/shared/config/policies'
 import { getSiteContent } from '@/backend/catalog/catalog-service'
@@ -13,7 +14,7 @@ export async function Footer() {
     <footer className="border-t border-border bg-white text-foreground">
       {/* Bold Petals-inspired centered updates block */}
       <div className="mx-auto max-w-[1280px] px-4 pt-12 pb-10 md:px-10">
-        <NewsletterSubscribe />
+        <NewsletterSubscribe phone={content.contactPhone} />
 
         {/* Storefront details row — compact, scannable, mobile friendly */}
         <div className="mt-10 grid grid-cols-1 gap-8 border-t border-border/70 pt-8 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -104,7 +105,7 @@ export async function Footer() {
             </p>
             <div className="mt-4 flex items-center gap-2.5">
               <a
-                href={site.socials.instagram}
+                href={content.instagramUrl || site.socials.instagram}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Instagram"
@@ -113,7 +114,7 @@ export async function Footer() {
                 <InstagramIcon className="h-4 w-4" />
               </a>
               <a
-                href={site.socials.youtube}
+                href={content.youtubeUrl || site.socials.youtube}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="YouTube"
@@ -122,7 +123,7 @@ export async function Footer() {
                 <YoutubeIcon className="h-4 w-4" />
               </a>
               <a
-                href={site.socials.maps}
+                href={content.mapsUrl || site.socials.maps}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Google Maps"
@@ -147,6 +148,10 @@ export async function Footer() {
               </Link>
             </span>
           ))}
+          <span className="inline-flex items-center gap-2">
+            <span aria-hidden="true">·</span>
+            <CookiePreferencesButton />
+          </span>
         </div>
       </div>
     </footer>

@@ -270,7 +270,7 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 - **Auth:** Public (Rate limit `30 / 5m`)
 - **Response `200`:** `{ "ok": true, "serviceability": { "pincode": "400612", "zone": "local-mumbai-thane", "freshFlowersAvailable": true, "panIndiaAvailable": true, "serviceable": true, "estimatedDays": "1–2 days", "shippingFee": 79, "freeShippingThreshold": 999, "couriers": [...] } }`
 
-### `GET /api/orders/[orderNumber]/tracking`
+### `GET /api/orders/[orderNumber]/tracking` (and `/api/orders/[orderNumber]/track` alias)
 - **Auth:** Customer session required (`401`, ownership enforced)
 - **Response `200`:** `{ "ok": true, "tracking": { "orderNumber": "...", "orderStatus": "...", "shipmentStatus": "...", "awbCode": "...", "courierName": "...", "trackingUrl": "...", "trackingEvents": [...], "statusHistory": [...] } }`
 
@@ -320,3 +320,12 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
   - `purpose: "product" | "category" | "banner"` → Admin session required (`401`)
 - **Validation:** Multipart `file` or JSON `{ purpose, dataUrl }`; enforces binary magic-byte header validation (JPEG, PNG, WebP only) and `<= 5MB`.
 - **Response `200`:** `{ "ok": true, "url": "https://res.cloudinary.com/...", "publicId": "..." }`
+
+### `GET /api/store-config`
+- **Auth:** Public (`Cache-Control: no-store`)
+- **Response `200`:** `{ "deliveryFee": 79, "freeDeliveryAbove": 999, "contactPhone": "...", "catalogBySlug": { ... } }`
+
+### `POST /api/account/profile` & `POST / DELETE /api/account/delete`
+- **Auth:** Customer session (`401`), CSRF origin check (`403`), distributed rate limiting.
+- **`POST /api/account/profile`:** Upserts customer display name and up to 5 saved addresses.
+- **`POST / DELETE /api/account/delete`:** Deletes customer `UserModel`, `CartModel`, `WishlistModel`, scrubs personal PII from `OrderModel`/`ReviewModel`, and clears `bb_customer`.

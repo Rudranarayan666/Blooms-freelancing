@@ -34,6 +34,7 @@ export type RawProductDoc = {
   availability?: 'in-stock' | 'made-to-order' | null
   bestSeller?: boolean | null
   inStock?: boolean | null
+  active?: boolean | null
   stockQuantity?: number | null
   trackInventory?: boolean | null
   lowStockThreshold?: number | null
@@ -75,6 +76,7 @@ export function toProduct(doc: RawProductDoc): Product {
     availability: doc.availability ?? 'in-stock',
     bestSeller: Boolean(doc.bestSeller),
     inStock: doc.inStock ?? true,
+    active: doc.active ?? true,
     stockQuantity: doc.stockQuantity ?? 0,
     trackInventory: Boolean(doc.trackInventory),
     lowStockThreshold: doc.lowStockThreshold ?? 3,
@@ -184,9 +186,25 @@ export async function getBestSellers(): Promise<Product[]> {
 export async function getRelatedProducts(product: Product, limit = 4): Promise<Product[]> {
   const all = await getProducts()
   const primary = product.categories[0]
-  return all
-    .filter((p) => p.slug !== product.slug && p.categories.includes(primary))
-    .slice(0, limit)
+  const matches = all.filter((p) => p.slug !== product.slug && p.categories.includes(primary))
+  if (matches.length >= limit) return matches.slice(0, limit)
+  const fallback = all.filter((p) => p.slug !== product.slug && !matches.some((m) => m.slug === p.slug))
+  return [...matches, ...fallback].slice(0, limit)
+}
+
+export async function getAllProductsForAdmin(): Promise<Product[]> {
+  if (!isDbEnabled()) return seedProducts
+  try {
+    await connectToDatabase()
+    const docs = await ProductModel.find()
+      .select('-__v')
+      .sort({ createdAt: -1 })
+      .lean<RawProductDoc[]>()
+    return docs.map(toProduct)
+  } catch (error) {
+    console.error('[catalog] getAllProductsForAdmin failed:', error)
+    return seedProducts
+  }
 }
 
 /* ---------------------------- Categories ---------------------------- */

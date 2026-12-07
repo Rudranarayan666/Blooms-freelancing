@@ -1,6 +1,12 @@
 import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { OrderModel, UserModel } from '@/backend/database/models'
+import {
+  CartModel,
+  OrderModel,
+  ReviewModel,
+  UserModel,
+  WishlistModel,
+} from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'
 import {
   canTransitionOrderStatus,
@@ -428,4 +434,90 @@ export async function updateOrderStatusChecked(
     await order.save(session ? { session } : undefined)
     return toOrder(order.toObject() as unknown as RawOrderDoc)
   })
+}
+
+export async function updateCustomerProfileAndAddresses(
+  uid: string,
+  phone: string | null | undefined,
+  name: string,
+  addresses: SavedAddress[],
+) {
+  if (!isDbEnabled()) return
+  await connectToDatabase()
+  const cleanAddresses = addresses
+    .filter((a) => a.address.trim() && a.city.trim() && /^\d{6}$/.test(a.pincode.trim()))
+    .slice(0, 5)
+    .map((a, idx) => ({
+      label: (a.label || 'Delivery Address').trim().slice(0, 40),
+      recipientName: (a.recipientName || name || '').trim().slice(0, 100),
+      recipientPhone: (a.recipientPhone || phone || '').trim().slice(0, 20),
+      address: a.address.trim().slice(0, 400),
+      landmark: (a.landmark || '').trim().slice(0, 160),
+      city: a.city.trim().slice(0, 80),
+      state: (a.state || '').trim().slice(0, 80),
+      pincode: a.pincode.trim(),
+      isDefault: Boolean(a.isDefault) || idx === 0,
+    }))
+
+  await UserModel.findOneAndUpdate(
+    { uid },
+    {
+      $set: {
+        name: name.trim().slice(0, 100),
+        addresses: cleanAddresses,
+      },
+      $setOnInsert: {
+        uid,
+        ...(phone ? { phone } : {}),
+      },
+    },
+    { upsert: true },
+  )
+}
+
+/**
+ * Deletes customer profile, cart, wishlist, and anonymizes PII on order/review records
+ * while preserving studio accounting totals.
+ */
+export async function deleteCustomerAccountAndData(
+  uid: string,
+  phone?: string | null,
+): Promise<{ deletedProfile: boolean; anonymizedOrders: number }> {
+  if (!isDbEnabled()) {
+    throw new AppError('Database not configured.', 503, 'DB_DISABLED')
+  }
+  await connectToDatabase()
+  const [userDel] = await Promise.all([
+    UserModel.deleteOne({ uid }),
+    CartModel.deleteMany({ uid }),
+    WishlistModel.deleteMany({ uid }),
+    ReviewModel.updateMany({ uid }, { $set: { customerName: 'Former Customer' } }),
+  ])
+
+  const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
+  const phoneVariants =
+    cleanDigits.length === 10
+      ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`].filter(Boolean)
+      : phone
+        ? [phone]
+        : []
+  const orderFilter = phoneVariants.length
+    ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
+    : { 'customer.uid': uid }
+
+  const orderUpdate = await OrderModel.updateMany(orderFilter, {
+    $set: {
+      'customer.uid': null,
+      'customer.name': 'Deleted Customer',
+      'customer.phone': 'deleted',
+      'customer.address': 'Removed by user request',
+      'customer.landmark': '',
+      'customer.notes': '',
+    },
+  })
+
+  return {
+    deletedProfile: userDel.deletedCount > 0,
+    anonymizedOrders: orderUpdate.modifiedCount ?? 0,
+  }
 }

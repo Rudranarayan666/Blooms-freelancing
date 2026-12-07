@@ -42,4 +42,5 @@ Open `http://localhost:3000` (storefront) or `http://localhost:3000/admin` (admi
 - `npm run build` — Run TypeScript typechecking and production build
 - `npm run start` — Start the production server
 - `npm run lint` — Run ESLint across the repository
+- `npm test` — Run unit, security, and API handler test suites (`tsx --conditions=react-server`)
 - `npm run seed` — Seed categories, products, and default site content into MongoDB (`tsx --conditions=react-server scripts/seed-db.ts`)
