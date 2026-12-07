@@ -10,6 +10,32 @@ export type StockReservationItem = {
 }
 
 /**
+ * Extracts and aggregates all SKU quantities from order items, including nested custom hamper add-ons.
+ */
+export function extractOrderStockItems(
+  items: Iterable<{
+    slug: string
+    quantity: number
+    hamperDetails?: {
+      addons?: Iterable<{ slug?: string | null; quantity?: number | null }> | null
+    } | null
+  }>,
+): StockReservationItem[] {
+  const qtyBySlug = new Map<string, number>()
+  for (const item of items) {
+    qtyBySlug.set(item.slug, (qtyBySlug.get(item.slug) ?? 0) + item.quantity)
+    for (const addon of item.hamperDetails?.addons ?? []) {
+      const addonSlug = addon.slug ?? ''
+      const totalAddonQty = (addon.quantity ?? 0) * item.quantity
+      if (addonSlug && totalAddonQty > 0) {
+        qtyBySlug.set(addonSlug, (qtyBySlug.get(addonSlug) ?? 0) + totalAddonQty)
+      }
+    }
+  }
+  return Array.from(qtyBySlug.entries()).map(([slug, quantity]) => ({ slug, quantity }))
+}
+
+/**
  * Runs work inside a MongoDB transaction when supported (Atlas / replica sets),
  * gracefully falling back when running against standalone mongod instances.
  */
@@ -128,6 +154,7 @@ export async function reserveStockBatch(
 export async function releaseStockBatch(
   items: StockReservationItem[],
   session?: ClientSession,
+  exactReserved = false,
 ): Promise<void> {
   if (items.length === 0) return
   await connectToDatabase()
@@ -135,10 +162,12 @@ export async function releaseStockBatch(
   for (const item of items) {
     if (item.quantity <= 0) continue
     await ProductModel.updateOne(
-      {
-        slug: item.slug,
-        $or: [{ trackInventory: true }, { stockQuantity: { $gt: 0 } }],
-      },
+      exactReserved
+        ? { slug: item.slug }
+        : {
+            slug: item.slug,
+            $or: [{ trackInventory: true }, { stockQuantity: { $gt: 0 } }],
+          },
       {
         $inc: { stockQuantity: item.quantity },
         $set: { inStock: true },

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { canTransitionOrderStatus, ORDER_STATUSES } from '../src/shared/types/order'
 import { toOrder } from '../src/backend/orders/order-service'
 import { toProduct } from '../src/backend/catalog/catalog-service'
+import { extractOrderStockItems } from '../src/backend/catalog/inventory-service'
 
 test('order status transition matrix blocks invalid backward/terminal transitions', () => {
   assert.equal(canTransitionOrderStatus('pending', 'confirmed'), true)
@@ -50,4 +51,25 @@ test('toProduct normalizes defaults for inventory and shipping fields', () => {
   assert.equal(p.shippingType, 'pan-india')
   assert.equal(p.weightGrams, 500)
   assert.equal(p.inStock, true)
+  assert.equal(p.isHamperAddon, true)
+})
+
+test('extractOrderStockItems aggregates standard SKUs and custom hamper add-ons cleanly', () => {
+  const stock = extractOrderStockItems([
+    { slug: 'ferrero-pack', quantity: 1 },
+    {
+      slug: 'pink-bouquet',
+      quantity: 2,
+      hamperDetails: {
+        addons: [
+          { slug: 'ferrero-pack', quantity: 2 },
+          { slug: 'single-rose', quantity: 1 },
+        ],
+      },
+    },
+  ])
+  const map = new Map(stock.map((s) => [s.slug, s.quantity]))
+  assert.equal(map.get('pink-bouquet'), 2)
+  assert.equal(map.get('ferrero-pack'), 5)
+  assert.equal(map.get('single-rose'), 2)
 })

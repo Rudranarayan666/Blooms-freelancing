@@ -1,11 +1,12 @@
 import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { CategoryModel, ProductModel, SiteContentModel } from '@/backend/database/models'
+import { CategoryModel, PaymentModel, ProductModel, ShipmentModel, SiteContentModel } from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'
 import { uploadImage } from '@/backend/media/cloudinary'
 import { seedDatabase } from '@/backend/database/seed/seed-service'
 import { isSafeImageSource, orderFulfillmentSchema, orderStatusSchema } from '@/backend/validation/schemas'
 import { defaultSiteContent } from '@/backend/database/seed/catalog-data'
+import { extractOrderStockItems, releaseStockBatch } from '@/backend/catalog/inventory-service'
 import { updateOrderStatusChecked } from '@/backend/orders/order-service'
 import { logAdminAction } from '@/backend/admin/audit-service'
 import {
@@ -513,12 +514,29 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
   if (disabled) return disabled
   try {
     await connectToDatabase()
-    const order = await OrderModel.findOne({ orderNumber }).select('status').lean()
+    const order = await OrderModel.findOne({ orderNumber }).select('status paymentStatus').lean()
     if (!order) return { ok: false, message: 'Order not found.' }
-    const nextStatus = order.status === 'pending' ? 'confirmed' : order.status
+    if (order.paymentStatus === 'paid') {
+      return { ok: true, message: `Order #${orderNumber} is already paid.` }
+    }
+    const nextStatus =
+      order.status === 'pending' || order.status === 'sent-via-whatsapp'
+        ? 'confirmed'
+        : order.status
     await OrderModel.updateOne(
       { orderNumber },
-      { $set: { paymentStatus: 'paid', paidAt: new Date(), status: nextStatus } },
+      {
+        $set: { paymentStatus: 'paid', paidAt: new Date(), status: nextStatus },
+        $unset: { expiresAt: 1 },
+        $push: {
+          statusHistory: {
+            status: nextStatus,
+            note: 'Prepaid payment verified and marked paid by admin',
+            updatedBy: 'admin',
+            updatedAt: new Date(),
+          },
+        },
+      },
     )
     await logAdminAction({
       action: 'order.markPaid',
@@ -539,7 +557,37 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
   if (disabled) return disabled
   try {
     await connectToDatabase()
-    await OrderModel.deleteOne({ orderNumber })
+    const existing = await OrderModel.findOne({ orderNumber }).lean()
+    if (!existing) {
+      return { ok: false, message: `Order #${orderNumber} not found.` }
+    }
+    if (existing.paymentStatus === 'paid') {
+      return {
+        ok: false,
+        message: 'Paid orders cannot be deleted directly. Issue a refund or cancel instead.',
+      }
+    }
+    if (
+      existing.inventoryReserved &&
+      !['delivered', 'cancelled', 'refunded'].includes(existing.status ?? 'pending')
+    ) {
+      const hasExact = Array.isArray(existing.reservedItems) && existing.reservedItems.length > 0
+      const releaseItems = hasExact
+        ? existing.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+        : extractOrderStockItems(existing.items ?? [])
+      await releaseStockBatch(releaseItems, undefined, hasExact)
+    }
+    await Promise.all([
+      OrderModel.deleteOne({ orderNumber }),
+      PaymentModel.deleteMany({ orderNumber, status: { $ne: 'captured' } }),
+      ShipmentModel.deleteMany({ orderNumber }),
+    ])
+    await logAdminAction({
+      action: 'order.delete',
+      entityType: 'order',
+      entityId: orderNumber,
+      summary: `Deleted unpaid order #${orderNumber}`,
+    })
     return { ok: true, message: `Order #${orderNumber} deleted.` }
   } catch (error) {
     console.error('[admin] deleteOrder error:', error)

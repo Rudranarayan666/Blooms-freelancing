@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const session = await getCustomerSession()
+    const session = await getCustomerSession().catch(() => null)
     const quote = await priceCartItems({
       items: parsed.data.items,
       pincode: parsed.data.pincode,

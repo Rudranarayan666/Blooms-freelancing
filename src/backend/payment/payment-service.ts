@@ -2,13 +2,14 @@ import 'server-only'
 import { createHash } from 'crypto'
 import { isDbEnabled, isProduction, isRazorpayEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { OrderModel, PaymentModel, WebhookEventModel } from '@/backend/database/models'
+import { OrderModel, PaymentModel, UserModel, WebhookEventModel } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
 import {
   clearCustomerCart,
   priceCartItems,
 } from '@/backend/orders/cart-wishlist-service'
 import {
+  extractOrderStockItems,
   releaseStockBatch,
   reserveStockBatch,
   withOptionalTransaction,
@@ -49,6 +50,19 @@ function requireDbEnabled() {
   }
 }
 
+async function assertCustomerNotBlocked(uid: string) {
+  if (!isDbEnabled()) return
+  await connectToDatabase()
+  const customer = await UserModel.findOne({ uid }).select('isBlocked').lean<{ isBlocked?: boolean }>()
+  if (customer?.isBlocked) {
+    throw new AppError(
+      'Your account is currently restricted. Please contact studio support.',
+      403,
+      'ACCOUNT_BLOCKED',
+    )
+  }
+}
+
 export async function createPrepaidOrderAndMaybeRazorpay(params: {
   uid: string
   phone: string | null
@@ -71,6 +85,8 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   if (isProduction() && !isDbEnabled()) {
     throw new AppError('Order service unavailable', 503, 'DB_DISABLED')
   }
+
+  await assertCustomerNotBlocked(params.uid)
 
   const razorpayConfigured = isRazorpayEnabled()
   if (params.requestedPaymentMethod === 'razorpay' && !razorpayConfigured) {
@@ -158,8 +174,10 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   const expiresAt =
     paymentMethod === 'razorpay' ? new Date(Date.now() + 30 * 60 * 1000) : undefined
 
+  let reservedStockSnapshot: Array<{ slug: string; quantity: number }> = []
   const createdOrder = await withOptionalTransaction(async (session) => {
     const reserved = await reserveStockBatch(quote.stockRequirements, session)
+    reservedStockSnapshot = reserved
     const doc = new OrderModel({
       orderNumber,
       items: quote.items.map((it) => ({
@@ -188,7 +206,8 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       paymentMethod,
       paymentStatus: 'pending',
       ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
-      inventoryReserved: reserved.length > 0 || quote.stockRequirements.length > 0,
+      inventoryReserved: reserved.length > 0,
+      reservedItems: reserved,
       shippingZone: quote.shippingZone,
       ...(params.personalisation ? { personalisation: params.personalisation } : {}),
       substitutionPreference: params.substitutionPreference ?? 'confirm-whatsapp',
@@ -219,6 +238,12 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   })
 
   if (paymentMethod !== 'razorpay') {
+    if (createdOrder.couponCode) {
+      await incrementCouponUsage(createdOrder.couponCode).catch((err) => {
+        console.warn('[payments] coupon usage increment warning:', err)
+      })
+    }
+    await clearCustomerCart(params.uid).catch(() => null)
     return { orderNumber: createdOrder.orderNumber, order: createdOrder, razorpay: null }
   }
 
@@ -264,8 +289,8 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
     }
   } catch (err) {
     // Compensate inventory if Razorpay order creation failed
-    if (createdOrder.inventoryReserved) {
-      await releaseStockBatch(quote.stockRequirements).catch((releaseErr) => {
+    if (reservedStockSnapshot.length > 0) {
+      await releaseStockBatch(reservedStockSnapshot, undefined, true).catch((releaseErr) => {
         console.error('[payments] failed to release stock after Razorpay error:', releaseErr)
       })
     }
@@ -296,6 +321,7 @@ export async function createRazorpayOrderForExistingOrder(params: {
   uid: string
 }) {
   requireDbEnabled()
+  await assertCustomerNotBlocked(params.uid)
   await connectToDatabase()
 
   const order = await OrderModel.findOne({
@@ -419,7 +445,10 @@ async function markOrderPaidIdempotently(params: {
             existing.status === 'pending' || existing.status === 'sent-via-whatsapp'
               ? 'confirmed'
               : existing.status,
-          note: `Razorpay payment captured (${params.razorpayPaymentId})`,
+          note:
+            existing.status === 'cancelled'
+              ? `Late Razorpay capture (${params.razorpayPaymentId}) on expired/cancelled order — verify stock or refund`
+              : `Razorpay payment captured (${params.razorpayPaymentId})`,
           updatedBy: params.actor,
           updatedAt: new Date(),
         },
@@ -654,15 +683,29 @@ export async function processRazorpayWebhook(params: {
           payDoc.status = isFull ? 'refunded' : 'partially-refunded'
           await payDoc.save()
 
-          await OrderModel.updateOne(
-            { orderNumber: payDoc.orderNumber },
-            {
-              $set: {
-                paymentStatus: isFull ? 'refunded' : 'partially-refunded',
-                ...(isFull ? { status: 'refunded' } : {}),
-              },
-            },
-          )
+          const orderDoc = await OrderModel.findOne({ orderNumber: payDoc.orderNumber })
+          if (orderDoc) {
+            orderDoc.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
+            if (isFull) {
+              if (orderDoc.inventoryReserved && orderDoc.status !== 'delivered') {
+                const hasExact =
+                  Array.isArray(orderDoc.reservedItems) && orderDoc.reservedItems.length > 0
+                const releaseItems = hasExact
+                  ? orderDoc.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+                  : extractOrderStockItems(orderDoc.items)
+                await releaseStockBatch(releaseItems, undefined, hasExact)
+                orderDoc.inventoryReserved = false
+              }
+              orderDoc.status = 'refunded'
+            }
+            orderDoc.statusHistory.push({
+              status: orderDoc.status,
+              note: `Razorpay webhook refund ${refundId} (₹${Math.round(refundPaise / 100)})`,
+              updatedBy: 'razorpay:webhook',
+              updatedAt: new Date(),
+            })
+            await orderDoc.save()
+          }
         }
       }
       return { duplicate: false, eventType, handled: true }
@@ -739,7 +782,11 @@ export async function issueOrderRefund(params: {
   order.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
   if (isFull) {
     if (order.inventoryReserved && order.status !== 'delivered') {
-      await releaseStockBatch(order.items.map((i) => ({ slug: i.slug, quantity: i.quantity })))
+      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
+      const releaseItems = hasExact
+        ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+        : extractOrderStockItems(order.items)
+      await releaseStockBatch(releaseItems, undefined, hasExact)
       order.inventoryReserved = false
     }
     order.status = 'refunded'
@@ -806,7 +853,11 @@ export async function reconcilePendingRazorpayOrders() {
     }
 
     if (order.inventoryReserved) {
-      await releaseStockBatch(order.items.map((i) => ({ slug: i.slug, quantity: i.quantity })))
+      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
+      const releaseItems = hasExact
+        ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+        : extractOrderStockItems(order.items)
+      await releaseStockBatch(releaseItems, undefined, hasExact)
       order.inventoryReserved = false
     }
     order.paymentStatus = 'failed'

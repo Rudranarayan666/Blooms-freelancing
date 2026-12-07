@@ -5,6 +5,7 @@ import { GET as catalogGet } from '../src/app/api/catalog/route'
 import { GET as catalogSlugGet } from '../src/app/api/catalog/[slug]/route'
 import { GET as hampersGet } from '../src/app/api/hampers/route'
 import { POST as hamperCalcPost } from '../src/app/api/hampers/calculate/route'
+import { POST as quotePost } from '../src/app/api/cart/quote/route'
 import { GET as serviceabilityGet } from '../src/app/api/shipping/serviceability/route'
 import { POST as checkoutPost } from '../src/app/api/checkout/route'
 import { POST as uploadPost } from '../src/app/api/upload/route'
@@ -68,6 +69,48 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
     const servJson = await servRes.json()
     assert.equal(servJson.serviceability.freshFlowersAvailable, false)
     assert.equal(servJson.serviceability.panIndiaAvailable, true)
+
+    const quoteRes = await quotePost(
+      new Request('http://localhost/api/cart/quote', {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          origin: 'http://localhost',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: [{ slug: 'single-red-rose', qty: 1 }],
+          pincode: '400612',
+        }),
+      }),
+    )
+    assert.equal(quoteRes.status, 200)
+    const quoteJson = await quoteRes.json()
+    assert.equal(quoteJson.ok, true)
+    assert.equal(quoteJson.shippingZone, 'local-mumbai-thane')
+    assert.equal(quoteJson.deliveryCompatible, true)
+    assert.equal(typeof quoteJson.shippingFee, 'number')
+    assert.equal(quoteJson.quote.shippingZone, 'local-mumbai-thane')
+
+    const nonLocalQuoteRes = await quotePost(
+      new Request('http://localhost/api/cart/quote', {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          origin: 'http://localhost',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: [{ slug: 'single-red-rose', qty: 1 }],
+          pincode: '110001',
+        }),
+      }),
+    )
+    assert.equal(nonLocalQuoteRes.status, 200)
+    const nonLocalQuoteJson = await nonLocalQuoteRes.json()
+    assert.equal(nonLocalQuoteJson.shippingZone, 'pan-india')
+    assert.equal(nonLocalQuoteJson.deliveryCompatible, false)
+    assert.ok(nonLocalQuoteJson.incompatibleProducts.length > 0)
 
     const contactRes = await contactPost(
       new Request('http://localhost/api/contact', {

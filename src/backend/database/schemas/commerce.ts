@@ -92,6 +92,16 @@ export const OrderSchema = new Schema(
     paidAt: { type: Date },
     idempotencyKey: { type: String },
     inventoryReserved: { type: Boolean, default: false },
+    reservedItems: {
+      type: [
+        {
+          slug: { type: String, required: true },
+          quantity: { type: Number, required: true, min: 1 },
+        },
+      ],
+      default: [],
+      _id: false,
+    },
     shippingZone: {
       type: String,
       enum: ['local-mumbai-thane', 'pan-india'],

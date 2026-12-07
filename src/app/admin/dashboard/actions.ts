@@ -129,6 +129,9 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
     revalidatePath('/about')
     revalidatePath('/contact')
     revalidatePath('/shop')
+    revalidatePath('/build-hamper')
+    revalidatePath('/gift-finder')
+    revalidatePath('/policies/[slug]', 'page')
   }
   return res
 }
@@ -462,6 +465,7 @@ export async function moderateReviewAction(
     updateTag(CATALOG_CACHE_TAGS.products)
     revalidatePath('/admin/dashboard/reviews')
     revalidatePath('/admin/dashboard')
+    revalidatePath('/product/[slug]', 'page')
     return { ok: true, message: `Review marked as ${status}.` }
   } catch (error) {
     return { ok: false, message: errMsg(error, 'Failed to moderate review.') }
@@ -501,9 +505,10 @@ export async function saveSiteSettingsAction(input: unknown): Promise<ActionResu
   try {
     await saveSiteSettingsAdmin(input, await getAdminIp())
     updateTag(SETTINGS_CACHE_TAG)
+    revalidateStore()
     revalidatePath('/admin/dashboard/settings')
-    revalidatePath('/')
     revalidatePath('/contact')
+    revalidatePath('/checkout')
     return { ok: true, message: 'Business settings saved to database.' }
   } catch (error) {
     return { ok: false, message: errMsg(error, 'Failed to save settings.') }

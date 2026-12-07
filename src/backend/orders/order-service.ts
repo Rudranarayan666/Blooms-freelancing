@@ -2,6 +2,7 @@ import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import {
   CartModel,
+  NewsletterSubscriberModel,
   OrderModel,
   ReviewModel,
   UserModel,
@@ -16,7 +17,11 @@ import {
   type OrderStatus,
 } from '@/shared/types/order'
 import type { SavedAddress } from '@/shared/types/commerce'
-import { releaseStockBatch, withOptionalTransaction } from '@/backend/catalog/inventory-service'
+import {
+  extractOrderStockItems,
+  releaseStockBatch,
+  withOptionalTransaction,
+} from '@/backend/catalog/inventory-service'
 import { AppError } from '@/backend/http/api-response'
 
 export type { Order, OrderItem, OrderStatus, SavedAddress }
@@ -415,11 +420,11 @@ export async function updateOrderStatusChecked(
     }
 
     if (nextStatus === 'cancelled' && order.inventoryReserved) {
-      const releaseItems = (order.items ?? []).map((it) => ({
-        slug: it.slug,
-        quantity: it.quantity,
-      }))
-      await releaseStockBatch(releaseItems, session)
+      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
+      const releaseItems = hasExact
+        ? order.reservedItems.map((it) => ({ slug: it.slug, quantity: it.quantity }))
+        : extractOrderStockItems(order.items ?? [])
+      await releaseStockBatch(releaseItems, session, hasExact)
       order.inventoryReserved = false
     }
 
@@ -487,6 +492,7 @@ export async function deleteCustomerAccountAndData(
     throw new AppError('Database not configured.', 503, 'DB_DISABLED')
   }
   await connectToDatabase()
+  const existingUser = await UserModel.findOne({ uid }).select('email').lean<{ email?: string }>()
   const [userDel] = await Promise.all([
     UserModel.deleteOne({ uid }),
     CartModel.deleteMany({ uid }),
@@ -495,12 +501,20 @@ export async function deleteCustomerAccountAndData(
   ])
 
   const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
-  const phoneVariants =
+  const phoneVariants: string[] = (
     cleanDigits.length === 10
-      ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`].filter(Boolean)
+      ? [phone, cleanDigits, `+91${cleanDigits}`, `91${cleanDigits}`]
       : phone
         ? [phone]
         : []
+  ).filter((v): v is string => Boolean(v))
+  const subscriberContacts: string[] = [
+    ...phoneVariants,
+    ...(existingUser?.email ? [existingUser.email.trim().toLowerCase()] : []),
+  ]
+  if (subscriberContacts.length > 0) {
+    await NewsletterSubscriberModel.deleteMany({ contact: { $in: subscriberContacts } })
+  }
   const orderFilter = phoneVariants.length
     ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
     : { 'customer.uid': uid }

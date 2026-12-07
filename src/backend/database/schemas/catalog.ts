@@ -50,7 +50,7 @@ export const ProductSchema = new Schema(
       default: 'pan-india',
     },
     isHamperBase: { type: Boolean, default: false },
-    isHamperAddon: { type: Boolean, default: false },
+    isHamperAddon: { type: Boolean, default: true },
     weightGrams: { type: Number, default: 500, min: 1 },
     dimensionsCm: {
       length: { type: Number, default: 20, min: 1 },

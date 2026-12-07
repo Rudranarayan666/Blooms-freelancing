@@ -12,45 +12,12 @@ import type { SavedAddress } from '@/shared/types/commerce'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, MapPin, ShieldCheck, Smartphone, Tag } from 'lucide-react'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
+import { loadRazorpayScript, type RazorpayConstructor } from '@/frontend/lib/razorpay-client'
 
 const AuthModal = dynamic(
   () => import('@/frontend/features/auth/components/auth-modal').then((m) => m.AuthModal),
   { ssr: false },
 )
-
-type RazorpaySuccessResponse = {
-  razorpay_order_id: string
-  razorpay_payment_id: string
-  razorpay_signature: string
-}
-
-type RazorpayConstructor = new (options: {
-  key: string
-  amount: number
-  currency: string
-  name: string
-  description: string
-  order_id: string
-  prefill?: { name?: string; contact?: string }
-  theme?: { color?: string }
-  handler: (response: RazorpaySuccessResponse) => void
-  modal?: { ondismiss?: () => void }
-}) => { open: () => void }
-
-function loadRazorpayScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window === 'undefined') return resolve(false)
-    if ((window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay) {
-      return resolve(true)
-    }
-    const script = document.createElement('script')
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-    script.async = true
-    script.onload = () => resolve(true)
-    script.onerror = () => resolve(false)
-    document.body.appendChild(script)
-  })
-}
 
 export function CheckoutClient({
   session,

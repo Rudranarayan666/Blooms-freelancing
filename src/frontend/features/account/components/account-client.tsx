@@ -27,6 +27,7 @@ import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { loadRazorpayScript, type RazorpayConstructor } from '@/frontend/lib/razorpay-client'
 import { whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { toast } from 'sonner'
@@ -40,9 +41,11 @@ const STATUS_LABELS: Record<string, { label: string; style: string }> = {
   pending: { label: 'Awaiting Prepaid Confirmation', style: 'bg-blush text-plum' },
   confirmed: { label: 'Payment Confirmed', style: 'bg-emerald-50 text-emerald-800' },
   preparing: { label: 'Handcrafting in Studio', style: 'bg-amber-50 text-amber-800' },
+  'ready-for-dispatch': { label: 'Ready for Dispatch', style: 'bg-indigo-50 text-indigo-800' },
   'out-for-delivery': { label: 'Out for Delivery', style: 'bg-blue-50 text-blue-800' },
   delivered: { label: 'Delivered', style: 'bg-zinc-100 text-foreground' },
   cancelled: { label: 'Cancelled', style: 'bg-red-50 text-red-700' },
+  refunded: { label: 'Refunded', style: 'bg-zinc-100 text-muted-foreground' },
   'sent-via-whatsapp': { label: 'Requested via WhatsApp', style: 'bg-emerald-50 text-emerald-800' },
 }
 
@@ -143,6 +146,72 @@ export function AccountClient({
 
   const [subBusyOrder, setSubBusyOrder] = useState<string | null>(null)
   const [subApprovedOrders, setSubApprovedOrders] = useState<Record<string, boolean>>({})
+  const [payingOrder, setPayingOrder] = useState<string | null>(null)
+
+  async function handleRetryRazorpay(order: Order) {
+    setPayingOrder(order.orderNumber)
+    try {
+      const sdkLoaded = await loadRazorpayScript()
+      if (!sdkLoaded) {
+        toast.error('Could not load Razorpay checkout. Please try again.')
+        return
+      }
+      const res = await fetch('/api/payments/razorpay/order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderNumber: order.orderNumber }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        error?: string
+        razorpay?: {
+          keyId: string
+          orderId: string
+          amountPaise: number
+          currency: string
+        }
+      } | null
+      if (!res.ok || !body?.razorpay?.orderId) {
+        toast.error(body?.error || 'Could not initiate online payment right now.')
+        return
+      }
+      const RazorpayCtor = (window as unknown as { Razorpay: RazorpayConstructor }).Razorpay
+      const rzp = new RazorpayCtor({
+        key: body.razorpay.keyId,
+        amount: body.razorpay.amountPaise,
+        currency: body.razorpay.currency,
+        name: 'Bloom Blossom',
+        description: `Order #${order.orderNumber}`,
+        order_id: body.razorpay.orderId,
+        prefill: {
+          name: order.customer?.name || name || undefined,
+          contact: session?.phone ?? undefined,
+        },
+        theme: { color: '#121212' },
+        handler: async (paymentResp) => {
+          const verifyRes = await fetch('/api/payments/razorpay/verify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              orderNumber: order.orderNumber,
+              ...paymentResp,
+            }),
+          })
+          if (verifyRes.ok) {
+            toast.success('Payment verified and order confirmed!')
+            router.refresh()
+          } else {
+            toast.error('Payment verification pending. Refreshing status...')
+            router.refresh()
+          }
+        },
+      })
+      rzp.open()
+    } catch {
+      toast.error('Unable to start online payment right now.')
+    } finally {
+      setPayingOrder(null)
+    }
+  }
 
   async function handleSubstitutionDecision(orderNumber: string, approved: boolean) {
     setSubBusyOrder(orderNumber)
@@ -334,18 +403,32 @@ export function AccountClient({
                 </p>
               </div>
             </div>
-            {newlyPlaced.paymentStatus !== 'paid' && (
-              <a
-                href={whatsappLink(
-                  `Hi Bloom Blossom! I placed prepaid order #${newlyPlaced.orderNumber} (${formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)}). Please share UPI payment details and confirm delivery.`,
-                  studioPhone,
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-whatsapp px-5 text-sm font-medium text-white shadow-sm"
-              >
-                <WhatsAppIcon className="h-4 w-4" /> Complete Prepaid UPI on WhatsApp
-              </a>
+            {newlyPlaced.paymentStatus !== 'paid' && newlyPlaced.status === 'pending' && (
+              newlyPlaced.paymentMethod === 'razorpay' ? (
+                <button
+                  type="button"
+                  disabled={payingOrder === newlyPlaced.orderNumber}
+                  onClick={() => void handleRetryRazorpay(newlyPlaced)}
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-foreground px-5 text-sm font-medium text-white shadow-sm hover:bg-black/85 disabled:opacity-60"
+                >
+                  {payingOrder === newlyPlaced.orderNumber && (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  )}
+                  Complete Online Payment ({formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)})
+                </button>
+              ) : (
+                <a
+                  href={whatsappLink(
+                    `Hi Bloom Blossom! I placed prepaid order #${newlyPlaced.orderNumber} (${formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)}). Please share UPI payment details and confirm delivery.`,
+                    studioPhone,
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-full bg-whatsapp px-5 text-sm font-medium text-white shadow-sm"
+                >
+                  <WhatsAppIcon className="h-4 w-4" /> Complete Prepaid UPI on WhatsApp
+                </a>
+              )
             )}
           </div>
         </div>
@@ -371,6 +454,7 @@ export function AccountClient({
           >
             <input
               type="text"
+              aria-label="Customer name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Your name"
@@ -589,12 +673,33 @@ export function AccountClient({
                     )}
 
                     {/* Lightweight order progress indicator */}
-                    {order.status !== 'cancelled' && (
+                    {order.status !== 'cancelled' && order.status !== 'refunded' && (
                       <div className="mt-3 grid grid-cols-4 gap-1 text-center text-[10px] font-medium text-muted-foreground">
                         {[
-                          { key: 'confirmed', label: 'Confirmed', active: order.paymentStatus === 'paid' || ['confirmed', 'preparing', 'out-for-delivery', 'delivered'].includes(order.status) },
-                          { key: 'preparing', label: 'Crafting', active: ['preparing', 'out-for-delivery', 'delivered'].includes(order.status) },
-                          { key: 'out-for-delivery', label: 'Dispatched', active: ['out-for-delivery', 'delivered'].includes(order.status) },
+                          {
+                            key: 'confirmed',
+                            label: 'Confirmed',
+                            active:
+                              order.paymentStatus === 'paid' ||
+                              ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'].includes(
+                                order.status,
+                              ),
+                          },
+                          {
+                            key: 'preparing',
+                            label: 'Crafting',
+                            active: [
+                              'preparing',
+                              'ready-for-dispatch',
+                              'out-for-delivery',
+                              'delivered',
+                            ].includes(order.status),
+                          },
+                          {
+                            key: 'out-for-delivery',
+                            label: 'Dispatched',
+                            active: ['out-for-delivery', 'delivered'].includes(order.status),
+                          },
                           { key: 'delivered', label: 'Delivered', active: order.status === 'delivered' },
                         ].map((step) => (
                           <div
@@ -625,6 +730,21 @@ export function AccountClient({
                       </div>
 
                       <div className="flex flex-wrap gap-2">
+                        {order.paymentMethod === 'razorpay' &&
+                          order.paymentStatus !== 'paid' &&
+                          order.status === 'pending' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleRetryRazorpay(order)}
+                              disabled={payingOrder === order.orderNumber}
+                              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-xs font-medium text-white hover:bg-black/85 disabled:opacity-60"
+                            >
+                              {payingOrder === order.orderNumber && (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              )}
+                              Pay Now
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => handleCheckTracking(order.orderNumber)}
@@ -691,6 +811,7 @@ export function AccountClient({
             <form onSubmit={handleAddAddress} className="space-y-2.5 border border-border bg-white p-4">
               <input
                 type="text"
+                aria-label="Address label"
                 value={newAddr.label}
                 onChange={(e) => setNewAddr({ ...newAddr, label: e.target.value })}
                 placeholder="Label (Home / Work)"
@@ -698,6 +819,7 @@ export function AccountClient({
               />
               <input
                 type="text"
+                aria-label="Street, building, and landmark"
                 required
                 value={newAddr.address}
                 onChange={(e) => setNewAddr({ ...newAddr, address: e.target.value })}
@@ -707,6 +829,7 @@ export function AccountClient({
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
+                  aria-label="City"
                   required
                   value={newAddr.city}
                   onChange={(e) => setNewAddr({ ...newAddr, city: e.target.value })}
@@ -715,8 +838,10 @@ export function AccountClient({
                 />
                 <input
                   type="text"
+                  aria-label="6-digit Pincode"
                   required
                   maxLength={6}
+                  inputMode="numeric"
                   value={newAddr.pincode}
                   onChange={(e) =>
                     setNewAddr({ ...newAddr, pincode: e.target.value.replace(/\D/g, '') })

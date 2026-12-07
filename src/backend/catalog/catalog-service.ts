@@ -82,7 +82,7 @@ export function toProduct(doc: RawProductDoc): Product {
     lowStockThreshold: doc.lowStockThreshold ?? 3,
     shippingType: doc.shippingType ?? 'pan-india',
     isHamperBase: Boolean(doc.isHamperBase),
-    isHamperAddon: Boolean(doc.isHamperAddon),
+    isHamperAddon: doc.isHamperAddon ?? true,
     weightGrams: doc.weightGrams ?? 500,
     ...(doc.dimensionsCm?.length && doc.dimensionsCm?.breadth && doc.dimensionsCm?.height
       ? {

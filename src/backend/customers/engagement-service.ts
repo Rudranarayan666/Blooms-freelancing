@@ -8,6 +8,7 @@ import {
   OrderModel,
   ProductModel,
   ReviewModel,
+  UserModel,
 } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
 import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
@@ -80,6 +81,11 @@ export async function submitProductReview(params: {
 }): Promise<ReviewRecord> {
   requireDb()
   await connectToDatabase()
+
+  const customerDoc = await UserModel.findOne({ uid: params.uid }).select('isBlocked').lean()
+  if (customerDoc?.isBlocked) {
+    throw new AppError('Your account has been restricted from submitting reviews.', 403, 'ACCOUNT_BLOCKED')
+  }
 
   const product = await ProductModel.findOne({
     slug: params.productSlug,
@@ -181,7 +187,7 @@ export async function subscribeNewsletter(input: {
   const normalized =
     input.channel === 'email'
       ? input.contact.trim().toLowerCase()
-      : input.contact.replace(/[\s-]/g, '').replace(/^(?!\+91)/, '+91')
+      : `+91${input.contact.replace(/\D/g, '').slice(-10)}`
 
   const doc = await NewsletterSubscriberModel.findOneAndUpdate(
     { contact: normalized },
