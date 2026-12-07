@@ -20,15 +20,7 @@ import { Button } from '@/frontend/components/ui/button'
 import type { Category } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { saveCategory } from '@/app/admin/dashboard/actions'
-
-function fileToDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-}
+import { readValidatedImageFiles } from '@/frontend/features/admin/image-helpers'
 
 export function CategoryForm({
   category,
@@ -44,18 +36,8 @@ export function CategoryForm({
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    if (!files?.length) return
-    const file = files[0]
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
-      return
-    }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
-      return
-    }
-    const url = await fileToDataUrl(file)
-    setIcon(url)
+    const urls = await readValidatedImageFiles(files)
+    if (urls[0]) setIcon(urls[0])
   }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {

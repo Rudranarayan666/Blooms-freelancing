@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -83,6 +83,8 @@ export function CheckoutClient({
   const [appliedCoupon, setAppliedCoupon] = useState('')
   const [couponDiscount, setCouponDiscount] = useState(0)
   const [quotedShipping, setQuotedShipping] = useState<number | null>(null)
+  const [shippingZoneLabel, setShippingZoneLabel] = useState<string>('')
+  const [zoneIncompatibleItems, setZoneIncompatibleItems] = useState<string[]>([])
   const [applyingCoupon, setApplyingCoupon] = useState(false)
 
   const defaultAddr = savedAddresses[0]
@@ -93,6 +95,55 @@ export function CheckoutClient({
     pincode: defaultAddr?.pincode || '',
     notes: giftNote || '',
   })
+
+  useEffect(() => {
+    const cleanPin = formData.pincode.trim()
+    if (!/^\d{6}$/.test(cleanPin) || items.length === 0) {
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/cart/quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: items.map((i) => ({ slug: i.slug, qty: i.qty })),
+            pincode: cleanPin,
+            ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
+          }),
+        })
+        const data = (await res.json().catch(() => null)) as {
+          shippingFee?: number
+          shippingZone?: string
+          deliveryCompatible?: boolean
+          incompatibleProducts?: string[]
+        } | null
+        if (cancelled || !res.ok || !data) return
+        if (typeof data.shippingFee === 'number') setQuotedShipping(data.shippingFee)
+        setShippingZoneLabel(
+          data.shippingZone === 'local-mumbai-thane'
+            ? 'Mumbai & Thane Express Zone'
+            : data.shippingZone === 'pan-india'
+              ? 'Pan-India Shipping Zone'
+              : '',
+        )
+        setZoneIncompatibleItems(
+          data.deliveryCompatible === false ? (data.incompatibleProducts ?? []) : [],
+        )
+      } catch {
+        // fallback silently to client threshold estimate
+      }
+    }, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [formData.pincode, items, appliedCoupon])
+
+  const hasValidPin = /^\d{6}$/.test(formData.pincode.trim()) && items.length > 0
+  const effectiveZoneLabel = hasValidPin ? shippingZoneLabel : ''
+  const effectiveIncompatibleItems = hasValidPin ? zoneIncompatibleItems : []
 
   const effectiveSubtotal = items.reduce(
     (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
@@ -570,13 +621,19 @@ export function CheckoutClient({
               <div className="flex justify-between">
                 <span>Delivery Charges</span>
                 <span>
-                  {deliveryFee > 0
+                  {quotedShipping !== null || deliveryFee > 0
                     ? shippingCost === 0
                       ? 'Free (threshold met)'
                       : formatPrice(shippingCost)
                     : 'Confirmed via WhatsApp by pincode'}
                 </span>
               </div>
+              {effectiveZoneLabel && (
+                <div className="flex justify-between text-[11px] text-plum">
+                  <span>Service Zone</span>
+                  <span className="font-medium">{effectiveZoneLabel}</span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Payment Method</span>
                 <span className="font-bold text-plum">
@@ -613,10 +670,18 @@ export function CheckoutClient({
               </Checkbox>
             </div>
 
+            {effectiveIncompatibleItems.length > 0 && (
+              <div className="mb-3 border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <strong>Local Mumbai/Thane fresh flower notice:</strong>{' '}
+                {effectiveIncompatibleItems.join(', ')} deliver only to Mumbai &amp; Thane pincodes.
+                Remove fresh flowers or enter a Mumbai/Thane pincode to proceed.
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => void handlePlaceOrder()}
-              disabled={loading || hasUnavailableItem || !agreedTerms}
+              disabled={loading || hasUnavailableItem || effectiveIncompatibleItems.length > 0 || !agreedTerms}
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
               {loading ? (

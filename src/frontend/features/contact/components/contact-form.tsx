@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
@@ -12,18 +13,43 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('')
   const [agreedPrivacy, setAgreedPrivacy] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!agreedPrivacy) {
       toast.error('Please accept the Privacy Policy consent to send your inquiry.')
       return
     }
-    const composed = `Hi Bloom Blossom! My name is ${name.trim() || '—'} (${
-      phone.trim() || 'no phone provided'
-    }). ${message.trim() || "I'd like to know more about your gifts."}`
-    toast.success('Opening WhatsApp so our studio can reply right away.')
-    window.open(whatsappLink(composed, studioPhone), '_blank', 'noopener,noreferrer')
+    const cleanName = name.trim() || '—'
+    const cleanPhone = phone.trim() || 'no phone provided'
+    const cleanMsg = message.trim() || "I'd like to know more about your gifts."
+    const fallbackUrl = whatsappLink(
+      `Hi Bloom Blossom! My name is ${cleanName} (${cleanPhone}). ${cleanMsg}`,
+      studioPhone,
+    )
+
+    setSubmitting(true)
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: cleanName,
+          phone: phone.trim(),
+          message: cleanMsg,
+          channel: 'whatsapp',
+        }),
+      })
+      const data = (await res.json().catch(() => null)) as { whatsappUrl?: string } | null
+      toast.success('Inquiry saved! Opening WhatsApp so our studio can reply right away.')
+      window.open(data?.whatsappUrl || fallbackUrl, '_blank', 'noopener,noreferrer')
+    } catch {
+      toast.success('Opening WhatsApp so our studio can reply right away.')
+      window.open(fallbackUrl, '_blank', 'noopener,noreferrer')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -80,10 +106,10 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
       </Checkbox>
       <button
         type="submit"
-        disabled={!agreedPrivacy}
+        disabled={!agreedPrivacy || submitting}
         className="flex h-11 items-center justify-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-colors hover:bg-[#0e7367] disabled:opacity-50"
       >
-        <WhatsAppIcon className="h-4 w-4" />
+        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <WhatsAppIcon className="h-4 w-4" />}
         Send Inquiry on WhatsApp
       </button>
       <p className="text-center text-xs text-muted-foreground">

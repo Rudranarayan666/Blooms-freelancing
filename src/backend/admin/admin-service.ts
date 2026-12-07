@@ -49,6 +49,8 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
     const pleaseNote = String(formData.get('pleaseNote') || '').trim()
     const availability = String(formData.get('availability') || 'in-stock')
     const bestSeller = formData.get('bestSeller') === 'on' || formData.get('bestSeller') === 'true'
+    const active = formData.get('active') !== 'false'
+    const customSlugRaw = String(formData.get('customSlug') || '').trim()
     const categories = String(formData.get('categories') || '')
       .split(',')
       .map((c) => c.trim())
@@ -105,7 +107,7 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
 
-    const slug = originalSlug || slugify(name)
+    const slug = originalSlug || (customSlugRaw ? slugify(customSlugRaw) : slugify(name))
     if (!slug) {
       return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
     }
@@ -131,7 +133,7 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       seoTitle,
       seoDescription,
       ...(images.length ? { images } : {}),
-      active: true,
+      active,
     }
     if (originalPrice !== undefined) setFields.originalPrice = originalPrice
     if (sku) setFields.sku = sku
@@ -190,17 +192,20 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
     const originalSlug = String(formData.get('originalSlug') || '')
     const name = String(formData.get('name') || '').trim()
     const rawIcon = String(formData.get('icon') || '').trim()
+    const rawLabel = String(formData.get('label') || '').trim()
     const blurb = String(formData.get('blurb') || '').trim()
+    const order = Number(formData.get('order') || 0)
     const seoTitle = String(formData.get('seoTitle') || '').trim()
     const seoDescription = String(formData.get('seoDescription') || '').trim()
 
     if (!name) return { ok: false, message: 'Category name is required.' }
+    if (!Number.isFinite(order)) return { ok: false, message: 'Display order must be a valid number.' }
 
     const slug = originalSlug || slugify(name)
     if (!slug) {
       return { ok: false, message: 'Category name must include letters or numbers to create a URL slug.' }
     }
-    const label = name
+    const label = rawLabel || name
 
     if (rawIcon && !isSafeImageSource(rawIcon)) {
       return { ok: false, message: 'Invalid icon image or file exceeds 5MB (JPG, PNG, WebP only).' }
@@ -210,7 +215,7 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
 
     await CategoryModel.updateOne(
       { slug },
-      { $set: { slug, name, icon, label, blurb, seoTitle, seoDescription } },
+      { $set: { slug, name, icon, label, blurb, order, seoTitle, seoDescription } },
       { upsert: true },
     )
     return { ok: true, message: originalSlug ? 'Category updated.' : 'Category added.' }

@@ -141,6 +141,37 @@ export function AccountClient({
     }
   }
 
+  const [subBusyOrder, setSubBusyOrder] = useState<string | null>(null)
+  const [subApprovedOrders, setSubApprovedOrders] = useState<Record<string, boolean>>({})
+
+  async function handleSubstitutionDecision(orderNumber: string, approved: boolean) {
+    setSubBusyOrder(orderNumber)
+    try {
+      const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}/substitution`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          approved,
+          note: approved ? 'Customer approved studio substitution online' : 'Customer requested studio callback before substituting',
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as { error?: string } | null
+      if (!res.ok) {
+        toast.error(body?.error || 'Could not record substitution decision.')
+        return
+      }
+      setSubApprovedOrders((prev) => ({ ...prev, [orderNumber]: approved }))
+      toast.success(
+        approved
+          ? 'Substitution approved! Studio will proceed with crafting.'
+          : 'Callback noted — our studio will reach out before substituting.',
+      )
+      router.refresh()
+    } finally {
+      setSubBusyOrder(null)
+    }
+  }
+
   const catalogBySlug = new Map(catalogProducts.map((p) => [p.slug, p]))
 
   function handleReorder(order: Order) {
@@ -477,10 +508,34 @@ export function AccountClient({
                     )}
 
                     {order.substitutionRecord?.note && (
-                      <p className="mt-2 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                        <span className="font-semibold">Studio update: </span>
-                        {order.substitutionRecord.note}
-                      </p>
+                      <div className="mt-2 bg-amber-50 px-3 py-2.5 text-xs text-amber-950">
+                        <p>
+                          <span className="font-semibold">Studio update: </span>
+                          {order.substitutionRecord.note}
+                        </p>
+                        {order.substitutionRecord.requested &&
+                          !order.substitutionRecord.customerApproved &&
+                          subApprovedOrders[order.orderNumber] === undefined && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                disabled={subBusyOrder === order.orderNumber}
+                                onClick={() => handleSubstitutionDecision(order.orderNumber, true)}
+                                className="rounded-full bg-emerald-700 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                              >
+                                Approve Substitution
+                              </button>
+                              <button
+                                type="button"
+                                disabled={subBusyOrder === order.orderNumber}
+                                onClick={() => handleSubstitutionDecision(order.orderNumber, false)}
+                                className="rounded-full border border-amber-700 bg-white px-3 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                Ask Studio to Call Me
+                              </button>
+                            </div>
+                          )}
+                      </div>
                     )}
 
                     {(order.trackingUrl || order.awbCode || (order.shipmentStatus && order.shipmentStatus !== 'not-created') || trackingByOrder[order.orderNumber]) && (

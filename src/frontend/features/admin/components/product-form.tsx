@@ -21,15 +21,7 @@ import { Button } from '@/frontend/components/ui/button'
 import type { Product, Category } from '@/shared/types/catalog'
 import { getDiscountInfo, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { saveProduct } from '@/app/admin/dashboard/actions'
-
-function fileToDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-}
+import { readValidatedImageFiles } from '@/frontend/features/admin/image-helpers'
 
 export function ProductForm({
   product,
@@ -49,6 +41,12 @@ export function ProductForm({
   const [availability, setAvailability] = useState(product?.availability ?? 'in-stock')
   const [inStock, setInStock] = useState(product?.inStock ?? true)
   const [activeOnStore, setActiveOnStore] = useState(product?.active ?? true)
+  const [trackInventory, setTrackInventory] = useState(Boolean(product?.trackInventory))
+  const [shippingType, setShippingType] = useState<'local-fresh' | 'pan-india'>(
+    product?.shippingType ?? 'pan-india',
+  )
+  const [isHamperBase, setIsHamperBase] = useState(Boolean(product?.isHamperBase))
+  const [isHamperAddon, setIsHamperAddon] = useState(product?.isHamperAddon ?? true)
   const [pricePreview, setPricePreview] = useState<string>(product ? String(product.price) : '')
   const [mrpPreview, setMrpPreview] = useState<string>(
     product?.originalPrice ? String(product.originalPrice) : '',
@@ -56,24 +54,8 @@ export function ProductForm({
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    if (!files?.length) return
-    
-    const validFiles = []
-    for (const file of Array.from(files)) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
-        continue
-      }
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-        toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
-        continue
-      }
-      validFiles.push(file)
-    }
-    
-    if (!validFiles.length) return
-    const urls = await Promise.all(validFiles.map(fileToDataUrl))
-    setImages((prev) => [...prev, ...urls])
+    const urls = await readValidatedImageFiles(files)
+    if (urls.length) setImages((prev) => [...prev, ...urls])
   }
 
   function toggleCat(slug: string) {
@@ -123,6 +105,10 @@ export function ProductForm({
     fd.set('availability', availability)
     fd.set('inStock', inStock ? 'true' : 'false')
     fd.set('active', activeOnStore ? 'true' : 'false')
+    fd.set('trackInventory', trackInventory ? 'true' : 'false')
+    fd.set('shippingType', shippingType)
+    fd.set('isHamperBase', isHamperBase ? 'true' : 'false')
+    fd.set('isHamperAddon', isHamperAddon ? 'true' : 'false')
     if (product) fd.set('originalSlug', product.slug)
 
     startTransition(async () => {
@@ -146,6 +132,10 @@ export function ProductForm({
       setAvailability(product?.availability ?? 'in-stock')
       setInStock(product?.inStock ?? true)
       setActiveOnStore(product?.active ?? true)
+      setTrackInventory(Boolean(product?.trackInventory))
+      setShippingType(product?.shippingType ?? 'pan-india')
+      setIsHamperBase(Boolean(product?.isHamperBase))
+      setIsHamperAddon(product?.isHamperAddon ?? true)
       setPricePreview(product ? String(product.price) : '')
       setMrpPreview(product?.originalPrice ? String(product.originalPrice) : '')
     }
@@ -351,6 +341,41 @@ export function ProductForm({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="shippingType">Delivery Coverage</Label>
+              <select
+                id="shippingType"
+                value={shippingType}
+                onChange={(e) => setShippingType(e.target.value as 'local-fresh' | 'pan-india')}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="pan-india">Pan-India Shipping</option>
+                <option value="local-fresh">Mumbai &amp; Thane Fresh Only</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="weightGrams">Parcel Weight (g)</Label>
+              <Input
+                id="weightGrams"
+                name="weightGrams"
+                type="number"
+                min={50}
+                defaultValue={product?.weightGrams ?? 500}
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="sku">SKU Code (Optional)</Label>
+            <Input
+              id="sku"
+              name="sku"
+              defaultValue={product?.sku}
+              placeholder="e.g. BB-ROSE-001"
+            />
+          </div>
+
           <div className="flex items-center justify-between rounded-md border border-border p-3">
             <div>
               <Label htmlFor="stock-toggle">In Stock</Label>
@@ -358,10 +383,40 @@ export function ProductForm({
             </div>
             <Switch id="stock-toggle" checked={inStock} onCheckedChange={setInStock} />
           </div>
-          
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="stockQuantity">Stock Quantity (Optional)</Label>
-            <Input id="stockQuantity" name="stockQuantity" type="number" min={0} defaultValue={product?.stockQuantity} placeholder="e.g. 5" />
+
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            <div>
+              <Label htmlFor="track-inv-toggle">Strict Stock Tracking</Label>
+              <p className="text-xs text-muted-foreground">Atomically deduct stock quantity on checkout.</p>
+            </div>
+            <Switch
+              id="track-inv-toggle"
+              checked={trackInventory}
+              onCheckedChange={setTrackInventory}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="stockQuantity">Stock Quantity</Label>
+              <Input
+                id="stockQuantity"
+                name="stockQuantity"
+                type="number"
+                min={0}
+                defaultValue={product?.stockQuantity ?? 0}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="lowStockThreshold">Low Stock Alert</Label>
+              <Input
+                id="lowStockThreshold"
+                name="lowStockThreshold"
+                type="number"
+                min={0}
+                defaultValue={product?.lowStockThreshold ?? 3}
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between rounded-md border border-border p-3">
@@ -382,6 +437,17 @@ export function ProductForm({
               <p className="text-xs text-muted-foreground">Show on the homepage best sellers row.</p>
             </div>
             <Switch id="best-toggle" checked={bestSeller} onCheckedChange={setBestSeller} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex items-center justify-between rounded-md border border-border p-3">
+              <Label htmlFor="hamper-base-toggle" className="text-xs">Hamper Base</Label>
+              <Switch id="hamper-base-toggle" checked={isHamperBase} onCheckedChange={setIsHamperBase} />
+            </div>
+            <div className="flex items-center justify-between rounded-md border border-border p-3">
+              <Label htmlFor="hamper-addon-toggle" className="text-xs">Hamper Add-on</Label>
+              <Switch id="hamper-addon-toggle" checked={isHamperAddon} onCheckedChange={setIsHamperAddon} />
+            </div>
           </div>
 
           <div className="flex items-center justify-between rounded-md border border-border p-3">
