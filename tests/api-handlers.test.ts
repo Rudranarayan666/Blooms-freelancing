@@ -1,0 +1,142 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { GET as healthGet } from '../src/app/api/health/route'
+import { GET as catalogGet } from '../src/app/api/catalog/route'
+import { GET as catalogSlugGet } from '../src/app/api/catalog/[slug]/route'
+import { GET as hampersGet } from '../src/app/api/hampers/route'
+import { POST as hamperCalcPost } from '../src/app/api/hampers/calculate/route'
+import { GET as serviceabilityGet } from '../src/app/api/shipping/serviceability/route'
+import { POST as checkoutPost } from '../src/app/api/checkout/route'
+import { POST as uploadPost } from '../src/app/api/upload/route'
+import { POST as razorpayWebhookPost } from '../src/app/api/webhooks/razorpay/route'
+import { POST as shiprocketWebhookPost } from '../src/app/api/webhooks/shiprocket/route'
+import { POST as contactPost } from '../src/app/api/contact/route'
+
+test('public API route handlers work cleanly in offline seed preview mode', async () => {
+  const prevUri = process.env.MONGODB_URI
+  process.env.MONGODB_URI = ''
+
+  try {
+    const healthRes = await healthGet()
+    assert.equal(healthRes.status, 200)
+    const healthJson = await healthRes.json()
+    assert.equal(healthJson.ok, true)
+    assert.equal(healthJson.services.database, 'disabled')
+
+    const catRes = await catalogGet(
+      new Request('http://localhost/api/catalog?occasion=birthday&budget=900-1499&limit=5'),
+    )
+    assert.equal(catRes.status, 200)
+    const catJson = await catRes.json()
+    assert.equal(catJson.ok, true)
+    assert.ok(catJson.products.length > 0)
+
+    const slugRes = await catalogSlugGet(
+      new Request('http://localhost/api/catalog/mini-premium-girls-hamper'),
+      { params: Promise.resolve({ slug: 'mini-premium-girls-hamper' }) },
+    )
+    assert.equal(slugRes.status, 200)
+
+    const missingSlugRes = await catalogSlugGet(
+      new Request('http://localhost/api/catalog/does-not-exist'),
+      { params: Promise.resolve({ slug: 'does-not-exist' }) },
+    )
+    assert.equal(missingSlugRes.status, 404)
+
+    const hampersRes = await hampersGet()
+    assert.equal(hampersRes.status, 200)
+
+    const calcRes = await hamperCalcPost(
+      new Request('http://localhost/api/hampers/calculate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          configSlug: 'signature-custom-hamper',
+          baseSlug: 'mini-premium-girls-hamper',
+          addons: [{ slug: 'single-red-rose', qty: 1 }],
+        }),
+      }),
+    )
+    assert.equal(calcRes.status, 200)
+    const calcJson = await calcRes.json()
+    assert.equal(calcJson.quote.unitPrice, 1099 + 149)
+
+    const servRes = await serviceabilityGet(
+      new Request('http://localhost/api/shipping/serviceability?pincode=110001'),
+    )
+    assert.equal(servRes.status, 200)
+    const servJson = await servRes.json()
+    assert.equal(servJson.serviceability.freshFlowersAvailable, false)
+    assert.equal(servJson.serviceability.panIndiaAvailable, true)
+
+    const contactRes = await contactPost(
+      new Request('http://localhost/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Rohan',
+          phone: '9876543210',
+          message: 'Looking for an anniversary hamper.',
+        }),
+      }),
+    )
+    assert.equal(contactRes.status, 201)
+    const contactJson = await contactRes.json()
+    assert.ok(contactJson.whatsappUrl.startsWith('https://wa.me/'))
+  } finally {
+    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+  }
+})
+
+test('mutation and webhook handlers enforce origin and signature security', async () => {
+  const crossCheckout = await checkoutPost(
+    new Request('https://bloomblossom.vercel.app/api/checkout', {
+      method: 'POST',
+      headers: {
+        host: 'bloomblossom.vercel.app',
+        origin: 'https://attacker.example',
+      },
+      body: '{}',
+    }),
+  )
+  assert.equal(crossCheckout.status, 403)
+
+  const crossUpload = await uploadPost(
+    new Request('https://bloomblossom.vercel.app/api/upload', {
+      method: 'POST',
+      headers: {
+        host: 'bloomblossom.vercel.app',
+        origin: 'https://attacker.example',
+      },
+      body: '{}',
+    }),
+  )
+  assert.equal(crossUpload.status, 403)
+
+  const prevUri = process.env.MONGODB_URI
+  process.env.MONGODB_URI = 'mongodb://localhost:27017/dummy'
+  process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_test'
+  process.env.SHIPROCKET_WEBHOOK_TOKEN = 'sr_test'
+
+  try {
+    const rzpBad = await razorpayWebhookPost(
+      new Request('http://localhost/api/webhooks/razorpay', {
+        method: 'POST',
+        headers: { 'x-razorpay-signature': 'invalid' },
+        body: JSON.stringify({ event: 'payment.captured' }),
+      }),
+    )
+    assert.equal(rzpBad.status, 401)
+
+    const srBad = await shiprocketWebhookPost(
+      new Request('http://localhost/api/webhooks/shiprocket', {
+        method: 'POST',
+        headers: { 'x-api-key': 'wrong' },
+        body: JSON.stringify({ awb: 'AWB1' }),
+      }),
+    )
+    assert.equal(srBad.status, 401)
+  } finally {
+    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+  }
+})

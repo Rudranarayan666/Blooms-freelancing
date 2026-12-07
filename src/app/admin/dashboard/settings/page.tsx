@@ -1,51 +1,43 @@
-import { site } from "@/config/site"
-import { PageHeader } from "@/features/admin/components/page-header"
-import { SaveButton } from "@/features/admin/components/save-button"
-import { SettingsToggles } from "@/features/admin/components/settings-toggles"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { requireAdminSession } from "@/server/auth/admin-auth"
+import { requireAdminSession } from '@/backend/auth/admin-auth'
+import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
+import { getRecentAuditLogs } from '@/backend/admin/audit-service'
+import { PageHeader } from '@/frontend/features/admin/components/page-header'
+import { SettingsForm } from '@/frontend/features/admin/components/settings-form'
+
+export const dynamic = 'force-dynamic'
 
 export default async function SettingsAdminPage() {
   await requireAdminSession()
+  const [settings, logs] = await Promise.all([getLiveSiteSettings(), getRecentAuditLogs(15)])
+
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-3xl space-y-8">
       <PageHeader
-        title="Settings"
-        description="Store contact details and display preferences."
-        action={<SaveButton />}
+        title="Business Settings"
+        description="Persisted contact info, shipping zone pricing, free-delivery thresholds, and storefront controls."
       />
 
+      <SettingsForm initial={settings} />
+
       <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Contact details</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="phone">WhatsApp / phone number</Label>
-            <Input id="phone" defaultValue={site.phone} />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="email">Email</Label>
-            <Input id="email" type="email" defaultValue={site.email} />
-          </div>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="address">Store address</Label>
-            <Input id="address" defaultValue={site.address} />
-          </div>
-        </div>
+        <h2 className="text-sm font-semibold text-foreground">Admin Audit Log</h2>
+        {logs.length === 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">No admin actions recorded yet.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-border text-xs">
+            {logs.map((l) => (
+              <li key={l.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                <span className="text-foreground">
+                  <strong>{l.action}</strong> — {l.summary}
+                </span>
+                <span className="text-muted-foreground">
+                  {new Date(l.createdAt).toLocaleString('en-IN')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
-
-      <section className="mt-6 rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Display</h2>
-        <SettingsToggles />
-      </section>
-
-      <div className="mt-6 flex justify-end">
-        <SaveButton />
-      </div>
-
-      <p className="mt-4 text-xs text-muted-foreground">
-        This is the content management shell. Connect a database to make settings persist.
-      </p>
     </div>
   )
 }

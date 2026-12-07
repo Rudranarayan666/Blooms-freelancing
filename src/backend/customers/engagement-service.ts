@@ -1,0 +1,249 @@
+import 'server-only'
+import { isDbEnabled } from '@/backend/config/env'
+import { whatsappLink } from '@/shared/config/site'
+import { connectToDatabase } from '@/backend/database/mongodb'
+import {
+  ContactInquiryModel,
+  NewsletterSubscriberModel,
+  OrderModel,
+  ProductModel,
+  ReviewModel,
+} from '@/backend/database/models'
+import { AppError } from '@/backend/http/api-response'
+import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
+import { logAdminAction } from '@/backend/admin/audit-service'
+import type { ReviewRecord, ReviewStatus } from '@/shared/types/commerce'
+
+function requireDb() {
+  if (!isDbEnabled()) {
+    throw new AppError('Database is not connected.', 503, 'DB_DISABLED')
+  }
+}
+
+export async function getApprovedReviewsForProduct(productSlug: string) {
+  if (!isDbEnabled()) {
+    return { reviews: [] as ReviewRecord[], average: 0, count: 0 }
+  }
+  await connectToDatabase()
+  const docs = await ReviewModel.find({ productSlug, status: 'approved' })
+    .select('-__v')
+    .sort({ createdAt: -1 })
+    .limit(50)
+    .lean()
+
+  const reviews: ReviewRecord[] = docs.map((d) => ({
+    id: String(d._id),
+    productSlug: d.productSlug,
+    uid: d.uid,
+    customerName: d.customerName,
+    rating: d.rating,
+    title: d.title ?? '',
+    comment: d.comment,
+    images: d.images ?? [],
+    verifiedPurchase: Boolean(d.verifiedPurchase),
+    status: d.status as ReviewStatus,
+    createdAt: (d.createdAt ? new Date(d.createdAt) : new Date()).toISOString(),
+  }))
+
+  const count = reviews.length
+  const average =
+    count > 0
+      ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(2))
+      : 0
+
+  return { reviews, average, count }
+}
+
+export async function recalculateProductRating(productSlug: string) {
+  if (!isDbEnabled()) return
+  await connectToDatabase()
+  const stats = await ReviewModel.aggregate<{ avg: number; count: number }>([
+    { $match: { productSlug, status: 'approved' } },
+    { $group: { _id: '$productSlug', avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+  ])
+  const avg = stats[0]?.avg ? Number(stats[0].avg.toFixed(2)) : 0
+  const count = stats[0]?.count ?? 0
+  await ProductModel.updateOne(
+    { slug: productSlug },
+    { $set: { ratingAvg: avg, ratingCount: count } },
+  )
+}
+
+export async function submitProductReview(params: {
+  uid: string
+  customerName: string
+  productSlug: string
+  rating: number
+  title: string
+  comment: string
+  images: string[]
+}): Promise<ReviewRecord> {
+  requireDb()
+  await connectToDatabase()
+
+  const product = await ProductModel.findOne({
+    slug: params.productSlug,
+    active: { $ne: false },
+  })
+    .select('slug')
+    .lean()
+
+  if (!product) {
+    throw new AppError('Product not found.', 404, 'PRODUCT_NOT_FOUND')
+  }
+
+  const [verifiedOrder, settings] = await Promise.all([
+    OrderModel.exists({
+      'customer.uid': params.uid,
+      'items.slug': params.productSlug,
+      status: { $in: ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'] },
+    }),
+    getLiveSiteSettings(),
+  ])
+
+  const status: ReviewStatus = settings.reviewsRequireApproval ? 'pending' : 'approved'
+
+  const doc = await ReviewModel.findOneAndUpdate(
+    { uid: params.uid, productSlug: params.productSlug },
+    {
+      $set: {
+        customerName: params.customerName,
+        rating: params.rating,
+        title: params.title,
+        comment: params.comment,
+        images: params.images,
+        verifiedPurchase: Boolean(verifiedOrder),
+        status,
+      },
+    },
+    { upsert: true, returnDocument: 'after' },
+  ).lean()
+
+  if (status === 'approved') {
+    await recalculateProductRating(params.productSlug)
+  }
+
+  return {
+    id: String(doc._id),
+    productSlug: doc.productSlug,
+    uid: doc.uid,
+    customerName: doc.customerName,
+    rating: doc.rating,
+    title: doc.title ?? '',
+    comment: doc.comment,
+    images: doc.images ?? [],
+    verifiedPurchase: Boolean(doc.verifiedPurchase),
+    status: doc.status as ReviewStatus,
+    createdAt: (doc.createdAt ? new Date(doc.createdAt) : new Date()).toISOString(),
+  }
+}
+
+export async function moderateReview(params: {
+  reviewId: string
+  status: ReviewStatus
+  adminNote?: string
+  ip?: string
+}) {
+  requireDb()
+  await connectToDatabase()
+
+  const updated = await ReviewModel.findByIdAndUpdate(
+    params.reviewId,
+    { $set: { status: params.status, adminNote: params.adminNote ?? '' } },
+    { returnDocument: 'after' },
+  ).lean()
+
+  if (!updated) {
+    throw new AppError('Review not found.', 404, 'REVIEW_NOT_FOUND')
+  }
+
+  await recalculateProductRating(updated.productSlug)
+  await logAdminAction({
+    action: 'review.moderate',
+    entityType: 'review',
+    entityId: params.reviewId,
+    summary: `Marked review on "${updated.productSlug}" as ${params.status}`,
+    ip: params.ip,
+  })
+
+  return updated
+}
+
+export async function subscribeNewsletter(input: {
+  contact: string
+  channel: 'email' | 'whatsapp'
+  name?: string
+  source?: string
+}) {
+  requireDb()
+  await connectToDatabase()
+
+  const normalized =
+    input.channel === 'email'
+      ? input.contact.trim().toLowerCase()
+      : input.contact.replace(/[\s-]/g, '').replace(/^(?!\+91)/, '+91')
+
+  const doc = await NewsletterSubscriberModel.findOneAndUpdate(
+    { contact: normalized },
+    {
+      $set: {
+        contact: normalized,
+        channel: input.channel,
+        name: input.name?.trim() || '',
+        status: 'subscribed',
+        source: input.source || 'footer',
+      },
+    },
+    { upsert: true, returnDocument: 'after' },
+  ).lean()
+
+  return {
+    id: String(doc._id),
+    contact: doc.contact,
+    channel: doc.channel,
+    status: doc.status,
+  }
+}
+
+export async function unsubscribeNewsletter(contact: string) {
+  requireDb()
+  await connectToDatabase()
+  const clean = contact.trim().toLowerCase()
+  await NewsletterSubscriberModel.updateOne(
+    { contact: clean },
+    { $set: { status: 'unsubscribed' } },
+  )
+  return { unsubscribed: true }
+}
+
+export async function submitContactInquiry(input: {
+  name: string
+  phone: string
+  email?: string
+  message: string
+  channel: 'web' | 'whatsapp'
+}) {
+  const settings = await getLiveSiteSettings()
+  const composedText = `Hi Bloom Blossom! My name is ${input.name} (${input.phone}). ${input.message}`
+  const waUrl = `https://wa.me/91${settings.contactPhone.replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(composedText)}`
+    || whatsappLink(composedText)
+
+  let inquiryId: string | undefined
+  if (isDbEnabled()) {
+    await connectToDatabase()
+    const created = await ContactInquiryModel.create({
+      name: input.name,
+      phone: input.phone,
+      email: input.email || '',
+      message: input.message,
+      channel: input.channel,
+      status: 'new',
+    })
+    inquiryId = String(created._id)
+  }
+
+  return {
+    inquiryId,
+    whatsappUrl: waUrl,
+  }
+}

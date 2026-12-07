@@ -1,0 +1,321 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import Image from 'next/image'
+import dynamic from 'next/dynamic'
+import { useCart } from '@/frontend/features/cart/cart-context'
+import { formatPrice } from '@/frontend/lib/format'
+import type { CustomerSession } from '@/shared/types/auth'
+import type { SavedAddress } from '@/backend/orders/order-service'
+import { toast } from 'sonner'
+import { Loader2, MapPin, ShieldCheck } from 'lucide-react'
+
+const AuthModal = dynamic(
+  () => import('@/frontend/features/auth/components/auth-modal').then((m) => m.AuthModal),
+  { ssr: false },
+)
+
+export function CheckoutClient({
+  session,
+  savedAddresses = [],
+}: {
+  session: CustomerSession | null
+  savedAddresses?: SavedAddress[]
+}) {
+  const { items, subtotal, clear, giftNote, substitutionPreference } = useCart()
+  const router = useRouter()
+
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+
+  const defaultAddr = savedAddresses[0]
+  const [formData, setFormData] = useState({
+    name: session?.name || '',
+    address: defaultAddr?.address || '',
+    city: defaultAddr?.city || 'Thane',
+    pincode: defaultAddr?.pincode || '',
+    notes: giftNote || '',
+  })
+
+  function applySavedAddress(addr: SavedAddress) {
+    setFormData((prev) => ({
+      ...prev,
+      address: addr.address,
+      city: addr.city,
+      pincode: addr.pincode,
+    }))
+  }
+
+  const handlePlaceOrder = async () => {
+    if (items.length === 0) {
+      toast.error('Your cart is empty')
+      return
+    }
+
+    if (!session) {
+      setAuthModalOpen(true)
+      return
+    }
+
+    if (formData.name.trim().length < 2) {
+      toast.error('Please enter recipient / full name')
+      return
+    }
+    if (formData.address.trim().length < 5) {
+      toast.error('Please enter full delivery address with landmark')
+      return
+    }
+    if (formData.city.trim().length < 2) {
+      toast.error('Please enter delivery city')
+      return
+    }
+    if (!/^\d{6}$/.test(formData.pincode.trim())) {
+      toast.error('Please enter a valid 6-digit pincode')
+      return
+    }
+
+    const subLabel =
+      substitutionPreference === 'confirm-whatsapp'
+        ? '[Substitution: Ask me on WhatsApp before changing stems/shades]'
+        : '[Substitution: Artist choice matching theme]'
+    const combinedNotes = [formData.notes.trim(), subLabel]
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, 500)
+
+    setLoading(true)
+    try {
+      const res = await fetch('/api/checkout', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items,
+          customer: {
+            name: formData.name.trim(),
+            address: formData.address.trim(),
+            city: formData.city.trim(),
+            pincode: formData.pincode.trim(),
+            notes: combinedNotes,
+          },
+        }),
+      })
+
+      if (res.ok) {
+        const { orderNumber } = (await res.json()) as { orderNumber: string }
+        clear()
+        toast.success('Order reserved! Complete prepaid UPI confirmation on the next screen.')
+        router.push(`/account?order=${encodeURIComponent(orderNumber)}`)
+      } else {
+        const errBody = await res.json().catch(() => null)
+        toast.error(errBody?.error || 'Failed to place order. Please check your details.')
+      }
+    } catch (err) {
+      console.error(err)
+      toast.error('Something went wrong. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  if (items.length === 0) {
+    return (
+      <div className="py-20 text-center">
+        <p className="text-lg text-muted-foreground">Your cart is empty.</p>
+        <button
+          type="button"
+          onClick={() => router.push('/shop')}
+          className="mt-6 inline-flex rounded-full bg-foreground px-7 py-2.5 text-sm font-medium text-white transition-colors hover:bg-black/85"
+        >
+          Browse All Products
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="grid gap-10 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          {savedAddresses.length > 0 && (
+            <div className="border border-border bg-blush-soft p-4">
+              <p className="text-xs font-bold uppercase tracking-wide text-plum">
+                Saved delivery addresses
+              </p>
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {savedAddresses.map((addr, idx) => (
+                  <button
+                    key={`${addr.pincode}-${idx}`}
+                    type="button"
+                    onClick={() => applySavedAddress(addr)}
+                    className="inline-flex items-center gap-1.5 border border-border bg-white px-3 py-1.5 text-xs text-foreground transition-colors hover:border-foreground"
+                  >
+                    <MapPin className="h-3.5 w-3.5 text-plum" />
+                    <span className="max-w-[220px] truncate">
+                      {addr.address}, {addr.city} ({addr.pincode})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <h2 className="mb-4 text-xl font-medium text-foreground">Delivery Details</h2>
+            <div className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  Full Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="Recipient or sender full name"
+                  className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  Full Address &amp; Landmark *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                  placeholder="House/Flat no., building, street, landmark"
+                  className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                    City *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                    6-Digit Pincode *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    inputMode="numeric"
+                    value={formData.pincode}
+                    onChange={(e) =>
+                      setFormData({ ...formData, pincode: e.target.value.replace(/\D/g, '') })
+                    }
+                    placeholder="400612"
+                    className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                  Gift Card Message &amp; Delivery Slot Notes (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={formData.notes}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  placeholder="Gift note text, ribbon colour preference, or preferred delivery timing..."
+                  className="w-full border border-border bg-white px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-foreground"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5">
+          <div className="border border-border bg-blush-soft p-6 md:p-7">
+            <h2 className="mb-5 text-xl font-medium text-foreground">Order Summary</h2>
+            <ul className="mb-5 flex flex-col gap-4 border-b border-border pb-5">
+              {items.map((item) => (
+                <li key={item.slug} className="flex gap-3.5">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-border bg-white">
+                    <Image
+                      src={item.image || '/products/red-rose-bouquet.png'}
+                      alt={item.name}
+                      fill
+                      sizes="64px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="flex flex-1 flex-col justify-center">
+                    <span className="line-clamp-2 text-sm font-medium text-foreground">
+                      {item.name}
+                    </span>
+                    <span className="mt-1 text-xs text-muted-foreground">Qty: {item.qty}</span>
+                  </div>
+                  <div className="flex items-center text-sm font-bold text-foreground">
+                    {formatPrice(item.price * item.qty)}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="space-y-2 border-b border-border pb-4 text-xs text-foreground/80">
+              <div className="flex justify-between">
+                <span>Items Subtotal</span>
+                <span className="font-semibold text-foreground">{formatPrice(subtotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Delivery Charges</span>
+                <span>Confirmed via WhatsApp by pincode</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Payment Method</span>
+                <span className="font-bold text-plum">Prepaid Only (UPI / WhatsApp)</span>
+              </div>
+            </div>
+
+            <div className="my-4 flex items-baseline justify-between text-base font-bold text-foreground">
+              <span>Items Total</span>
+              <span className="text-lg text-sale">{formatPrice(subtotal)}</span>
+            </div>
+
+            <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
+              <span>
+                No Cash on Delivery. Crafting begins once prepaid payment is confirmed with our
+                Thane studio.
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handlePlaceOrder}
+              disabled={loading}
+              className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Confirm Prepaid Order'}
+            </button>
+            {!session && (
+              <p className="mt-3 text-center text-xs text-muted-foreground">
+                Verify your phone number via OTP to save your order and view order status.
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {authModalOpen && (
+        <AuthModal
+          isOpen={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onSuccess={handlePlaceOrder}
+        />
+      )}
+    </>
+  )
+}

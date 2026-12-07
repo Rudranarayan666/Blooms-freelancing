@@ -1,9 +1,9 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { redirect } from "next/navigation"
-import { isAuthenticated } from "@/server/auth/admin-auth"
-import { AdminSidebar } from "@/features/admin/components/sidebar"
-import { Toaster } from "@/components/ui/sonner"
+import { isAuthenticated } from "@/backend/auth/admin-auth"
+import { AdminSidebar } from "@/frontend/features/admin/components/sidebar"
+import { Toaster } from "@/frontend/components/ui/sonner"
 
 export const metadata: Metadata = {
   title: "Dashboard — Bloom Blossom Admin",

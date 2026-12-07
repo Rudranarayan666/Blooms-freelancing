@@ -6,10 +6,10 @@ Welcome to **Bloom Blossom** (developed by **TECHRICIATE**), a full-stack Next.j
 
 - **Frontend:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4, shadcn/ui, Framer Motion
 - **Backend & API:** Next.js Route Handlers (`src/app/api/*`), Server Actions (`src/app/admin/**/actions.ts`), Zod validation
-- **Database:** MongoDB via Mongoose (`src/server/database/`)
-- **Customer Auth:** Firebase Phone OTP (`src/features/auth/`) + Firebase Admin SDK + signed `httpOnly` session cookies
+- **Database:** MongoDB via Mongoose (`src/backend/database/`)
+- **Customer Auth:** Firebase Phone OTP (`src/frontend/features/auth/`) + Firebase Admin SDK (`src/backend/auth/`) + signed `httpOnly` session cookies
 - **Admin Auth:** Bcrypt password verification + signed expiring `httpOnly` session cookies
-- **Media Storage:** Cloudinary (`src/server/integrations/cloudinary.ts`)
+- **Media Storage:** Cloudinary (`src/backend/media/cloudinary.ts`)
 
 ## Project Structure
 

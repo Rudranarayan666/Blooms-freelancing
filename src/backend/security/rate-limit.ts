@@ -1,0 +1,134 @@
+import 'server-only'
+import { isDbEnabled } from '@/backend/config/env'
+import { connectToDatabase } from '@/backend/database/mongodb'
+import { RateLimitModel } from '@/backend/database/models'
+
+const MAX_ENTRIES = 10_000
+const rateLimits = new Map<string, { count: number; expires: number }>()
+
+function pruneExpired(now: number) {
+  for (const [key, entry] of rateLimits) {
+    if (entry.expires <= now) {
+      rateLimits.delete(key)
+    }
+  }
+}
+
+function sanitizeIpToken(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const first = raw.split(',')[0]?.trim()
+  if (!first || first.length > 64) return null
+  if (!/^[a-fA-F0-9:.]+$/.test(first)) return null
+  return first
+}
+
+export function getClientIp(reqHeaders: Headers): string {
+  return (
+    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
+    sanitizeIpToken(reqHeaders.get('cf-connecting-ip')) ||
+    sanitizeIpToken(reqHeaders.get('x-real-ip')) ||
+    sanitizeIpToken(reqHeaders.get('x-forwarded-for')) ||
+    '127.0.0.1'
+  )
+}
+
+export function rateLimit(identifier: string, limit: number, windowMs: number): boolean {
+  const now = Date.now()
+  if (rateLimits.size > MAX_ENTRIES) {
+    pruneExpired(now)
+    if (rateLimits.size > MAX_ENTRIES) {
+      const oldestKey = rateLimits.keys().next().value
+      if (oldestKey) rateLimits.delete(oldestKey)
+    }
+  }
+
+  const record = rateLimits.get(identifier)
+
+  if (!record || record.expires <= now) {
+    rateLimits.set(identifier, { count: 1, expires: now + windowMs })
+    return true
+  }
+
+  if (record.count >= limit) {
+    return false
+  }
+
+  record.count += 1
+  return true
+}
+
+export function getRemainingTime(identifier: string): number {
+  const record = rateLimits.get(identifier)
+  if (!record || record.expires <= Date.now()) return 0
+  return Math.ceil((record.expires - Date.now()) / 1000)
+}
+
+export type RateLimitResult = {
+  allowed: boolean
+  remainingSeconds: number
+}
+
+/**
+ * Distributed fixed-window rate limiter backed by MongoDB atomic counters
+ * (with TTL cleanup) and automatic in-memory fallback when DB is unavailable.
+ */
+export async function distributedRateLimit(
+  identifier: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const now = Date.now()
+  const windowId = Math.floor(now / windowMs)
+  const windowEndMs = (windowId + 1) * windowMs
+  const remainingSeconds = Math.max(1, Math.ceil((windowEndMs - now) / 1000))
+
+  if (!isDbEnabled()) {
+    const allowed = rateLimit(identifier, limit, windowMs)
+    return {
+      allowed,
+      remainingSeconds: allowed ? 0 : getRemainingTime(identifier) || remainingSeconds,
+    }
+  }
+
+  const bucketKey = `${identifier}:${windowId}`
+  const expiresAt = new Date(windowEndMs + 5_000)
+
+  try {
+    await connectToDatabase()
+    let doc
+    try {
+      doc = await RateLimitModel.findOneAndUpdate(
+        { key: bucketKey },
+        {
+          $inc: { count: 1 },
+          $setOnInsert: { key: bucketKey, expiresAt },
+        },
+        { upsert: true, returnDocument: 'after' },
+      ).lean()
+    } catch (err: unknown) {
+      const code = (err as { code?: number } | null)?.code
+      if (code === 11000) {
+        doc = await RateLimitModel.findOneAndUpdate(
+          { key: bucketKey },
+          { $inc: { count: 1 } },
+          { returnDocument: 'after' },
+        ).lean()
+      } else {
+        throw err
+      }
+    }
+
+    const count = doc?.count ?? 1
+    return {
+      allowed: count <= limit,
+      remainingSeconds: count <= limit ? 0 : remainingSeconds,
+    }
+  } catch (error) {
+    console.warn('[rate-limit] MongoDB rate limiter fallback to memory:', error)
+    const allowed = rateLimit(identifier, limit, windowMs)
+    return {
+      allowed,
+      remainingSeconds: allowed ? 0 : getRemainingTime(identifier) || remainingSeconds,
+    }
+  }
+}

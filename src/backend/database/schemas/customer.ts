@@ -1,0 +1,130 @@
+import 'server-only'
+import { Schema } from 'mongoose'
+
+/* ------------------------------ User -------------------------------- */
+
+const AddressSchema = new Schema(
+  {
+    label: { type: String, default: 'Delivery Address', trim: true },
+    recipientName: { type: String, default: '', trim: true },
+    recipientPhone: { type: String, default: '', trim: true },
+    address: { type: String, required: true, trim: true },
+    landmark: { type: String, default: '', trim: true },
+    city: { type: String, required: true, trim: true },
+    state: { type: String, default: '', trim: true },
+    pincode: { type: String, required: true, trim: true },
+    isDefault: { type: Boolean, default: false },
+  },
+  { _id: true },
+)
+
+export const UserSchema = new Schema(
+  {
+    uid: { type: String, required: true, unique: true },
+    phone: { type: String, sparse: true, unique: true },
+    name: { type: String, default: '', trim: true },
+    email: { type: String, default: '', trim: true },
+    addresses: { type: [AddressSchema], default: [] },
+    isBlocked: { type: Boolean, default: false },
+    lastLoginAt: { type: Date },
+  },
+  { timestamps: true },
+)
+UserSchema.index({ createdAt: -1 })
+
+/* ------------------------------ Cart -------------------------------- */
+
+const CartItemSchema = new Schema(
+  {
+    slug: { type: String, required: true },
+    qty: { type: Number, required: true, min: 1, max: 50 },
+    itemType: {
+      type: String,
+      enum: ['standard', 'custom-hamper'],
+      default: 'standard',
+    },
+    hamperConfigSlug: { type: String },
+    addonSlugs: {
+      type: [
+        {
+          slug: { type: String, required: true },
+          qty: { type: Number, required: true, min: 1, max: 10 },
+        },
+      ],
+      default: undefined,
+    },
+    personalisation: {
+      giftNote: { type: String, default: '' },
+      recipientName: { type: String, default: '' },
+      senderName: { type: String, default: '' },
+    },
+    substitutionPreference: {
+      type: String,
+      enum: ['confirm-whatsapp', 'artist-choice'],
+    },
+  },
+  { _id: false },
+)
+
+export const CartSchema = new Schema(
+  {
+    uid: { type: String, required: true, unique: true },
+    items: { type: [CartItemSchema], default: [] },
+    giftNote: { type: String, default: '' },
+    substitutionPreference: {
+      type: String,
+      enum: ['confirm-whatsapp', 'artist-choice'],
+      default: 'confirm-whatsapp',
+    },
+    couponCode: { type: String, default: '' },
+  },
+  { timestamps: true },
+)
+
+/* ---------------------------- Wishlist ------------------------------ */
+
+export const WishlistSchema = new Schema(
+  {
+    uid: { type: String, required: true, unique: true },
+    slugs: { type: [String], default: [] },
+  },
+  { timestamps: true },
+)
+
+/* ---------------------- Newsletter Subscriber ----------------------- */
+
+export const NewsletterSubscriberSchema = new Schema(
+  {
+    contact: { type: String, required: true, unique: true, trim: true, lowercase: true },
+    channel: { type: String, enum: ['email', 'whatsapp'], required: true },
+    name: { type: String, default: '', trim: true },
+    status: {
+      type: String,
+      enum: ['subscribed', 'unsubscribed'],
+      default: 'subscribed',
+      index: true,
+    },
+    source: { type: String, default: 'footer' },
+  },
+  { timestamps: true },
+)
+
+/* ------------------------ Contact Inquiry --------------------------- */
+
+export const ContactInquirySchema = new Schema(
+  {
+    name: { type: String, required: true, trim: true },
+    phone: { type: String, required: true, trim: true },
+    email: { type: String, default: '', trim: true },
+    message: { type: String, required: true, trim: true },
+    channel: { type: String, enum: ['web', 'whatsapp'], default: 'web' },
+    status: {
+      type: String,
+      enum: ['new', 'responded', 'closed'],
+      default: 'new',
+      index: true,
+    },
+  },
+  { timestamps: true },
+)
+ContactInquirySchema.index({ createdAt: -1 })

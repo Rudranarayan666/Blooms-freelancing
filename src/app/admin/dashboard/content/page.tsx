@@ -1,7 +1,7 @@
-import { getSiteContent } from '@/server/services/catalog-service'
-import { PageHeader } from '@/features/admin/components/page-header'
-import { ContentForm } from '@/features/admin/components/content-form'
-import { requireAdminSession } from '@/server/auth/admin-auth'
+import { getSiteContent } from '@/backend/catalog/catalog-service'
+import { PageHeader } from '@/frontend/features/admin/components/page-header'
+import { ContentForm } from '@/frontend/features/admin/components/content-form'
+import { requireAdminSession } from '@/backend/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 

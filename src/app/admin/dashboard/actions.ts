@@ -1,8 +1,11 @@
 'use server'
 
 import { revalidatePath, updateTag } from 'next/cache'
-import { isAuthenticated } from '@/server/auth/admin-auth'
-import { CATALOG_CACHE_TAGS } from '@/server/services/catalog-service'
+import { headers } from 'next/headers'
+import { isAuthenticated } from '@/backend/auth/admin-auth'
+import { getClientIp } from '@/backend/security/rate-limit'
+import { CATALOG_CACHE_TAGS } from '@/backend/catalog/catalog-service'
+import { SETTINGS_CACHE_TAG } from '@/backend/catalog/pricing-service'
 import {
   removeCategoryBySlug,
   removeProductBySlug,
@@ -12,23 +15,59 @@ import {
   upsertProductFromForm,
   upsertSiteContentFromForm,
   type ActionResult,
-} from '@/server/services/admin-service'
+} from '@/backend/admin/admin-service'
+import {
+  deleteCouponAdmin,
+  deleteHamperConfigAdmin,
+  deleteReviewAdmin,
+  quickUpdateProductInventoryAndPricing,
+  saveSiteSettingsAdmin,
+  setCustomerBlockedAdmin,
+  toggleCouponActiveAdmin,
+  upsertCouponAdmin,
+  upsertHamperConfigAdmin,
+} from '@/backend/admin/admin-operations-service'
+import {
+  issueOrderRefund,
+  reconcilePendingRazorpayOrders,
+} from '@/backend/payment/payment-service'
+import {
+  approveOrderForDispatch,
+  cancelOrderShipment,
+  createAndDispatchShiprocketShipment,
+  syncShipmentTracking,
+} from '@/backend/shipping/shipment-service'
+import { moderateReview } from '@/backend/customers/engagement-service'
+import type { ReviewStatus } from '@/shared/types/commerce'
 
-async function ensureAdmin() {
+async function requireAuthorizedAdmin(): Promise<ActionResult | null> {
   if (!(await isAuthenticated())) {
-    throw new Error('Not authorized')
+    return { ok: false, message: 'Unauthorized. Please log in again.' }
   }
+  return null
+}
+
+async function getAdminIp(): Promise<string> {
+  const h = await headers()
+  return getClientIp(h)
 }
 
 function revalidateStore() {
   revalidatePath('/')
   revalidatePath('/shop')
   revalidatePath('/shop/[category]', 'page')
+  revalidatePath('/build-hamper')
+  revalidatePath('/gift-finder')
   revalidatePath('/admin/dashboard', 'layout')
 }
 
+function errMsg(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
 export async function saveProduct(formData: FormData): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await upsertProductFromForm(formData)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.products)
@@ -39,7 +78,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteProduct(slug: string): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await removeProductBySlug(slug)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.products)
@@ -50,7 +90,8 @@ export async function deleteProduct(slug: string): Promise<ActionResult> {
 }
 
 export async function saveCategory(formData: FormData): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await upsertCategoryFromForm(formData)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.categories)
@@ -60,7 +101,8 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteCategory(slug: string): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await removeCategoryBySlug(slug)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.categories)
@@ -70,7 +112,8 @@ export async function deleteCategory(slug: string): Promise<ActionResult> {
 }
 
 export async function saveSiteContent(formData: FormData): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await upsertSiteContentFromForm(formData)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.siteContent)
@@ -83,19 +126,273 @@ export async function saveSiteContent(formData: FormData): Promise<ActionResult>
 }
 
 export async function updateOrderStatus(orderNumber: string, status: string): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await setOrderStatus(orderNumber, status)
-  if (res.ok) revalidatePath('/admin/dashboard/orders')
+  if (res.ok) {
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+  }
   return res
 }
 
 export async function runSeed(): Promise<ActionResult> {
-  await ensureAdmin()
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
   const res = await seedCatalogAction()
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.products)
     updateTag(CATALOG_CACHE_TAGS.categories)
+    updateTag(SETTINGS_CACHE_TAG)
     revalidateStore()
   }
   return res
+}
+
+export async function quickUpdateInventoryAction(input: {
+  slug: string
+  price: number
+  originalPrice?: number | ''
+  stockQuantity: number
+  lowStockThreshold: number
+  trackInventory: boolean
+  inStock: boolean
+}): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await quickUpdateProductInventoryAndPricing(input, await getAdminIp())
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidateStore()
+    revalidatePath('/admin/dashboard/inventory')
+    revalidatePath(`/product/${input.slug}`)
+    return { ok: true, message: 'Inventory & pricing updated.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to update inventory.') }
+  }
+}
+
+export async function approveDispatchAction(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await approveOrderForDispatch(orderNumber, await getAdminIp())
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard')
+    return { ok: true, message: `Order #${orderNumber} approved for dispatch.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to approve dispatch.') }
+  }
+}
+
+export async function dispatchShiprocketAction(
+  orderNumber: string,
+  courierCompanyId?: number,
+): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    const shipment = await createAndDispatchShiprocketShipment({
+      orderNumber,
+      courierCompanyId,
+      ip: await getAdminIp(),
+    })
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard/orders')
+    return {
+      ok: true,
+      message: `Shiprocket dispatched! AWB: ${shipment.awbCode || 'created'}`,
+    }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Shiprocket dispatch failed.') }
+  }
+}
+
+export async function syncTrackingAction(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    const shipment = await syncShipmentTracking(orderNumber)
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard/orders')
+    return { ok: true, message: `Tracking synced: ${shipment.status}` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to sync tracking.') }
+  }
+}
+
+export async function cancelShipmentAction(orderNumber: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await cancelOrderShipment(orderNumber, await getAdminIp())
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard/orders')
+    return { ok: true, message: `Shipment for #${orderNumber} cancelled.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to cancel shipment.') }
+  }
+}
+
+export async function issueRefundAction(
+  orderNumber: string,
+  amountInr?: number,
+  reason?: string,
+): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    const res = await issueOrderRefund({
+      orderNumber,
+      amountInr,
+      reason,
+      ip: await getAdminIp(),
+    })
+    revalidatePath('/admin/dashboard/payments')
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    return { ok: true, message: `Refund ₹${res.refundedInr} processed (${res.refundId}).` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to process refund.') }
+  }
+}
+
+export async function reconcilePaymentsAction(): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    const res = await reconcilePendingRazorpayOrders()
+    revalidatePath('/admin/dashboard/payments')
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard')
+    return {
+      ok: true,
+      message: `Reconciled ${res.scanned} pending orders (${res.reconciledPaid} paid, ${res.expiredCancelled} expired).`,
+    }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Payment reconciliation failed.') }
+  }
+}
+
+export async function saveHamperConfigAction(input: unknown): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await upsertHamperConfigAdmin(input, await getAdminIp())
+    revalidatePath('/admin/dashboard/hampers')
+    revalidatePath('/build-hamper')
+    return { ok: true, message: 'Hamper configuration saved.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to save hamper config.') }
+  }
+}
+
+export async function deleteHamperConfigAction(slug: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await deleteHamperConfigAdmin(slug, await getAdminIp())
+    revalidatePath('/admin/dashboard/hampers')
+    revalidatePath('/build-hamper')
+    return { ok: true, message: 'Hamper configuration deleted.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to delete hamper config.') }
+  }
+}
+
+export async function saveCouponAction(input: unknown): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await upsertCouponAdmin(input, await getAdminIp())
+    revalidatePath('/admin/dashboard/coupons')
+    return { ok: true, message: 'Coupon saved.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to save coupon.') }
+  }
+}
+
+export async function toggleCouponAction(code: string, active: boolean): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await toggleCouponActiveAdmin(code, active, await getAdminIp())
+    revalidatePath('/admin/dashboard/coupons')
+    return { ok: true, message: `Coupon ${code} ${active ? 'enabled' : 'disabled'}.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to toggle coupon.') }
+  }
+}
+
+export async function deleteCouponAction(code: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await deleteCouponAdmin(code, await getAdminIp())
+    revalidatePath('/admin/dashboard/coupons')
+    return { ok: true, message: `Coupon ${code} deleted.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to delete coupon.') }
+  }
+}
+
+export async function moderateReviewAction(
+  reviewId: string,
+  status: ReviewStatus,
+  adminNote = '',
+): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await moderateReview({ reviewId, status, adminNote, ip: await getAdminIp() })
+    updateTag(CATALOG_CACHE_TAGS.products)
+    revalidatePath('/admin/dashboard/reviews')
+    revalidatePath('/admin/dashboard')
+    return { ok: true, message: `Review marked as ${status}.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to moderate review.') }
+  }
+}
+
+export async function deleteReviewAction(reviewId: string): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await deleteReviewAdmin(reviewId, await getAdminIp())
+    revalidatePath('/admin/dashboard/reviews')
+    return { ok: true, message: 'Review deleted.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to delete review.') }
+  }
+}
+
+export async function toggleCustomerBlockAction(
+  uid: string,
+  blocked: boolean,
+): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await setCustomerBlockedAdmin(uid, blocked, await getAdminIp())
+    revalidatePath('/admin/dashboard/customers')
+    return { ok: true, message: `Customer ${blocked ? 'blocked' : 'unblocked'}.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to update customer status.') }
+  }
+}
+
+export async function saveSiteSettingsAction(input: unknown): Promise<ActionResult> {
+  const unauth = await requireAuthorizedAdmin()
+  if (unauth) return unauth
+  try {
+    await saveSiteSettingsAdmin(input, await getAdminIp())
+    updateTag(SETTINGS_CACHE_TAG)
+    revalidatePath('/admin/dashboard/settings')
+    revalidatePath('/')
+    revalidatePath('/contact')
+    return { ok: true, message: 'Business settings saved to database.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to save settings.') }
+  }
 }

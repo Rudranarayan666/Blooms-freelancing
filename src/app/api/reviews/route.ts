@@ -1,0 +1,74 @@
+import { getCustomerSession } from '@/backend/auth/customer-auth'
+import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
+import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
+import { reviewCreateSchema } from '@/backend/validation/schemas'
+import {
+  getApprovedReviewsForProduct,
+  submitProductReview,
+} from '@/backend/customers/engagement-service'
+import { getCustomerProfile } from '@/backend/customers/customer-service'
+
+export const dynamic = 'force-dynamic'
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url)
+  const productSlug = searchParams.get('productSlug')?.trim()
+  if (!productSlug) {
+    return apiError('productSlug query parameter is required.', 400, 'MISSING_PRODUCT_SLUG')
+  }
+  try {
+    const result = await getApprovedReviewsForProduct(productSlug)
+    return apiSuccess(result)
+  } catch (error) {
+    console.error('[api/reviews] GET error:', error)
+    return apiError('Failed to load reviews', 500, 'REVIEWS_ERROR')
+  }
+}
+
+export async function POST(req: Request) {
+  if (!isAllowedOrigin(req)) {
+    return apiError('Forbidden', 403, 'FORBIDDEN')
+  }
+  const session = await getCustomerSession()
+  if (!session) {
+    return apiError('Please sign in to submit a review.', 401, 'UNAUTHORIZED')
+  }
+
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`review_submit_${session.uid}_${ip}`, 10, 15 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many review submissions. Please try again later.', 429, 'RATE_LIMITED')
+  }
+
+  const bodyResult = await readBoundedJson(req, 16 * 1024)
+  if (!bodyResult.ok) {
+    return apiError(bodyResult.error, bodyResult.status, 'INVALID_BODY')
+  }
+
+  const parsed = reviewCreateSchema.safeParse(bodyResult.data)
+  if (!parsed.success) {
+    return apiError(
+      parsed.error.issues[0]?.message || 'Invalid review payload',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+
+  try {
+    const profile = await getCustomerProfile(session.uid, session.phone)
+    const customerName = profile.name || session.name || 'Verified Customer'
+    const review = await submitProductReview({
+      uid: session.uid,
+      customerName,
+      ...parsed.data,
+    })
+    return apiSuccess({ review }, 201)
+  } catch (error) {
+    if (error instanceof AppError) {
+      return apiError(error.message, error.status, error.code)
+    }
+    console.error('[api/reviews] POST error:', error)
+    return apiError('Failed to submit review', 500, 'REVIEWS_ERROR')
+  }
+}

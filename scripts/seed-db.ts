@@ -1,43 +1,14 @@
 import 'dotenv/config'
-import { connectToDatabase } from '../src/server/database/mongodb'
-import { ProductModel, CategoryModel, SiteContentModel } from '../src/server/database/models'
-import {
-  products as seedProducts,
-  categories as seedCategories,
-  defaultSiteContent,
-} from '../src/server/seed/catalog-data'
+import { seedDatabase } from '../src/backend/database/seed/seed-service'
 
-async function seed() {
+async function main() {
   try {
-    await connectToDatabase()
-    console.log('Connected to MongoDB.')
-
-    for (const category of seedCategories) {
-      await CategoryModel.findOneAndUpdate(
-        { slug: category.slug },
-        { $set: category },
-        { upsert: true, new: true }
-      )
+    const result = await seedDatabase()
+    if (!result.seeded) {
+      console.error(`Seed skipped: ${result.reason}`)
+      process.exit(1)
     }
-    console.log('Categories seeded.')
-
-    for (const product of seedProducts) {
-      await ProductModel.findOneAndUpdate(
-        { slug: product.slug },
-        { $set: product },
-        { upsert: true, new: true }
-      )
-    }
-    console.log('Products seeded.')
-
-    await SiteContentModel.findOneAndUpdate(
-      { key: 'site' },
-      { $set: { key: 'site', value: defaultSiteContent } },
-      { upsert: true, new: true }
-    )
-    console.log('Site content seeded.')
-
-    console.log('Database successfully seeded!')
+    console.log(`Database seeded cleanly: ${result.categories} categories, ${result.products} products.`)
     process.exit(0)
   } catch (error) {
     console.error('Error seeding database:', error)
@@ -45,4 +16,4 @@ async function seed() {
   }
 }
 
-seed()
+main()

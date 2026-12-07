@@ -1,10 +1,10 @@
 import { Pencil, Tag } from 'lucide-react'
-import { getCategories, getProducts } from '@/server/services/catalog-service'
-import { PageHeader } from '@/features/admin/components/page-header'
-import { CategoryForm } from '@/features/admin/components/category-form'
-import { DeleteButton } from '@/features/admin/components/delete-button'
+import { getCategories, getProducts } from '@/backend/catalog/catalog-service'
+import { PageHeader } from '@/frontend/features/admin/components/page-header'
+import { CategoryForm } from '@/frontend/features/admin/components/category-form'
+import { DeleteButton } from '@/frontend/features/admin/components/delete-button'
 import { deleteCategory } from '../actions'
-import { requireAdminSession } from '@/server/auth/admin-auth'
+import { requireAdminSession } from '@/backend/auth/admin-auth'
 
 export const dynamic = 'force-dynamic'
 

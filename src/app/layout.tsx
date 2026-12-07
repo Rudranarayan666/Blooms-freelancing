@@ -1,11 +1,11 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Assistant } from 'next/font/google'
-import { Toaster } from '@/components/ui/sonner'
-import { CartProvider } from '@/features/cart/cart-context'
-import { CartDrawerHost } from '@/features/cart/components/cart-drawer-host'
-import { WishlistProvider } from '@/features/wishlist/wishlist-context'
-import { WishlistDrawerHost } from '@/features/wishlist/components/wishlist-drawer-host'
+import { Toaster } from '@/frontend/components/ui/sonner'
+import { CartProvider } from '@/frontend/features/cart/cart-context'
+import { CartDrawerHost } from '@/frontend/features/cart/components/cart-drawer-host'
+import { WishlistProvider } from '@/frontend/features/wishlist/wishlist-context'
+import { WishlistDrawerHost } from '@/frontend/features/wishlist/components/wishlist-drawer-host'
 import './globals.css'
 
 const assistant = Assistant({
