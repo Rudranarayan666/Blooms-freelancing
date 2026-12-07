@@ -5,6 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Check, Plus, Minus, Sparkles, ShoppingBag, ShieldCheck } from 'lucide-react'
 import type { Product } from '@/shared/types/catalog'
+import type { HamperConfig } from '@/shared/types/commerce'
 import { useCart, type SubstitutionPreference } from '@/frontend/features/cart/cart-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { whatsappLink } from '@/shared/config/site'
@@ -13,31 +14,41 @@ import { cn } from '@/frontend/lib/utils'
 
 export function HamperBuilderClient({
   products,
+  configs = [],
   studioPhone,
 }: {
   products: Product[]
+  configs?: HamperConfig[]
   studioPhone?: string
 }) {
   const { addItem, setGiftNote, setSubstitutionPreference, open } = useCart()
+  const activeConfig = configs[0]
 
   const inStockProducts = useMemo(
     () => products.filter((p) => p.inStock !== false),
     [products],
   )
 
-  const baseCandidates = useMemo(
-    () =>
-      inStockProducts.filter((p) =>
+  const baseCandidates = useMemo(() => {
+    if (activeConfig && activeConfig.baseProductSlugs.length > 0) {
+      const configured = inStockProducts.filter((p) =>
+        activeConfig.baseProductSlugs.includes(p.slug),
+      )
+      if (configured.length > 0) return configured
+    }
+    return inStockProducts.filter(
+      (p) =>
+        p.isHamperBase ||
         p.categories.some((c) => ['hamper', 'best-seller', 'real', 'chocolate', 'wedding-nikah'].includes(c)),
-      ),
-    [inStockProducts],
-  )
+    )
+  }, [inStockProducts, activeConfig])
 
   const effectiveBases = baseCandidates.length > 0 ? baseCandidates : inStockProducts
   const [selectedBaseSlug, setSelectedBaseSlug] = useState<string>(
     effectiveBases[0]?.slug ?? '',
   )
   const [addonSlugs, setAddonSlugs] = useState<Record<string, number>>({})
+  const [showAllAddons, setShowAllAddons] = useState(false)
   const [recipientName, setRecipientName] = useState('')
   const [senderName, setSenderName] = useState('')
   const [message, setMessage] = useState('')
@@ -45,13 +56,34 @@ export function HamperBuilderClient({
 
   const selectedBase = effectiveBases.find((p) => p.slug === selectedBaseSlug) ?? effectiveBases[0]
 
-  const addonCandidates = useMemo(
-    () =>
-      inStockProducts
-        .filter((p) => p.slug !== selectedBase?.slug)
-        .sort((a, b) => a.price - b.price),
-    [inStockProducts, selectedBase?.slug],
-  )
+  const addonCandidates = useMemo(() => {
+    const allowedSet =
+      activeConfig && activeConfig.allowedAddonSlugs.length > 0
+        ? new Set(activeConfig.allowedAddonSlugs)
+        : null
+    const list = inStockProducts
+      .filter((p) => {
+        if (p.slug === selectedBase?.slug) return false
+        if (p.isHamperAddon === false) return false
+        if (allowedSet && !allowedSet.has(p.slug)) return false
+        return true
+      })
+      .sort((a, b) => a.price - b.price)
+    if (list.length > 0) return list
+    return inStockProducts
+      .filter((p) => p.slug !== selectedBase?.slug)
+      .sort((a, b) => a.price - b.price)
+  }, [inStockProducts, selectedBase?.slug, activeConfig])
+
+  function handleSelectBase(slug: string) {
+    setSelectedBaseSlug(slug)
+    setAddonSlugs((prev) => {
+      if (!(slug in prev)) return prev
+      const next = { ...prev }
+      delete next[slug]
+      return next
+    })
+  }
 
   function toggleAddon(product: Product, delta: number) {
     setAddonSlugs((prev) => {
@@ -92,6 +124,7 @@ export function HamperBuilderClient({
       slug: selectedBase.slug,
       name: selectedBase.name,
       price: selectedBase.price,
+      originalPrice: selectedBase.originalPrice,
       image: selectedBase.images[0] || '/products/red-rose-bouquet.png',
     })
     for (const entry of selectedAddons) {
@@ -100,6 +133,7 @@ export function HamperBuilderClient({
           slug: entry.product.slug,
           name: entry.product.name,
           price: entry.product.price,
+          originalPrice: entry.product.originalPrice,
           image: entry.product.images[0] || '/products/red-rose-bouquet.png',
         },
         entry.qty,
@@ -148,10 +182,10 @@ export function HamperBuilderClient({
             {effectiveBases.map((product) => {
               const isSelected = product.slug === selectedBase.slug
               return (
-                <button
+                  <button
                   key={product.slug}
                   type="button"
-                  onClick={() => setSelectedBaseSlug(product.slug)}
+                  onClick={() => handleSelectBase(product.slug)}
                   className={cn(
                     'flex flex-col border text-left transition-all',
                     isSelected
@@ -200,7 +234,7 @@ export function HamperBuilderClient({
           </div>
 
           <div className="mt-4 divide-y divide-border">
-            {addonCandidates.slice(0, 8).map((product) => {
+            {(showAllAddons ? addonCandidates : addonCandidates.slice(0, 8)).map((product) => {
               const qty = addonSlugs[product.slug] ?? 0
               const stockNote =
                 typeof product.stockQuantity === 'number' && product.stockQuantity > 0
@@ -268,6 +302,19 @@ export function HamperBuilderClient({
               )
             })}
           </div>
+          {addonCandidates.length > 8 && (
+            <div className="mt-4 border-t border-border pt-3 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAllAddons((v) => !v)}
+                className="inline-flex h-9 items-center justify-center rounded-full border border-border px-5 text-xs font-medium text-foreground transition-colors hover:border-foreground"
+              >
+                {showAllAddons
+                  ? 'Show fewer add-ons'
+                  : `Show all ${addonCandidates.length} in-stock add-ons`}
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Step 3: Gift Note & Substitution Preference */}
@@ -283,10 +330,11 @@ export function HamperBuilderClient({
 
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs font-semibold text-foreground">
+              <label htmlFor="hamper-recipient" className="mb-1 block text-xs font-semibold text-foreground">
                 Recipient Name (Optional)
               </label>
               <input
+                id="hamper-recipient"
                 type="text"
                 maxLength={40}
                 value={recipientName}
@@ -296,10 +344,11 @@ export function HamperBuilderClient({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs font-semibold text-foreground">
+              <label htmlFor="hamper-sender" className="mb-1 block text-xs font-semibold text-foreground">
                 From Name (Optional)
               </label>
               <input
+                id="hamper-sender"
                 type="text"
                 maxLength={40}
                 value={senderName}
@@ -311,10 +360,11 @@ export function HamperBuilderClient({
           </div>
 
           <div className="mt-4">
-            <label className="mb-1 block text-xs font-semibold text-foreground">
+            <label htmlFor="hamper-message" className="mb-1 block text-xs font-semibold text-foreground">
               Gift Card Message (0–180 chars)
             </label>
             <textarea
+              id="hamper-message"
               rows={3}
               maxLength={180}
               value={message}

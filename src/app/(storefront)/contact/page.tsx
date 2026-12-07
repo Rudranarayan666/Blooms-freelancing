@@ -127,9 +127,11 @@ export default async function ContactPage() {
                 </div>
               </div>
 
-              <div className="overflow-hidden border border-border">
-                <MapEmbed src={content.mapEmbedUrl} className="h-64" />
-              </div>
+              <MapEmbed
+                src={content.mapEmbedUrl}
+                directionsUrl={content.mapsUrl}
+                className="h-72"
+              />
             </div>
           </div>
         </section>

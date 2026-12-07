@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       couponCode: parsed.data.couponCode,
       uid: session?.uid,
     })
-    return apiSuccess({ quote })
+    return apiSuccess({ quote, ...quote })
   } catch (error) {
     if (error instanceof AppError) {
       return apiError(error.message, error.status, error.code)

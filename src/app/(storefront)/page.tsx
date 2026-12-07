@@ -14,6 +14,7 @@ import {
 } from '@/frontend/features/catalog/components/collections-showcase'
 import { Testimonials } from '@/frontend/features/catalog/components/testimonials'
 import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
+import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import type { Category, Product } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { site } from '@/shared/config/site'
@@ -38,10 +39,11 @@ const QUICK_DISCOVERY_LINKS = [
 ]
 
 export default async function HomePage() {
-  const [allProducts, categories, content] = await Promise.all([
+  const [allProducts, categories, content, settings] = await Promise.all([
     getProducts(),
     getCategories(),
     getSiteContent(),
+    getSiteSettings(),
   ])
 
   const popularPicks = allProducts.filter((p) => p.bestSeller && p.inStock !== false)
@@ -153,19 +155,21 @@ export default async function HomePage() {
         )}
 
         {/* 1. Immediate merchandising: The Popular Picks (#F6EBF1 blush band) */}
-        <section className="bg-blush pb-10 pt-6 md:pb-14 md:pt-9">
-          <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <h2 className="text-[22px] font-normal tracking-tight text-foreground sm:text-[28px]">
-              {content.featuredSectionTitle || 'The popular picks'}
-            </h2>
-            <div className="mt-4 md:mt-6">
-              <ProductShelf
-                products={effectivePopular}
-                viewAllHref="/shop/best-seller"
-              />
+        {settings.showBestSellers !== false && (
+          <section className="bg-blush pb-10 pt-6 md:pb-14 md:pt-9">
+            <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
+              <h2 className="text-[22px] font-normal tracking-tight text-foreground sm:text-[28px]">
+                {content.featuredSectionTitle || 'The popular picks'}
+              </h2>
+              <div className="mt-4 md:mt-6">
+                <ProductShelf
+                  products={effectivePopular}
+                  viewAllHref="/shop/best-seller"
+                />
+              </div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
 
         {/* 2. Image-led Collections (#FFFFFF band) */}
         {content.showCollections !== false && (
@@ -347,18 +351,28 @@ export default async function HomePage() {
         {/* 8. Boutique Standards, Instagram Community & Thane Studio (#FFFFFF band) */}
         <section className="border-t border-border/60 bg-white py-10 md:py-14">
           <div className="mx-auto max-w-[1280px] px-3 sm:px-6 lg:px-10">
-            <SectionHeading
-              title="Why Craft With Bloom Blossom"
-              subtitle="honest handmade quality, transparent substitutions and direct studio care"
-            />
-            <div className="mt-6">
-              <Testimonials
-                instagramUrl={content.instagramUrl}
-                pillars={content.trustPillars}
-              />
-            </div>
+            {settings.showTestimonials !== false && (
+              <>
+                <SectionHeading
+                  title="Why Craft With Bloom Blossom"
+                  subtitle="honest handmade quality, transparent substitutions and direct studio care"
+                />
+                <div className="mt-6">
+                  <Testimonials
+                    instagramUrl={content.instagramUrl}
+                    pillars={content.trustPillars}
+                  />
+                </div>
+              </>
+            )}
 
-            <div className="mt-12 grid items-center gap-8 border-t border-border/70 pt-10 lg:grid-cols-2">
+            <div
+              className={
+                settings.showTestimonials !== false
+                  ? 'mt-12 grid items-center gap-8 border-t border-border/70 pt-10 lg:grid-cols-2'
+                  : 'grid items-center gap-8 lg:grid-cols-2'
+              }
+            >
               <div>
                 <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[26px]">
                   Visit Our Thane Boutique
@@ -381,7 +395,11 @@ export default async function HomePage() {
                 </a>
               </div>
               <div>
-                <MapEmbed src={content.mapEmbedUrl} className="h-64 md:h-72" />
+                <MapEmbed
+                  src={content.mapEmbedUrl}
+                  directionsUrl={content.mapsUrl}
+                  className="h-72 md:h-80"
+                />
                 <p className="mt-2.5 text-center text-xs text-muted-foreground">
                   Fresh flower bouquets deliver within Mumbai &amp; nearby areas. Hampers ship across India.
                 </p>

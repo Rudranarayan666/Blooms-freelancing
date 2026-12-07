@@ -80,14 +80,25 @@ export function AuthModal({
       return
     }
 
-    const formattedPhone = phone.startsWith('+91') ? phone : `+91${phone}`
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10)
+    if (cleanPhone.length !== 10) {
+      toast.error('Please enter a valid 10-digit Indian mobile number.')
+      return
+    }
+
+    const formattedPhone = `+91${cleanPhone}`
     setLoading(true)
     try {
-      const appVerifier = window.recaptchaVerifier
-      if (!appVerifier) {
-        throw new Error('reCAPTCHA not ready')
+      if (!window.recaptchaVerifier) {
+        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+          size: 'invisible',
+        })
       }
-      const confirmation = await signInWithPhoneNumber(auth, formattedPhone, appVerifier)
+      const confirmation = await signInWithPhoneNumber(
+        auth,
+        formattedPhone,
+        window.recaptchaVerifier,
+      )
       setConfirmationResult(confirmation)
       setStep('otp')
       setCooldown(30)
@@ -97,10 +108,15 @@ export function AuthModal({
       toast.error("Couldn't send OTP, please check your number and try again.")
       if (window.recaptchaVerifier) {
         window.recaptchaVerifier.clear()
+        window.recaptchaVerifier = undefined
       }
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        size: 'invisible',
-      })
+      const recaptchaEl = document.getElementById('recaptcha-container')
+      if (recaptchaEl) {
+        recaptchaEl.innerHTML = ''
+        window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+          size: 'invisible',
+        })
+      }
     } finally {
       setLoading(false)
     }

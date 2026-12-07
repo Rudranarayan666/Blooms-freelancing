@@ -113,12 +113,25 @@ export function CheckoutClient({
             ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
           }),
         })
-        const data = (await res.json().catch(() => null)) as {
+        const raw = (await res.json().catch(() => null)) as {
+          quote?: {
+            shippingFee?: number
+            shippingZone?: string
+            deliveryCompatible?: boolean
+            incompatibleProducts?: string[]
+            discountAmount?: number
+            couponCode?: string
+            couponError?: string
+          }
           shippingFee?: number
           shippingZone?: string
           deliveryCompatible?: boolean
           incompatibleProducts?: string[]
+          discountAmount?: number
+          couponCode?: string
+          couponError?: string
         } | null
+        const data = raw?.quote ?? raw
         if (cancelled || !res.ok || !data) return
         if (typeof data.shippingFee === 'number') setQuotedShipping(data.shippingFee)
         setShippingZoneLabel(
@@ -131,6 +144,13 @@ export function CheckoutClient({
         setZoneIncompatibleItems(
           data.deliveryCompatible === false ? (data.incompatibleProducts ?? []) : [],
         )
+        if (appliedCoupon) {
+          if (data.couponError) {
+            setCouponDiscount(0)
+          } else if (typeof data.discountAmount === 'number') {
+            setCouponDiscount(data.discountAmount)
+          }
+        }
       } catch {
         // fallback silently to client threshold estimate
       }
@@ -149,9 +169,10 @@ export function CheckoutClient({
     (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
     0,
   )
+  const effectiveQuotedShipping = hasValidPin || appliedCoupon ? quotedShipping : null
   const shippingCost =
-    quotedShipping !== null
-      ? quotedShipping
+    effectiveQuotedShipping !== null
+      ? effectiveQuotedShipping
       : computeShippingFee(effectiveSubtotal, deliveryFee, freeDeliveryAbove)
   const orderTotal = Math.max(0, effectiveSubtotal - couponDiscount + shippingCost)
 
@@ -175,15 +196,22 @@ export function CheckoutClient({
           couponCode: code,
         }),
       })
-      const data = (await res.json().catch(() => null)) as {
+      const raw = (await res.json().catch(() => null)) as {
+        quote?: {
+          discountAmount?: number
+          shippingFee?: number
+          couponCode?: string
+          couponError?: string
+        }
         discountAmount?: number
         shippingFee?: number
         couponCode?: string
         couponError?: string
         error?: string
       } | null
+      const data = raw?.quote ?? raw
       if (!res.ok) {
-        toast.error(data?.error || 'Could not validate coupon right now.')
+        toast.error(raw?.error || 'Could not validate coupon right now.')
         return
       }
       if (data?.couponError) {

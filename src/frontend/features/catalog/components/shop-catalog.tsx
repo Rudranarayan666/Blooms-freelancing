@@ -32,6 +32,7 @@ export function ShopCatalog({
   const searchParams = useSearchParams()
   const paramsKey = searchParams.toString()
   const [prevParamsKey, setPrevParamsKey] = useState(paramsKey)
+  const [prevInitialCategory, setPrevInitialCategory] = useState(initialCategory)
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [activeCategory, setActiveCategory] = useState<string | null>(initialCategory)
   const [inStockOnly, setInStockOnly] = useState(false)
@@ -42,6 +43,11 @@ export function ShopCatalog({
     (searchParams.get('budget') as BudgetId) || 'any',
   )
   const [sort, setSort] = useState<string>(searchParams.get('sort') ?? 'newest')
+
+  if (initialCategory !== prevInitialCategory) {
+    setPrevInitialCategory(initialCategory)
+    setActiveCategory(initialCategory)
+  }
 
   if (paramsKey !== prevParamsKey) {
     setPrevParamsKey(paramsKey)
@@ -74,7 +80,9 @@ export function ShopCatalog({
     return filtered.sort((a, b) => {
       if (sort === 'price-asc') return a.price - b.price
       if (sort === 'price-desc') return b.price - a.price
-      return 0
+      const stockDiff = Number(b.inStock !== false) - Number(a.inStock !== false)
+      if (stockDiff !== 0) return stockDiff
+      return Number(Boolean(b.bestSeller)) - Number(Boolean(a.bestSeller))
     })
   }, [query, activeCategory, inStockOnly, activeOccasion, activeBudget, sort, products, categories])
 

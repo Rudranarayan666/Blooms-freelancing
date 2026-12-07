@@ -13,7 +13,13 @@ import {
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
 } from '../src/backend/payment/razorpay'
-import { normalizeWhatsAppDigits, productInquiryMessage, whatsappLink } from '../src/shared/config/site'
+import {
+  normalizeWhatsAppDigits,
+  productInquiryMessage,
+  safeGoogleMapsEmbedUrl,
+  site,
+  whatsappLink,
+} from '../src/shared/config/site'
 import { getPolicy } from '../src/shared/config/policies'
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '../src/shared/types/order'
 import type { Product } from '../src/shared/types/catalog'
@@ -188,4 +194,17 @@ test('order and payment status enums enforce prepaid-only fulfillment', () => {
   assert.ok(ORDER_STATUSES.includes('delivered'))
   assert.equal((ORDER_STATUSES as readonly string[]).includes('cod'), false)
   assert.deepEqual(PAYMENT_STATUSES, ['pending', 'paid', 'failed', 'refunded', 'partially-refunded'])
+})
+
+test('safeGoogleMapsEmbedUrl pins boutique coordinates and rejects untrusted hosts', () => {
+  assert.ok(site.mapEmbedUrl.includes('loc:19.1672,73.0280'))
+  assert.ok(site.mapEmbedUrl.includes('iwloc=A'))
+  assert.equal(safeGoogleMapsEmbedUrl(undefined), site.mapEmbedUrl)
+  assert.equal(
+    safeGoogleMapsEmbedUrl('https://www.google.com/maps?q=Halima+Apt,+Near+Gazi+Tower,+Mumbra,+Thane&output=embed'),
+    site.mapEmbedUrl,
+  )
+  assert.equal(safeGoogleMapsEmbedUrl('https://evil.example/maps'), site.mapEmbedUrl)
+  const customEmbed = 'https://www.google.com/maps/embed?pb=!1m18!1d123'
+  assert.equal(safeGoogleMapsEmbedUrl(customEmbed), customEmbed)
 })

@@ -204,7 +204,7 @@ export function CartDrawer() {
                           {formatPrice(item.price)}
                         </span>
                         {item.originalPrice && item.originalPrice > item.price && (
-                          <span className="text-[11px] text-[#767676] line-through">
+                          <span className="text-[11px] text-muted-foreground line-through">
                             {formatPrice(item.originalPrice)}
                           </span>
                         )}
