@@ -23,9 +23,9 @@ const siteOrigin =
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
-  title: 'Bloom Blossom — Handmade Bouquets, Hampers & Personalised Gifts',
+  title: 'Bloom Blossom — Unique Gifts. Special Moments.',
   description:
-    'Handmade bouquets, gift hampers, chocolate combos, and personalised gifts for birthdays, anniversaries, proposals, and every moment worth celebrating. Handcrafted in Thane, India.',
+    'Unique Gifts. Special Moments. Handmade bouquets, gift hampers, chocolate combos, and personalised gifts handcrafted in Thane, India.',
   keywords: [
     'Bloom Blossom',
     'handmade bouquet',
@@ -36,10 +36,11 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: 'Bloom Blossom Team' }],
   openGraph: {
-    title: 'Bloom Blossom — Handmade Bouquets & Gifts',
+    title: 'Bloom Blossom — Unique Gifts. Special Moments.',
     description:
-      'Handmade bouquets, hampers, and personalised gifts, crafted in Thane and delivered with love.',
+      'Unique Gifts. Special Moments. Handmade bouquets, hampers, and personalised gifts crafted in Thane, India.',
     type: 'website',
+    images: [{ url: '/logo/bloom-blossom-logo.png', width: 452, height: 316, alt: 'Bloom Blossom' }],
   },
 }
 

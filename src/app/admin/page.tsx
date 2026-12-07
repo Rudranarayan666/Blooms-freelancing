@@ -21,12 +21,12 @@ export default async function AdminLoginPage() {
           <Image
             src="/logo/bloom-blossom-logo.png"
             alt="Bloom Blossom"
-            width={52}
-            height={52}
-            className="h-13 w-13 rounded-full object-cover"
+            width={116}
+            height={81}
+            className="h-16 w-auto object-contain"
           />
           <h1 className="mt-3 text-2xl font-bold tracking-tight text-foreground">
-            Bloom Blossom Admin
+            Studio Admin
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Sign in with your studio password to manage the storefront.

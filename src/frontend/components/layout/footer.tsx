@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import Image from 'next/image'
 import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-icons'
 import { NewsletterSubscribe } from '@/frontend/components/layout/newsletter-subscribe'
@@ -14,6 +15,16 @@ export async function Footer() {
     <footer className="border-t border-border bg-white text-foreground">
       {/* Bold Petals-inspired centered updates block */}
       <div className="mx-auto max-w-[1280px] px-4 pt-12 pb-10 md:px-10">
+        <div className="mb-8 flex justify-center">
+          <Image
+            src="/logo/bloom-blossom-wordmark.png"
+            alt="Bloom Blossom — Unique Gifts. Special Moments."
+            width={220}
+            height={66}
+            sizes="(max-width: 639px) 180px, 220px"
+            className="h-auto w-[180px] object-contain sm:w-[220px]"
+          />
+        </div>
         <NewsletterSubscribe phone={content.contactPhone} />
 
         {/* Storefront details row — compact, scannable, mobile friendly */}

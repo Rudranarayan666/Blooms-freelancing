@@ -104,18 +104,21 @@ export function Header({
         <div className="hidden lg:block">
           <div className="grid grid-cols-[1fr_auto_1fr] items-center pb-2 pt-3.5">
             <div />
-            <Link href="/" className="flex items-center gap-2.5" aria-label="Bloom Blossom home">
+            <Link
+              href="/"
+              className="flex flex-col items-center justify-center"
+              aria-label="Bloom Blossom — Unique Gifts. Special Moments."
+            >
               <Image
                 src="/logo/bloom-blossom-logo.png"
-                alt="Bloom Blossom logo"
-                width={44}
-                height={44}
-                sizes="44px"
-                className="h-11 w-11 rounded-full object-cover"
+                alt="Bloom Blossom boutique logo"
+                width={106}
+                height={74}
+                priority
+                sizes="106px"
+                className="h-14 w-auto object-contain"
               />
-              <span className="whitespace-nowrap text-[22px] font-bold tracking-tight text-foreground">
-                Bloom Blossom
-              </span>
+              <span className="sr-only">Bloom Blossom</span>
             </Link>
             <div className="flex items-center justify-end gap-1.5">
               <button
@@ -228,20 +231,19 @@ export function Header({
 
           <Link
             href="/"
-            className="flex min-w-0 items-center justify-center gap-1.5 sm:gap-2"
+            className="flex min-w-0 items-center justify-center"
             aria-label="Bloom Blossom home"
           >
             <Image
               src="/logo/bloom-blossom-logo.png"
               alt="Bloom Blossom logo"
-              width={32}
-              height={32}
-              sizes="32px"
-              className="h-7 w-7 shrink-0 rounded-full object-cover sm:h-8 sm:w-8"
+              width={86}
+              height={60}
+              priority
+              sizes="86px"
+              className="h-10 w-auto object-contain sm:h-11"
             />
-            <span className="truncate whitespace-nowrap text-[13px] font-bold tracking-tight text-foreground min-[360px]:text-[14px] sm:text-base">
-              Bloom Blossom
-            </span>
+            <span className="sr-only">Bloom Blossom</span>
           </Link>
 
           <div className="flex items-center gap-0.5">

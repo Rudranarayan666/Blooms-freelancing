@@ -49,14 +49,13 @@ export function AdminSidebar() {
           <Image
             src="/logo/bloom-blossom-logo.png"
             alt="Bloom Blossom"
-            width={32}
-            height={32}
-            className="h-8 w-8 rounded-full object-cover"
+            width={60}
+            height={42}
+            className="h-10 w-auto object-contain"
           />
-          <div className="leading-tight">
-            <span className="block text-sm font-bold text-foreground">Bloom Blossom</span>
-            <span className="block text-[11px] font-medium text-plum">Studio Admin</span>
-          </div>
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-plum">
+            Studio Admin
+          </span>
         </div>
         <Link
           href="/"

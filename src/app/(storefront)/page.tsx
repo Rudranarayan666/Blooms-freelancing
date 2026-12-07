@@ -334,7 +334,9 @@ export default async function HomePage() {
                   'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with same-day fresh bouquet delivery across Mumbai & Thane, and safe pan-India dispatch for Hampers & Crochet Keepsakes.'}
               </p>
               <p className="mx-auto mt-4 text-sm font-bold text-plum sm:text-[15px]">
-                {content.promiseFooter || 'Crafted with petals, delivered with love. ♡'}
+                {content.promiseFooter && !content.promiseFooter.toLowerCase().includes('crafted with petals')
+                  ? content.promiseFooter
+                  : 'Unique Gifts. Special Moments. ♡'}
               </p>
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                 <Link

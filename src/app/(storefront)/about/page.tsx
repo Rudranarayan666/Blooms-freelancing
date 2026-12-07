@@ -58,7 +58,9 @@ export default async function AboutPage() {
                 {content.aboutBody}
               </p>
               <p className="mt-5 text-base font-bold text-plum">
-                {content.promiseFooter || 'Crafted With Petals, Delivered With Love. ♡'}
+                {content.promiseFooter && !content.promiseFooter.toLowerCase().includes('crafted with petals')
+                  ? content.promiseFooter
+                  : 'Unique Gifts. Special Moments. ♡'}
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
                 <Link

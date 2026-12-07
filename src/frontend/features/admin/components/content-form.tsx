@@ -272,7 +272,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <Input
               id="promiseFooter"
               name="promiseFooter"
-              defaultValue={content.promiseFooter || 'Crafted with petals, delivered with love. ♡'}
+              defaultValue={content.promiseFooter || 'Unique Gifts. Special Moments. ♡'}
             />
           </div>
 
