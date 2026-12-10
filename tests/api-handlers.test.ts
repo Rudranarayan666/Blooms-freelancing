@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import mongoose from 'mongoose'
 import { GET as healthGet } from '../src/app/api/health/route'
 import { GET as catalogGet } from '../src/app/api/catalog/route'
 import { GET as catalogSlugGet } from '../src/app/api/catalog/[slug]/route'
@@ -114,6 +115,34 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
     assert.equal(nonLocalQuoteJson.shippingZone, 'pan-india')
     assert.equal(nonLocalQuoteJson.deliveryCompatible, false)
     assert.ok(nonLocalQuoteJson.incompatibleProducts.length > 0)
+
+    const hamperQuoteRes = await quotePost(
+      new Request('http://localhost/api/cart/quote', {
+        method: 'POST',
+        headers: {
+          host: 'localhost',
+          origin: 'http://localhost',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              slug: 'mini-premium-girls-hamper',
+              qty: 1,
+              itemType: 'custom-hamper',
+              hamperConfigSlug: 'signature-custom-hamper',
+              addonSlugs: [{ slug: 'single-red-rose', qty: 2 }],
+            },
+          ],
+          pincode: '400612',
+        }),
+      }),
+    )
+    assert.equal(hamperQuoteRes.status, 200)
+    const hamperQuoteJson = await hamperQuoteRes.json()
+    assert.equal(hamperQuoteJson.subtotal, 1099 + 149 * 2)
+    assert.equal(hamperQuoteJson.items[0].itemType, 'custom-hamper')
+    assert.equal(hamperQuoteJson.items[0].hamperDetails.addons[0].quantity, 2)
 
     const contactRes = await contactPost(
       new Request('http://localhost/api/contact', {
@@ -283,4 +312,44 @@ test('bot/scanner protections reject originless spam, validate slugs, and requir
     new Request('http://localhost/api/reviews?productSlug=$ne'),
   )
   assert.equal(badReviewSlugRes.status, 400)
+
+  const prevUri = process.env.MONGODB_URI
+  process.env.MONGODB_URI = ''
+  try {
+    const oversizedUpload = await uploadPost(
+      new Request('https://bloomblossom.in/api/upload', {
+        method: 'POST',
+        headers: {
+          host: 'bloomblossom.in',
+          origin: 'https://bloomblossom.in',
+          'content-type': 'multipart/form-data; boundary=----test',
+          'content-length': String(12 * 1024 * 1024),
+        },
+        body: '',
+      }),
+    )
+    assert.equal(oversizedUpload.status, 413)
+
+    const unauthUpload = await uploadPost(
+      new Request('https://bloomblossom.in/api/upload', {
+        method: 'POST',
+        headers: {
+          host: 'bloomblossom.in',
+          origin: 'https://bloomblossom.in',
+          'content-type': 'multipart/form-data; boundary=----test',
+        },
+        body: '',
+      }),
+    )
+    assert.equal(unauthUpload.status, 401)
+  } finally {
+    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+  }
+})
+
+// Some handlers open the shared Mongoose connection when a database URI is set.
+// Close it so the test process can exit.
+test.after(async () => {
+  if (!process.env.MONGODB_URI) return
+  await mongoose.disconnect()
 })

@@ -29,6 +29,7 @@ test(
     process.env.RAZORPAY_WEBHOOK_SECRET = 'test_webhook_secret_xyz'
 
     await connectToDatabase()
+    await WebhookEventModel.init()
     try {
       await OrderModel.create({
         orderNumber,

@@ -43,6 +43,7 @@ type RawOrderDoc = {
   razorpayPaymentId?: string
   paidAt?: Date | string
   inventoryReserved?: boolean
+  refundRequired?: boolean
   shippingZone?: Order['shippingZone']
   personalisation?: Order['personalisation']
   substitutionPreference?: Order['substitutionPreference']
@@ -121,6 +122,7 @@ export function toOrder(doc: RawOrderDoc): Order {
         }
       : {}),
     dispatchApproved: Boolean(doc.dispatchApproved),
+    refundRequired: Boolean(doc.refundRequired),
     ...(doc.dispatchApprovedAt
       ? { dispatchApprovedAt: new Date(doc.dispatchApprovedAt).toISOString() }
       : {}),

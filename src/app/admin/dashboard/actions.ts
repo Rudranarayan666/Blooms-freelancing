@@ -38,7 +38,7 @@ import {
 } from '@/backend/admin/admin-operations-service'
 import {
   issueOrderRefund,
-  reconcilePendingRazorpayOrders,
+  reconcileExpiredOrders,
 } from '@/backend/payment/payment-service'
 import {
   approveOrderForDispatch,
@@ -387,7 +387,7 @@ export async function reconcilePaymentsAction(): Promise<ActionResult> {
   const unauth = await requireAuthorizedAdmin()
   if (unauth) return unauth
   try {
-    const res = await reconcilePendingRazorpayOrders()
+    const res = await reconcileExpiredOrders()
     revalidatePath('/admin/dashboard/payments')
     revalidatePath('/admin/dashboard/orders')
     revalidatePath('/admin/dashboard')

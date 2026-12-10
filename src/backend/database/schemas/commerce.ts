@@ -125,6 +125,7 @@ export const OrderSchema = new Schema(
     },
     dispatchApproved: { type: Boolean, default: false },
     dispatchApprovedAt: { type: Date },
+    refundRequired: { type: Boolean, default: false },
     shipmentStatus: {
       type: String,
       enum: SHIPMENT_STATUSES,
@@ -157,6 +158,8 @@ OrderSchema.index(
   },
 )
 OrderSchema.index({ couponCode: 1, 'customer.uid': 1 })
+// Reconciliation scans unpaid orders whose reservation window has ended.
+OrderSchema.index({ status: 1, paymentStatus: 1, expiresAt: 1 })
 
 /* ----------------------------- Payment ------------------------------ */
 
@@ -181,6 +184,11 @@ export const PaymentSchema = new Schema(
     refundIds: { type: [String], default: [] },
     refundInProgress: { type: Boolean, default: false },
     refundLockAt: { type: Date },
+    refundAttempt: {
+      id: String,
+      amountInr: Number,
+      createdAt: Date,
+    },
     failureCode: { type: String, default: '' },
     failureReason: { type: String, default: '' },
     rawPayload: { type: Schema.Types.Mixed },

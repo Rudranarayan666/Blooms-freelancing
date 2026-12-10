@@ -221,7 +221,12 @@ export async function getCustomerCart(uid: string) {
     }
   }
 
-  const slugs = Array.from(new Set((doc.items ?? []).map((i) => i.slug)))
+  const slugs = Array.from(
+    new Set([
+      ...(doc.items ?? []).map((i) => i.slug),
+      ...(doc.items ?? []).flatMap((i) => (i.addonSlugs ?? []).map((a) => a.slug)),
+    ]),
+  )
   const products = slugs.length
     ? (
         await ProductModel.find({ slug: { $in: slugs }, active: { $ne: false } })
@@ -240,7 +245,11 @@ export async function getCustomerCart(uid: string) {
         itemType: (i.itemType ?? 'standard') as 'standard' | 'custom-hamper',
         ...(i.hamperConfigSlug ? { hamperConfigSlug: i.hamperConfigSlug } : {}),
         ...(i.addonSlugs?.length
-          ? { addonSlugs: i.addonSlugs.map((a) => ({ slug: a.slug, qty: a.qty })) }
+          ? {
+              addonSlugs: i.addonSlugs
+                .filter((a) => validSet.has(a.slug))
+                .map((a) => ({ slug: a.slug, qty: a.qty })),
+            }
           : {}),
         ...(i.personalisation
           ? {
@@ -276,7 +285,12 @@ export async function saveCustomerCart(
   }
   await connectToDatabase()
 
-  const slugs = Array.from(new Set(payload.items.map((i) => i.slug)))
+  const slugs = Array.from(
+    new Set([
+      ...payload.items.map((i) => i.slug),
+      ...payload.items.flatMap((i) => (i.addonSlugs ?? []).map((a) => a.slug)),
+    ]),
+  )
   const validProducts = slugs.length
     ? await ProductModel.find({ slug: { $in: slugs }, active: { $ne: false } })
         .select('slug')
@@ -284,7 +298,14 @@ export async function saveCustomerCart(
     : []
   const validSet = new Set(validProducts.map((p) => p.slug))
 
-  const cleanItems = payload.items.filter((i) => validSet.has(i.slug))
+  const cleanItems = payload.items
+    .filter((i) => validSet.has(i.slug))
+    .map((i) => ({
+      ...i,
+      ...(i.addonSlugs
+        ? { addonSlugs: i.addonSlugs.filter((a) => validSet.has(a.slug) && a.slug !== i.slug) }
+        : {}),
+    }))
 
   await CartModel.findOneAndUpdate(
     { uid },

@@ -88,6 +88,7 @@ export type Order = {
   razorpayPaymentId?: string
   paidAt?: string
   inventoryReserved?: boolean
+  refundRequired?: boolean
   shippingZone?: 'local-mumbai-thane' | 'pan-india'
   personalisation?: OrderPersonalisation
   substitutionPreference?: SubstitutionPreference

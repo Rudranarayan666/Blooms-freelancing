@@ -42,6 +42,7 @@ export type RazorpayRefundResponse = {
   currency: string
   payment_id: string
   status: 'pending' | 'processed' | 'failed'
+  notes?: Record<string, string>
 }
 
 export function getRazorpayKeyId(): string {
@@ -122,6 +123,73 @@ export async function fetchRazorpayOrderPayments(
   return razorpayRequest<{ items: RazorpayPaymentResponse[] }>(
     `/orders/${encodeURIComponent(razorpayOrderId)}/payments`,
     { method: 'GET' },
+  )
+}
+
+export async function fetchRazorpayPaymentRefunds(
+  paymentId: string,
+): Promise<{ items: RazorpayRefundResponse[] }> {
+  return razorpayRequest<{ items: RazorpayRefundResponse[] }>(
+    `/payments/${encodeURIComponent(paymentId)}/refunds`,
+    { method: 'GET' },
+  )
+}
+
+/**
+ * Captures an authorized payment. Razorpay rejects a second capture, so callers
+ * must re-read the payment after a failure instead of assuming the worst.
+ */
+export async function captureRazorpayPayment(params: {
+  paymentId: string
+  amountPaise: number
+  currency?: string
+}): Promise<RazorpayPaymentResponse> {
+  return razorpayRequest<RazorpayPaymentResponse>(
+    `/payments/${encodeURIComponent(params.paymentId)}/capture`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        amount: params.amountPaise,
+        currency: params.currency ?? 'INR',
+      }),
+    },
+  )
+}
+
+/**
+ * Returns a captured payment, capturing an `authorized` one first.
+ * Fails closed with AppError when the payment cannot be settled.
+ */
+export async function ensureRazorpayPaymentCaptured(
+  payment: RazorpayPaymentResponse,
+): Promise<RazorpayPaymentResponse> {
+  if (payment.status === 'captured') return payment
+  if (payment.status !== 'authorized') {
+    throw new AppError(
+      `Payment is in "${payment.status}" state and cannot be confirmed yet.`,
+      409,
+      'PAYMENT_NOT_CAPTURED',
+    )
+  }
+
+  try {
+    const captured = await captureRazorpayPayment({
+      paymentId: payment.id,
+      amountPaise: payment.amount,
+      currency: payment.currency || 'INR',
+    })
+    if (captured.status === 'captured') return captured
+  } catch (error) {
+    // A concurrent capture (webhook or retry) rejects our call. Re-read below.
+    console.warn('[razorpay] capture attempt returned an error; re-reading payment:', error)
+  }
+
+  const fresh = await fetchRazorpayPayment(payment.id)
+  if (fresh.status === 'captured') return fresh
+  throw new AppError(
+    'Payment is authorized but not captured yet. The order will confirm automatically once Razorpay captures it.',
+    409,
+    'PAYMENT_AWAITING_CAPTURE',
   )
 }
 

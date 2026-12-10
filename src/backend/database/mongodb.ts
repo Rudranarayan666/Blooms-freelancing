@@ -1,5 +1,6 @@
 import 'server-only'
 import mongoose from 'mongoose'
+import { ensureDatabaseIndexes } from '@/backend/database/indexes'
 
 /**
  * Cached Mongoose connection so hot-reloads and serverless invocations reuse a
@@ -24,25 +25,35 @@ export async function connectToDatabase() {
     throw new Error('MONGODB_URI is not set')
   }
 
-  if (cache.conn && mongoose.connection.readyState === 1) return cache.conn
-  if (mongoose.connection.readyState !== 1) {
-    cache.conn = null
+  if (!cache.conn || mongoose.connection.readyState !== 1) {
+    if (mongoose.connection.readyState !== 1) {
+      cache.conn = null
+      // A closed or dropped connection leaves a stale resolved promise behind.
+      // Drop it too, otherwise every query keeps using the dead instance.
+      if (mongoose.connection.readyState !== 2) {
+        cache.promise = null
+      }
+    }
+
+    if (!cache.promise) {
+      cache.promise = mongoose.connect(uri, {
+        bufferCommands: false,
+        serverSelectionTimeoutMS: 8000,
+        socketTimeoutMS: 20000,
+      })
+    }
+
+    try {
+      cache.conn = await cache.promise
+    } catch (error) {
+      cache.promise = null
+      throw error
+    }
   }
 
-  if (!cache.promise) {
-    cache.promise = mongoose.connect(uri, {
-      bufferCommands: false,
-      serverSelectionTimeoutMS: 8000,
-      socketTimeoutMS: 20000,
-    })
-  }
-
-  try {
-    cache.conn = await cache.promise
-  } catch (error) {
-    cache.promise = null
-    throw error
-  }
+  // Required indexes must exist before any request touches the database.
+  // Cached per process, so this is one pass after startup.
+  await ensureDatabaseIndexes()
 
   return cache.conn
 }

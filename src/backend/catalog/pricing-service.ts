@@ -153,7 +153,14 @@ export async function evaluateCouponForCustomer(params: {
       'customer.uid': params.uid,
       couponCode: rawCode,
       status: { $nin: ['cancelled', 'refunded'] },
-      paymentStatus: { $ne: 'failed' },
+      $or: [
+        { paymentStatus: 'paid' },
+        {
+          status: {
+            $in: ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'],
+          },
+        },
+      ],
     })
     if (usedByUser >= coupon.perCustomerLimit) {
       return {
@@ -196,4 +203,13 @@ export async function incrementCouponUsage(code: string) {
   if (!updated) {
     throw new AppError(`Coupon "${code}" is no longer available.`, 409, 'COUPON_EXHAUSTED')
   }
+}
+
+export async function releaseCouponUsage(code: string) {
+  if (!code || !isDbEnabled()) return
+  await connectToDatabase()
+  await CouponModel.updateOne(
+    { code: code.toUpperCase(), usedCount: { $gt: 0 } },
+    { $inc: { usedCount: -1 } },
+  )
 }

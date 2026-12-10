@@ -1,6 +1,11 @@
 import 'server-only'
-import { createHash } from 'crypto'
-import { isDbEnabled, isProduction, isRazorpayEnabled } from '@/backend/config/env'
+import { createHash, randomUUID } from 'crypto'
+import {
+  getPrepaidOrderExpiryMs,
+  isDbEnabled,
+  isProduction,
+  isRazorpayEnabled,
+} from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { OrderModel, PaymentModel, UserModel, WebhookEventModel } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
@@ -19,19 +24,28 @@ import {
   toOrder,
   upsertCustomerAddress,
 } from '@/backend/orders/order-service'
-import { incrementCouponUsage } from '@/backend/catalog/pricing-service'
+import { incrementCouponUsage, releaseCouponUsage } from '@/backend/catalog/pricing-service'
 import { logAdminAction } from '@/backend/admin/audit-service'
 import {
   createRazorpayOrder,
+  ensureRazorpayPaymentCaptured,
   fetchRazorpayOrderPayments,
   fetchRazorpayPayment,
+  fetchRazorpayPaymentRefunds,
   getRazorpayKeyId,
   refundRazorpayPayment,
   verifyRazorpayPaymentSignature,
   verifyRazorpayWebhookSignature,
+  type RazorpayRefundResponse,
 } from '@/backend/payment/razorpay'
 import type { CartSyncItem } from '@/shared/types/commerce'
-import type { Order, OrderPersonalisation, PaymentMethod, SubstitutionPreference } from '@/shared/types/order'
+import type {
+  Order,
+  OrderPersonalisation,
+  OrderStatus,
+  PaymentMethod,
+  SubstitutionPreference,
+} from '@/shared/types/order'
 
 export type CheckoutResult = {
   orderNumber: string
@@ -61,6 +75,71 @@ async function assertCustomerNotBlocked(uid: string) {
       'ACCOUNT_BLOCKED',
     )
   }
+}
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return (error as { code?: number } | null)?.code === 11000
+}
+
+/**
+ * Resolves a duplicate checkout that lost the idempotency-key race.
+ * Returns the order created by the winning request, with a payable Razorpay
+ * order attached when the order is still unpaid.
+ */
+async function resolveDuplicateIdempotentCheckout(params: {
+  uid: string
+  idempotencyKey: string
+  razorpayConfigured: boolean
+}): Promise<CheckoutResult> {
+  await connectToDatabase()
+  const existing = await OrderModel.findOne({
+    'customer.uid': params.uid,
+    idempotencyKey: params.idempotencyKey,
+  })
+    .select('-__v')
+    .lean()
+
+  if (!existing) {
+    throw new AppError(
+      'A duplicate checkout request was detected. Please try again.',
+      409,
+      'DUPLICATE_CHECKOUT',
+    )
+  }
+
+  const mapped = toOrder(existing as unknown as Parameters<typeof toOrder>[0])
+
+  if (mapped.paymentMethod === 'razorpay' && params.razorpayConfigured) {
+    try {
+      const rzp = await createRazorpayOrderForExistingOrder({
+        orderNumber: mapped.orderNumber,
+        uid: params.uid,
+      })
+      return {
+        orderNumber: mapped.orderNumber,
+        order: { ...mapped, razorpayOrderId: rzp.orderId },
+        razorpay: {
+          keyId: rzp.keyId,
+          orderId: rzp.orderId,
+          amountPaise: rzp.amountPaise,
+          currency: 'INR',
+        },
+      }
+    } catch (error) {
+      console.warn('[payments] duplicate checkout could not attach a payment order:', error)
+      // Never let the client fall back to the prepaid flow for an unpaid
+      // Razorpay order; that would show the wrong confirmation screen.
+      if (mapped.paymentStatus !== 'paid') {
+        throw new AppError(
+          'This order can no longer be paid online. Please place a fresh order.',
+          409,
+          'ORDER_NOT_PAYABLE',
+        )
+      }
+    }
+  }
+
+  return { orderNumber: mapped.orderNumber, order: mapped, razorpay: null }
 }
 
 export async function createPrepaidOrderAndMaybeRazorpay(params: {
@@ -188,12 +267,20 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   }
 
   const orderNumber = generateOrderNumber()
+  // Razorpay keeps the 30 minute payment window. Prepaid (WhatsApp) orders hold
+  // stock for a longer, configurable window before reconciliation cancels them.
   const expiresAt =
-    paymentMethod === 'razorpay' ? new Date(Date.now() + 30 * 60 * 1000) : undefined
+    paymentMethod === 'razorpay'
+      ? new Date(Date.now() + 30 * 60 * 1000)
+      : new Date(Date.now() + getPrepaidOrderExpiryMs())
 
-  let reservedStockSnapshot: Array<{ slug: string; quantity: number }> = []
-  const createdOrder = await withOptionalTransaction(async (session) => {
-    const reserved = await reserveStockBatch(quote.stockRequirements, session)
+    let reservedStockSnapshot: Array<{ slug: string; quantity: number }> = []
+  let usedTransaction = false
+  let createdOrder: Order
+  try {
+    createdOrder = await withOptionalTransaction(async (session) => {
+      usedTransaction = Boolean(session)
+      const reserved = await reserveStockBatch(quote.stockRequirements, session)
     reservedStockSnapshot = reserved
     const doc = new OrderModel({
       orderNumber,
@@ -242,9 +329,27 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       ...(expiresAt ? { expiresAt } : {}),
     })
 
-    const saved = await doc.save(session ? { session } : undefined)
-    return toOrder(saved.toObject() as unknown as Parameters<typeof toOrder>[0])
-  })
+      const saved = await doc.save(session ? { session } : undefined)
+      return toOrder(saved.toObject() as unknown as Parameters<typeof toOrder>[0])
+    })
+  } catch (error) {
+    if (params.idempotencyKey && isDuplicateKeyError(error)) {
+      // On standalone MongoDB there is no transaction rollback, so the stock
+      // this losing request reserved must be handed back explicitly. With a
+      // transaction the abort already rolled it back.
+      if (!usedTransaction && reservedStockSnapshot.length > 0) {
+        await releaseStockBatch(reservedStockSnapshot, undefined, true).catch((releaseErr) => {
+          console.error('[payments] failed to release duplicate-checkout stock:', releaseErr)
+        })
+      }
+      return resolveDuplicateIdempotentCheckout({
+        uid: params.uid,
+        idempotencyKey: params.idempotencyKey,
+        razorpayConfigured,
+      })
+    }
+    throw error
+  }
 
   await upsertCustomerAddress(params.uid, params.phone, params.customer.name, {
     address: params.customer.address,
@@ -456,6 +561,37 @@ async function markOrderPaidIdempotently(params: {
     }
   }
 
+  const previousStatus = (existing.status ?? 'pending') as OrderStatus
+  const lateCapture = previousStatus === 'cancelled' || previousStatus === 'refunded'
+
+  let nextStatus: OrderStatus = previousStatus
+  if (previousStatus === 'pending' || previousStatus === 'sent-via-whatsapp') {
+    nextStatus = 'confirmed'
+  }
+
+  let recoveredItems: Array<{ slug: string; quantity: number }> = []
+  let refundRequired = Boolean(existing.refundRequired)
+  let historyNote = `Razorpay payment captured (${params.razorpayPaymentId})`
+
+  if (lateCapture) {
+    // Stock was released when the order was cancelled. Try to take it back
+    // before confirming; if it is gone, the payment must be refunded.
+    try {
+      recoveredItems = await reserveStockBatch(extractOrderStockItems(existing.items ?? []))
+      nextStatus = 'confirmed'
+      historyNote = `Late Razorpay capture (${params.razorpayPaymentId}) on ${previousStatus} order — stock re-reserved, order reopened`
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error
+      refundRequired = true
+      nextStatus = previousStatus
+      historyNote = `Late Razorpay capture (${params.razorpayPaymentId}) on ${previousStatus} order — stock unavailable, refund required`
+      console.error(
+        `[payments] late capture needs manual refund for ${params.orderNumber}:`,
+        error.message,
+      )
+    }
+  }
+
   const updated = await OrderModel.findOneAndUpdate(
     {
       orderNumber: params.orderNumber,
@@ -468,21 +604,17 @@ async function markOrderPaidIdempotently(params: {
         razorpayOrderId: params.razorpayOrderId,
         razorpayPaymentId: params.razorpayPaymentId,
         paidAt: new Date(),
-        ...(existing.status === 'pending' || existing.status === 'sent-via-whatsapp'
-          ? { status: 'confirmed' }
+        status: nextStatus,
+        refundRequired,
+        ...(recoveredItems.length > 0
+          ? { inventoryReserved: true, reservedItems: recoveredItems }
           : {}),
       },
       $unset: { expiresAt: 1 },
       $push: {
         statusHistory: {
-          status:
-            existing.status === 'pending' || existing.status === 'sent-via-whatsapp'
-              ? 'confirmed'
-              : existing.status,
-          note:
-            existing.status === 'cancelled'
-              ? `Late Razorpay capture (${params.razorpayPaymentId}) on expired/cancelled order — verify stock or refund`
-              : `Razorpay payment captured (${params.razorpayPaymentId})`,
+          status: nextStatus,
+          note: historyNote,
           updatedBy: params.actor,
           updatedAt: new Date(),
         },
@@ -492,6 +624,12 @@ async function markOrderPaidIdempotently(params: {
   )
 
   if (!updated) {
+    // A concurrent webhook confirmed the order first. Undo our extra reservation.
+    if (recoveredItems.length > 0) {
+      await releaseStockBatch(recoveredItems, undefined, true).catch((releaseErr) => {
+        console.error('[payments] failed to release duplicate late-capture stock:', releaseErr)
+      })
+    }
     const fresh = await OrderModel.findOne({ orderNumber: params.orderNumber }).lean()
     return {
       order: toOrder(fresh as unknown as Parameters<typeof toOrder>[0]),
@@ -577,27 +715,16 @@ export async function verifyAndCaptureRazorpayPayment(params: {
   ) {
     throw new AppError('Payment amount, currency, or order verification failed.', 400, 'PAYMENT_MISMATCH')
   }
-  if (payment.status === 'authorized') {
-    throw new AppError(
-      'Payment is authorized and awaiting capture settlement. Order will confirm automatically once captured.',
-      409,
-      'PAYMENT_AWAITING_CAPTURE',
-    )
-  }
-  if (payment.status !== 'captured') {
-    throw new AppError(
-      `Payment is in "${payment.status}" state and cannot be confirmed yet.`,
-      409,
-      'PAYMENT_NOT_CAPTURED',
-    )
-  }
+  // Settle an authorized payment before confirming the order. Auto-capture may
+  // be disabled on the Razorpay account, so capture explicitly and re-read.
+  const settled = await ensureRazorpayPaymentCaptured(payment)
 
   return markOrderPaidIdempotently({
     orderNumber: order.orderNumber,
     razorpayOrderId: params.razorpayOrderId,
     razorpayPaymentId: params.razorpayPaymentId,
-    method: payment.method,
-    rawPayload: payment,
+    method: settled.method,
+    rawPayload: settled,
     actor: 'razorpay:verify',
   })
 }
@@ -665,11 +792,24 @@ export async function processRazorpayWebhook(params: {
     const orderEntity = payloadEntity?.order?.entity
     const refundEntity = payloadEntity?.refund?.entity
 
-    if (eventType === 'payment.captured' || eventType === 'order.paid') {
+    if (
+      eventType === 'payment.captured' ||
+      eventType === 'payment.authorized' ||
+      eventType === 'order.paid'
+    ) {
       const rzpOrderId = String(paymentEntity?.order_id || orderEntity?.id || '')
       const rzpPaymentId = String(paymentEntity?.id || '')
-      const amount = Number(paymentEntity?.amount ?? orderEntity?.amount_paid ?? 0)
-      const method = String(paymentEntity?.method || '')
+      let amount = Number(paymentEntity?.amount ?? orderEntity?.amount_paid ?? 0)
+      let method = String(paymentEntity?.method || '')
+
+      if (eventType === 'payment.authorized' && rzpPaymentId) {
+        // Capture now so the order confirms even if auto-capture is disabled.
+        const settled = await ensureRazorpayPaymentCaptured(
+          await fetchRazorpayPayment(rzpPaymentId),
+        )
+        amount = settled.amount
+        method = settled.method
+      }
 
       const orderDoc = await OrderModel.findOne({ razorpayOrderId: rzpOrderId }).lean()
       if (orderDoc && rzpOrderId && rzpPaymentId) {
@@ -817,9 +957,13 @@ export async function issueOrderRefund(params: {
     throw new AppError('Order payment is not eligible for refund.', 409, 'NOT_REFUNDABLE')
   }
 
+  let refundRecorded = false
+
   try {
+    const existingAttempt = payment.refundAttempt
     const remainingInr = Math.max(0, payment.amount - payment.refundedAmount)
-    const refundInr = params.amountInr ?? remainingInr
+    let refundInr = params.amountInr ?? existingAttempt?.amountInr ?? remainingInr
+
     if (refundInr <= 0 || refundInr > remainingInr) {
       throw new AppError(
         `Refund amount must be between ₹1 and ₹${remainingInr}.`,
@@ -828,44 +972,89 @@ export async function issueOrderRefund(params: {
       )
     }
 
-    const refundRes = await refundRazorpayPayment({
-      paymentId: order.razorpayPaymentId,
-      amountPaise: Math.round(refundInr * 100),
-      notes: {
-        orderNumber: order.orderNumber,
-        reason: params.reason || 'Admin issued refund',
+    const attemptId = existingAttempt?.id || randomUUID()
+    if (!existingAttempt?.id) {
+      // Persist the attempt before calling Razorpay so a crash between the
+      // call and the local write can be reconciled on the next attempt.
+      await PaymentModel.updateOne(
+        { _id: payment._id },
+        { $set: { refundAttempt: { id: attemptId, amountInr: refundInr, createdAt: new Date() } } },
+      )
+    }
+
+    let refundRes: RazorpayRefundResponse | null = null
+    if (existingAttempt?.id) {
+      const listed = await fetchRazorpayPaymentRefunds(order.razorpayPaymentId)
+      refundRes = listed.items.find((r) => r.notes?.refundAttemptId === attemptId) ?? null
+    }
+
+    if (refundRes) {
+      // Already created by an earlier attempt: record Razorpay's real amount.
+      refundInr = Math.round(refundRes.amount / 100)
+    } else {
+      refundRes = await refundRazorpayPayment({
+        paymentId: order.razorpayPaymentId,
+        amountPaise: Math.round(refundInr * 100),
+        notes: {
+          orderNumber: order.orderNumber,
+          reason: params.reason || 'Admin issued refund',
+          refundAttemptId: attemptId,
+        },
+      })
+    }
+
+    // Record the refund id exactly once, even if this runs twice.
+    const updatedPayment = await PaymentModel.findOneAndUpdate(
+      { _id: payment._id, refundIds: { $ne: refundRes.id } },
+      {
+        $addToSet: { refundIds: refundRes.id },
+        $inc: { refundedAmount: refundInr },
       },
-    })
-
-    if (!payment.refundIds.includes(refundRes.id)) {
-      payment.refundIds.push(refundRes.id)
-      payment.refundedAmount += refundInr
+      { returnDocument: 'after' },
+    )
+    const settledPayment = updatedPayment ?? (await PaymentModel.findById(payment._id))
+    if (!settledPayment) {
+      throw new AppError('Payment record missing after refund.', 500, 'REFUND_STATE_ERROR')
     }
-    const isFull = payment.refundedAmount >= payment.amount
-    payment.status = isFull ? 'refunded' : 'partially-refunded'
-    payment.refundInProgress = false
-    payment.refundLockAt = undefined
-    await payment.save()
 
-    order.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
-    if (isFull) {
-      if (order.inventoryReserved && order.status !== 'delivered') {
-        const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
-        const releaseItems = hasExact
-          ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
-          : extractOrderStockItems(order.items)
-        await releaseStockBatch(releaseItems, undefined, hasExact)
-        order.inventoryReserved = false
+    const isFull = settledPayment.refundedAmount >= settledPayment.amount
+    await PaymentModel.updateOne(
+      { _id: payment._id },
+      {
+        $set: {
+          status: isFull ? 'refunded' : 'partially-refunded',
+          refundInProgress: false,
+        },
+        $unset: { refundLockAt: 1, refundAttempt: 1 },
+      },
+    )
+
+    const currentOrder = await OrderModel.findOne({ orderNumber: order.orderNumber })
+    if (currentOrder) {
+      currentOrder.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
+      currentOrder.refundRequired = false
+      if (isFull) {
+        if (currentOrder.inventoryReserved && currentOrder.status !== 'delivered') {
+          const hasExact =
+            Array.isArray(currentOrder.reservedItems) && currentOrder.reservedItems.length > 0
+          const releaseItems = hasExact
+            ? currentOrder.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+            : extractOrderStockItems(currentOrder.items)
+          await releaseStockBatch(releaseItems, undefined, hasExact)
+          currentOrder.inventoryReserved = false
+        }
+        currentOrder.status = 'refunded'
       }
-      order.status = 'refunded'
+      currentOrder.statusHistory.push({
+        status: currentOrder.status,
+        note: `Refund ₹${refundInr} issued (${refundRes.id}): ${params.reason || 'Admin refund'}`,
+        updatedBy: 'admin',
+        updatedAt: new Date(),
+      })
+      await currentOrder.save()
     }
-    order.statusHistory.push({
-      status: order.status,
-      note: `Refund ₹${refundInr} issued (${refundRes.id}): ${params.reason || 'Admin refund'}`,
-      updatedBy: 'admin',
-      updatedAt: new Date(),
-    })
-    await order.save()
+
+    refundRecorded = true
 
     await logAdminAction({
       action: 'payment.refund',
@@ -878,34 +1067,140 @@ export async function issueOrderRefund(params: {
     return {
       refundId: refundRes.id,
       refundedInr: refundInr,
-      paymentStatus: order.paymentStatus,
-      orderStatus: order.status,
+      paymentStatus: isFull ? 'refunded' : 'partially-refunded',
+      orderStatus: isFull ? 'refunded' : currentOrder?.status ?? order.status,
     }
   } finally {
-    await PaymentModel.updateOne(
-      { razorpayPaymentId: order.razorpayPaymentId },
-      { $set: { refundInProgress: false }, $unset: { refundLockAt: 1 } },
-    ).catch(() => null)
+    if (!refundRecorded) {
+      // Keep the attempt marker for reconciliation, but release the lock so an
+      // operator or the scheduler can retry without a second refund.
+      await PaymentModel.updateOne(
+        { _id: payment._id },
+        {
+          $set: {
+            refundInProgress: false,
+            refundLockAt: new Date(Date.now() - 2 * 60 * 1000),
+          },
+        },
+      ).catch(() => null)
+    }
   }
 }
 
-export async function reconcilePendingRazorpayOrders() {
+const RECONCILE_BATCH_SIZE = 50
+
+/**
+ * Cancels one unpaid, expired order exactly once.
+ *
+ * Step 1 atomically claims the inventory release by flipping `inventoryReserved`
+ * to false. Step 2 returns the stock. Step 3 cancels the order. Each step is a
+ * single atomic update, so repeated or concurrent reconciliation cannot release
+ * the same reservation twice.
+ */
+async function expireUnpaidOrder(orderId: string): Promise<'cancelled' | 'skipped'> {
+  const inventoryOwner = await OrderModel.findOneAndUpdate(
+    { _id: orderId, status: 'pending', paymentStatus: { $ne: 'paid' }, inventoryReserved: true },
+    { $set: { inventoryReserved: false } },
+    { returnDocument: 'before' },
+  )
+
+  let releasedItems: Array<{ slug: string; quantity: number }> = []
+  let releasedExactly = false
+
+  if (inventoryOwner) {
+    releasedExactly =
+      Array.isArray(inventoryOwner.reservedItems) && inventoryOwner.reservedItems.length > 0
+    releasedItems = releasedExactly
+      ? inventoryOwner.reservedItems!.map((item) => ({
+          slug: item.slug,
+          quantity: item.quantity,
+        }))
+      : extractOrderStockItems(inventoryOwner.items ?? [])
+
+    try {
+      await releaseStockBatch(releasedItems, undefined, releasedExactly)
+    } catch (error) {
+      // Hand the reservation back so a later run retries instead of leaking stock.
+      await OrderModel.updateOne(
+        { _id: orderId, status: 'pending', inventoryReserved: false },
+        { $set: { inventoryReserved: true } },
+      ).catch(() => null)
+      throw error
+    }
+  }
+
+  const cancelled = await OrderModel.findOneAndUpdate(
+    { _id: orderId, status: 'pending', paymentStatus: { $ne: 'paid' } },
+    {
+      $set: { status: 'cancelled', paymentStatus: 'failed' },
+      $unset: { expiresAt: 1 },
+      $push: {
+        statusHistory: {
+          status: 'cancelled',
+          note: 'Auto-cancelled after the unpaid order window expired',
+          updatedBy: 'system:reconcile',
+          updatedAt: new Date(),
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  )
+
+  if (!cancelled) {
+    // Another worker cancelled it, or a payment landed after the release.
+    const current = await OrderModel.findById(orderId).select('status paymentStatus').lean()
+    if (current?.paymentStatus === 'paid' && inventoryOwner && releasedItems.length > 0) {
+      await reserveStockBatch(releasedItems).catch((error) => {
+        console.error(
+          `[reconcile] could not re-reserve stock for paid order ${orderId}:`,
+          error,
+        )
+      })
+    }
+    return 'skipped'
+  }
+
+  if (cancelled.couponCode && cancelled.paymentMethod !== 'razorpay') {
+    await releaseCouponUsage(cancelled.couponCode).catch((error) => {
+      console.warn('[reconcile] coupon usage release warning:', error)
+    })
+  }
+
+  return 'cancelled'
+}
+
+/**
+ * Cancels unpaid orders whose reservation window has ended and confirms any
+ * Razorpay payment that was captured after the window closed.
+ */
+export async function reconcileExpiredOrders() {
   requireDbEnabled()
   await connectToDatabase()
 
   const now = new Date()
+  // Orders created before the prepaid expiry policy have no expiresAt.
+  const prepaidLegacyCutoff = new Date(now.getTime() - getPrepaidOrderExpiryMs())
+
   const staleOrders = await OrderModel.find({
-    paymentMethod: 'razorpay',
-    paymentStatus: { $in: ['pending', 'failed'] },
     status: 'pending',
-    expiresAt: { $lte: now },
-  }).limit(50)
+    paymentStatus: { $in: ['pending', 'failed'] },
+    $or: [
+      { expiresAt: { $lte: now } },
+      {
+        paymentMethod: 'prepaid-whatsapp',
+        expiresAt: { $exists: false },
+        createdAt: { $lte: prepaidLegacyCutoff },
+      },
+    ],
+  })
+    .sort({ expiresAt: 1 })
+    .limit(RECONCILE_BATCH_SIZE)
 
   let reconciledPaid = 0
   let expiredCancelled = 0
 
   for (const order of staleOrders) {
-    if (order.razorpayOrderId && isRazorpayEnabled()) {
+    if (order.paymentMethod === 'razorpay' && order.razorpayOrderId && isRazorpayEnabled()) {
       try {
         const res = await fetchRazorpayOrderPayments(order.razorpayOrderId)
         const captured = res.items.find((p) => p.status === 'captured')
@@ -922,29 +1217,17 @@ export async function reconcilePendingRazorpayOrders() {
           continue
         }
       } catch (err) {
-        console.warn(`[reconcile] Razorpay lookup failed for ${order.orderNumber}:`, err)
+        // Never cancel a Razorpay order we could not check. Retry on the next run.
+        console.warn(
+          `[reconcile] Razorpay lookup failed for ${order.orderNumber}; will retry:`,
+          err,
+        )
+        continue
       }
     }
 
-    if (order.inventoryReserved) {
-      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
-      const releaseItems = hasExact
-        ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
-        : extractOrderStockItems(order.items)
-      await releaseStockBatch(releaseItems, undefined, hasExact)
-      order.inventoryReserved = false
-    }
-    order.paymentStatus = 'failed'
-    order.status = 'cancelled'
-    order.expiresAt = undefined
-    order.statusHistory.push({
-      status: 'cancelled',
-      note: 'Auto-cancelled after unpaid Razorpay window expired',
-      updatedBy: 'system:reconcile',
-      updatedAt: new Date(),
-    })
-    await order.save()
-    expiredCancelled += 1
+    const outcome = await expireUnpaidOrder(String(order._id))
+    if (outcome === 'cancelled') expiredCancelled += 1
   }
 
   return { scanned: staleOrders.length, reconciledPaid, expiredCancelled }

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { useCart } from '@/frontend/features/cart/cart-context'
+import { getCartLineId, toCartSyncItems, useCart } from '@/frontend/features/cart/cart-context'
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import type { CustomerSession } from '@/shared/types/auth'
 import type { SavedAddress } from '@/shared/types/commerce'
@@ -49,6 +49,10 @@ export function CheckoutClient({
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState('')
   const [couponDiscount, setCouponDiscount] = useState(0)
+  const [quoteSubtotalState, setQuoteSubtotalState] = useState<{
+    signature: string
+    subtotal: number
+  } | null>(null)
   const [quotedShipping, setQuotedShipping] = useState<number | null>(null)
   const [shippingZoneLabel, setShippingZoneLabel] = useState<string>('')
   const [zoneIncompatibleItems, setZoneIncompatibleItems] = useState<string[]>([])
@@ -63,9 +67,13 @@ export function CheckoutClient({
     notes: giftNote || '',
   })
 
+  const syncItems = toCartSyncItems(items)
+  const itemsSignature = JSON.stringify(syncItems)
+
   useEffect(() => {
     const cleanPin = formData.pincode.trim()
-    if (!/^\d{6}$/.test(cleanPin) || items.length === 0) {
+    const hasHamper = items.some((i) => i.itemType === 'custom-hamper')
+    if (items.length === 0 || (!/^\d{6}$/.test(cleanPin) && !hasHamper)) {
       return
     }
     let cancelled = false
@@ -75,13 +83,14 @@ export function CheckoutClient({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            items: items.map((i) => ({ slug: i.slug, qty: i.qty })),
-            pincode: cleanPin,
+            items: toCartSyncItems(items),
+            ...(/^\d{6}$/.test(cleanPin) ? { pincode: cleanPin } : {}),
             ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
           }),
         })
         const raw = (await res.json().catch(() => null)) as {
           quote?: {
+            subtotal?: number
             shippingFee?: number
             shippingZone?: string
             deliveryCompatible?: boolean
@@ -90,6 +99,7 @@ export function CheckoutClient({
             couponCode?: string
             couponError?: string
           }
+          subtotal?: number
           shippingFee?: number
           shippingZone?: string
           deliveryCompatible?: boolean
@@ -100,7 +110,12 @@ export function CheckoutClient({
         } | null
         const data = raw?.quote ?? raw
         if (cancelled || !res.ok || !data) return
-        if (typeof data.shippingFee === 'number') setQuotedShipping(data.shippingFee)
+        if (typeof data.subtotal === 'number') {
+          setQuoteSubtotalState({ signature: itemsSignature, subtotal: data.subtotal })
+        }
+        if (/^\d{6}$/.test(cleanPin) && typeof data.shippingFee === 'number') {
+          setQuotedShipping(data.shippingFee)
+        }
         setShippingZoneLabel(
           data.shippingZone === 'local-mumbai-thane'
             ? 'Mumbai & Thane Express Zone'
@@ -126,16 +141,19 @@ export function CheckoutClient({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [formData.pincode, items, appliedCoupon])
+  }, [formData.pincode, items, itemsSignature, appliedCoupon])
 
   const hasValidPin = /^\d{6}$/.test(formData.pincode.trim()) && items.length > 0
   const effectiveZoneLabel = hasValidPin ? shippingZoneLabel : ''
   const effectiveIncompatibleItems = hasValidPin ? zoneIncompatibleItems : []
 
-  const effectiveSubtotal = items.reduce(
-    (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
+  const clientSubtotal = items.reduce(
+    (sum, it) =>
+      sum + (it.itemType === 'custom-hamper' ? it.price : (liveCatalog[it.slug]?.price ?? it.price)) * it.qty,
     0,
   )
+  const effectiveSubtotal =
+    quoteSubtotalState?.signature === itemsSignature ? quoteSubtotalState.subtotal : clientSubtotal
   const effectiveQuotedShipping = hasValidPin ? quotedShipping : null
   const shippingCost =
     effectiveQuotedShipping !== null
@@ -158,7 +176,7 @@ export function CheckoutClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: items.map((i) => ({ slug: i.slug, qty: i.qty })),
+          items: toCartSyncItems(items),
           pincode: cleanPin,
           couponCode: code,
         }),
@@ -198,9 +216,18 @@ export function CheckoutClient({
 
   const hasUnavailableItem = items.some((it) => {
     const live = liveCatalog[it.slug]
-    if (!live) return false
-    if (!live.inStock) return true
-    return live.stockQuantity > 0 && it.qty > live.stockQuantity
+    if (live) {
+      if (!live.inStock) return true
+      if (live.stockQuantity > 0 && it.qty > live.stockQuantity) return true
+    }
+    if (it.itemType === 'custom-hamper' && it.addonSlugs?.length) {
+      return it.addonSlugs.some((addon) => {
+        const liveAddon = liveCatalog[addon.slug]
+        if (!liveAddon) return false
+        return !liveAddon.inStock || (liveAddon.stockQuantity > 0 && addon.qty * it.qty > liveAddon.stockQuantity)
+      })
+    }
+    return false
   })
 
   function applySavedAddress(addr: SavedAddress) {
@@ -279,7 +306,7 @@ export function CheckoutClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          items: items.map((it) => ({ slug: it.slug, qty: it.qty })),
+          items: toCartSyncItems(items),
           customer: customerPayload,
           ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
           substitutionPreference,
@@ -536,13 +563,27 @@ export function CheckoutClient({
             <h2 className="mb-5 text-xl font-medium text-foreground">Order Summary</h2>
             <ul className="mb-5 flex flex-col gap-4 border-b border-border pb-5">
               {items.map((item) => {
+                const lineId = getCartLineId(item)
                 const live = liveCatalog[item.slug]
                 const soldOut = live ? !live.inStock : false
+                const addonUnavailable =
+                  item.itemType === 'custom-hamper' &&
+                  Boolean(
+                    item.addonSlugs?.some((addon) => {
+                      const liveAddon = liveCatalog[addon.slug]
+                      if (!liveAddon) return false
+                      return (
+                        !liveAddon.inStock ||
+                        (liveAddon.stockQuantity > 0 && addon.qty * item.qty > liveAddon.stockQuantity)
+                      )
+                    }),
+                  )
                 const overStock =
-                  live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false
-                const livePrice = live?.price ?? item.price
+                  addonUnavailable || (live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false)
+                const livePrice =
+                  item.itemType === 'custom-hamper' ? item.price : (live?.price ?? item.price)
                 return (
-                <li key={item.slug} className="flex gap-3.5">
+                <li key={lineId} className="flex gap-3.5">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-border bg-white">
                     <Image
                       src={item.image || '/products/red-rose-bouquet.png'}
@@ -557,17 +598,24 @@ export function CheckoutClient({
                     <span className="line-clamp-2 text-sm font-medium text-foreground">
                       {item.name}
                     </span>
+                    {item.itemType === 'custom-hamper' && item.addonSlugs && item.addonSlugs.length > 0 && (
+                      <span className="mt-0.5 text-[11px] text-muted-foreground">
+                        Add-ons: {item.addonSlugs.map((a) => `${a.qty}× ${a.name ?? a.slug}`).join(', ')}
+                      </span>
+                    )}
                     <span className="mt-1 text-xs text-muted-foreground">Qty: {item.qty}</span>
                     {(soldOut || overStock) && (
                       <div className="mt-1 flex items-center gap-2 text-[11px] font-semibold text-sale">
                         <span>
                           {soldOut
                             ? 'Sold out'
-                            : `Only ${live?.stockQuantity} left`}
+                            : addonUnavailable
+                              ? 'Add-on unavailable'
+                              : `Only ${live?.stockQuantity} left`}
                         </span>
                         <button
                           type="button"
-                          onClick={() => removeItem(item.slug)}
+                          onClick={() => removeItem(lineId)}
                           className="underline"
                         >
                           Remove

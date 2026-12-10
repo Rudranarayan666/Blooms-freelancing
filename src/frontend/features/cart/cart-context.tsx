@@ -10,13 +10,73 @@ import {
   type ReactNode,
 } from 'react'
 
+import type { CartSyncItem } from '@/shared/types/commerce'
+
+export type CartAddonEntry = {
+  slug: string
+  qty: number
+  name?: string
+  price?: number
+}
+
+export type CartPersonalisation = {
+  giftNote?: string
+  recipientName?: string
+  senderName?: string
+}
+
 export type CartItem = {
+  lineId?: string
   slug: string
   name: string
   price: number
   originalPrice?: number
   image: string
   qty: number
+  itemType?: 'standard' | 'custom-hamper'
+  hamperConfigSlug?: string
+  addonSlugs?: CartAddonEntry[]
+  packagingFee?: number
+  bundleDiscount?: number
+  personalisation?: CartPersonalisation
+  substitutionPreference?: SubstitutionPreference
+}
+
+export function getCartLineId(item: Pick<CartItem, 'lineId' | 'slug'>): string {
+  return item.lineId || item.slug
+}
+
+export function buildCustomHamperLineId(params: {
+  baseSlug: string
+  hamperConfigSlug?: string
+  addonSlugs?: Array<{ slug: string; qty: number }>
+  personalisation?: CartPersonalisation
+  substitutionPreference?: SubstitutionPreference
+}): string {
+  const addonsKey = [...(params.addonSlugs ?? [])]
+    .sort((a, b) => a.slug.localeCompare(b.slug))
+    .map((a) => `${a.slug}x${a.qty}`)
+    .join(',')
+  const noteKey = [
+    params.personalisation?.recipientName?.trim() ?? '',
+    params.personalisation?.senderName?.trim() ?? '',
+    params.personalisation?.giftNote?.trim() ?? '',
+  ].join('|')
+  return `hamper:${params.hamperConfigSlug || 'default'}:${params.baseSlug}:${addonsKey}:${params.substitutionPreference || 'confirm-whatsapp'}:${noteKey}`
+}
+
+export function toCartSyncItems(items: CartItem[]): CartSyncItem[] {
+  return items.map((i) => ({
+    slug: i.slug,
+    qty: Math.min(50, Math.max(1, i.qty)),
+    ...(i.itemType === 'custom-hamper' ? { itemType: 'custom-hamper' as const } : {}),
+    ...(i.hamperConfigSlug ? { hamperConfigSlug: i.hamperConfigSlug } : {}),
+    ...(i.addonSlugs?.length
+      ? { addonSlugs: i.addonSlugs.map((a) => ({ slug: a.slug, qty: a.qty })) }
+      : {}),
+    ...(i.personalisation ? { personalisation: i.personalisation } : {}),
+    ...(i.substitutionPreference ? { substitutionPreference: i.substitutionPreference } : {}),
+  }))
 }
 
 type CartContextValue = {
@@ -120,7 +180,7 @@ function syncCartToServer(
     headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin',
     body: JSON.stringify({
-      items: items.map((i) => ({ slug: i.slug, qty: Math.min(50, Math.max(1, i.qty)) })),
+      items: toCartSyncItems(items),
       giftNote,
       substitutionPreference,
     }),
@@ -143,7 +203,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         const payload = (await res.json()) as {
           ok?: boolean
           cart?: {
-            items?: Array<{ slug: string; qty: number }>
+            items?: CartSyncItem[]
             giftNote?: string
             substitutionPreference?: SubstitutionPreference
             hydrated?: Array<{
@@ -162,6 +222,42 @@ export function CartProvider({ children }: { children: ReactNode }) {
           .map((entry): CartItem | null => {
             const p = bySlug.get(entry.slug)
             if (!p) return null
+            if (entry.itemType === 'custom-hamper') {
+              const hydratedAddons: CartAddonEntry[] = (entry.addonSlugs ?? []).map((a) => {
+                const addonProd = bySlug.get(a.slug)
+                return {
+                  slug: a.slug,
+                  qty: a.qty,
+                  name: addonProd?.name ?? a.slug,
+                  price: addonProd?.price ?? 0,
+                }
+              })
+              const addonsTotal = hydratedAddons.reduce(
+                (sum, a) => sum + (a.price ?? 0) * a.qty,
+                0,
+              )
+              return {
+                lineId: buildCustomHamperLineId({
+                  baseSlug: p.slug,
+                  hamperConfigSlug: entry.hamperConfigSlug,
+                  addonSlugs: entry.addonSlugs,
+                  personalisation: entry.personalisation,
+                  substitutionPreference: entry.substitutionPreference,
+                }),
+                slug: p.slug,
+                name: `${p.name} (Custom Hamper)`,
+                price: p.price + addonsTotal,
+                image: p.images?.[0] || '',
+                qty: entry.qty,
+                itemType: 'custom-hamper',
+                ...(entry.hamperConfigSlug ? { hamperConfigSlug: entry.hamperConfigSlug } : {}),
+                addonSlugs: hydratedAddons,
+                ...(entry.personalisation ? { personalisation: entry.personalisation } : {}),
+                ...(entry.substitutionPreference
+                  ? { substitutionPreference: entry.substitutionPreference }
+                  : {}),
+              }
+            }
             return {
               slug: p.slug,
               name: p.name,
@@ -248,39 +344,37 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const addItem = useCallback((item: Omit<CartItem, 'qty'>, qty = 1) => {
     const prev = readCartSnapshot()
-    const existing = prev.find((i) => i.slug === item.slug)
+    const targetId = getCartLineId(item)
+    const existing = prev.find((i) => getCartLineId(i) === targetId)
     const next = existing
       ? prev.map((i) =>
-          i.slug === item.slug
+          getCartLineId(i) === targetId
             ? {
                 ...i,
-                name: item.name,
-                price: item.price,
-                originalPrice: item.originalPrice,
-                image: item.image,
-                qty: i.qty + qty,
+                ...item,
+                qty: Math.min(50, i.qty + qty),
               }
             : i,
         )
-      : [...prev, { ...item, qty }]
+      : [...prev, { ...item, qty: Math.min(50, Math.max(1, qty)) }]
     writeCart(next)
     syncCartToServer(next, readGiftNote(), readSubPref())
     setIsOpen(true)
   }, [])
 
-  const removeItem = useCallback((slug: string) => {
-    const next = readCartSnapshot().filter((i) => i.slug !== slug)
+  const removeItem = useCallback((idOrSlug: string) => {
+    const next = readCartSnapshot().filter((i) => getCartLineId(i) !== idOrSlug)
     writeCart(next)
     syncCartToServer(next, readGiftNote(), readSubPref())
   }, [])
 
-  const setQty = useCallback((slug: string, qty: number) => {
+  const setQty = useCallback((idOrSlug: string, qty: number) => {
     const prev = readCartSnapshot()
     const bounded = Math.min(50, qty)
     const next =
       bounded <= 0
-        ? prev.filter((i) => i.slug !== slug)
-        : prev.map((i) => (i.slug === slug ? { ...i, qty: bounded } : i))
+        ? prev.filter((i) => getCartLineId(i) !== idOrSlug)
+        : prev.map((i) => (getCartLineId(i) === idOrSlug ? { ...i, qty: bounded } : i))
     writeCart(next)
     syncCartToServer(next, readGiftNote(), readSubPref())
   }, [])
@@ -296,6 +390,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       if (!prev.length) return
       let changed = false
       const next = prev.map((item) => {
+        if (item.itemType === 'custom-hamper') return item
         const live = catalogBySlug[item.slug]
         if (!live) return item
         if (

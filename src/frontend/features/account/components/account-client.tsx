@@ -24,7 +24,7 @@ import type { Order } from '@/shared/types/order'
 import type { Product } from '@/shared/types/catalog'
 import type { SavedAddress } from '@/shared/types/commerce'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
-import { useCart } from '@/frontend/features/cart/cart-context'
+import { buildCustomHamperLineId, useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { loadRazorpayScript, type RazorpayConstructor } from '@/frontend/lib/razorpay-client'
@@ -253,6 +253,59 @@ export function AccountClient({
     for (const item of order.items) {
       const live = catalogBySlug.get(item.slug)
       if (!live || live.inStock === false) continue
+
+      if (item.itemType === 'custom-hamper' && item.hamperDetails) {
+        const liveAddons = (item.hamperDetails.addons ?? [])
+          .map((a) => ({ addon: a, liveAddon: catalogBySlug.get(a.slug) }))
+          .filter((entry) => entry.liveAddon && entry.liveAddon.inStock !== false)
+
+        const addonsEntries = liveAddons.map(({ addon, liveAddon }) => ({
+          slug: liveAddon!.slug,
+          qty: addon.quantity,
+          name: liveAddon!.name,
+          price: liveAddon!.price,
+        }))
+        const packagingFee = item.hamperDetails.packagingFee ?? 0
+        const bundleDiscount = item.hamperDetails.bundleDiscount ?? 0
+        const unitPrice = Math.max(
+          1,
+          live.price +
+            addonsEntries.reduce((s, a) => s + a.price * a.qty, 0) +
+            packagingFee -
+            bundleDiscount,
+        )
+
+        addItem(
+          {
+            lineId: buildCustomHamperLineId({
+              baseSlug: live.slug,
+              hamperConfigSlug: item.hamperDetails.configSlug,
+              addonSlugs: addonsEntries,
+              personalisation: item.personalisation,
+              substitutionPreference: item.substitutionPreference,
+            }),
+            slug: live.slug,
+            name: `${live.name} (Custom Hamper)`,
+            price: unitPrice,
+            image: live.images[0] || item.image || '/products/red-rose-bouquet.png',
+            itemType: 'custom-hamper',
+            ...(item.hamperDetails.configSlug
+              ? { hamperConfigSlug: item.hamperDetails.configSlug }
+              : {}),
+            addonSlugs: addonsEntries,
+            packagingFee,
+            bundleDiscount,
+            ...(item.personalisation ? { personalisation: item.personalisation } : {}),
+            ...(item.substitutionPreference
+              ? { substitutionPreference: item.substitutionPreference }
+              : {}),
+          },
+          item.quantity,
+        )
+        added += 1
+        continue
+      }
+
       addItem(
         {
           slug: live.slug,
@@ -264,21 +317,6 @@ export function AccountClient({
         item.quantity,
       )
       added += 1
-      for (const addon of item.hamperDetails?.addons ?? []) {
-        const liveAddon = catalogBySlug.get(addon.slug)
-        if (!liveAddon || liveAddon.inStock === false) continue
-        addItem(
-          {
-            slug: liveAddon.slug,
-            name: liveAddon.name,
-            price: liveAddon.price,
-            originalPrice: liveAddon.originalPrice,
-            image: liveAddon.images[0] || '/products/red-rose-bouquet.png',
-          },
-          addon.quantity * item.quantity,
-        )
-        added += 1
-      }
     }
     if (added === 0) {
       toast.error('Items from that order are currently out of stock.')

@@ -7,7 +7,11 @@ import { Check, Plus, Minus, Sparkles, ShoppingBag, ShieldCheck } from 'lucide-r
 import { toast } from 'sonner'
 import type { Product } from '@/shared/types/catalog'
 import type { HamperConfig } from '@/shared/types/commerce'
-import { useCart, type SubstitutionPreference } from '@/frontend/features/cart/cart-context'
+import {
+  buildCustomHamperLineId,
+  useCart,
+  type SubstitutionPreference,
+} from '@/frontend/features/cart/cart-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
@@ -116,9 +120,18 @@ export function HamperBuilderClient({
     .map((p) => ({ product: p, qty: addonSlugs[p.slug] ?? 0 }))
     .filter((entry) => entry.qty > 0)
 
-  const total =
-    (selectedBase?.price ?? 0) +
-    selectedAddons.reduce((sum, entry) => sum + entry.product.price * entry.qty, 0)
+  const basePrice = selectedBase?.price ?? 0
+  const addonsSubtotal = selectedAddons.reduce(
+    (sum, entry) => sum + entry.product.price * entry.qty,
+    0,
+  )
+  const packagingFee = activeConfig?.basePackagingFee ?? 0
+  const grossUnit = basePrice + addonsSubtotal + packagingFee
+  const bundleDiscount =
+    activeConfig && activeConfig.discountPercent > 0
+      ? Math.round((grossUnit * activeConfig.discountPercent) / 100)
+      : 0
+  const total = selectedBase ? Math.max(1, grossUnit - bundleDiscount) : 0
 
   function buildFormattedNote(): string {
     const parts: string[] = []
@@ -130,25 +143,40 @@ export function HamperBuilderClient({
 
   function handleAddComboToCart() {
     if (!selectedBase) return
+    const addonEntries = selectedAddons.map((entry) => ({
+      slug: entry.product.slug,
+      qty: entry.qty,
+      name: entry.product.name,
+      price: entry.product.price,
+    }))
+    const personalisation =
+      recipientName.trim() || senderName.trim() || message.trim()
+        ? {
+            giftNote: message.trim(),
+            recipientName: recipientName.trim(),
+            senderName: senderName.trim(),
+          }
+        : undefined
     addItem({
+      lineId: buildCustomHamperLineId({
+        baseSlug: selectedBase.slug,
+        hamperConfigSlug: activeConfig?.slug,
+        addonSlugs: addonEntries,
+        personalisation,
+        substitutionPreference: subPref,
+      }),
       slug: selectedBase.slug,
-      name: selectedBase.name,
-      price: selectedBase.price,
-      originalPrice: selectedBase.originalPrice,
+      name: `${selectedBase.name} (Custom Hamper)`,
+      price: total,
       image: selectedBase.images[0] || '/products/red-rose-bouquet.png',
+      itemType: 'custom-hamper',
+      ...(activeConfig?.slug ? { hamperConfigSlug: activeConfig.slug } : {}),
+      addonSlugs: addonEntries,
+      packagingFee,
+      bundleDiscount,
+      ...(personalisation ? { personalisation } : {}),
+      substitutionPreference: subPref,
     })
-    for (const entry of selectedAddons) {
-      addItem(
-        {
-          slug: entry.product.slug,
-          name: entry.product.name,
-          price: entry.product.price,
-          originalPrice: entry.product.originalPrice,
-          image: entry.product.images[0] || '/products/red-rose-bouquet.png',
-        },
-        entry.qty,
-      )
-    }
     const composedNote = buildFormattedNote()
     if (composedNote) setGiftNote(composedNote)
     setSubstitutionPreference(subPref)
@@ -467,6 +495,20 @@ export function HamperBuilderClient({
                 </span>
               </li>
             ))}
+            {packagingFee > 0 && (
+              <li className="flex items-start justify-between gap-2 text-muted-foreground">
+                <span>Luxury Hamper Packaging</span>
+                <span className="shrink-0 font-medium text-foreground">
+                  {formatPrice(packagingFee)}
+                </span>
+              </li>
+            )}
+            {bundleDiscount > 0 && (
+              <li className="flex items-start justify-between gap-2 text-emerald-700">
+                <span>Hamper Bundle Savings ({activeConfig?.discountPercent ?? 0}%)</span>
+                <span className="shrink-0 font-semibold">-{formatPrice(bundleDiscount)}</span>
+              </li>
+            )}
           </ul>
 
           <div className="mt-4 flex items-baseline justify-between">

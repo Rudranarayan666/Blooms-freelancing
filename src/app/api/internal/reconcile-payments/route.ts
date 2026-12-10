@@ -1,7 +1,7 @@
 import { apiError, apiSuccess } from '@/backend/http/api-response'
 import { isDbEnabled } from '@/backend/config/env'
 import { safeCompareStrings } from '@/backend/security/hmac-token'
-import { reconcilePendingRazorpayOrders } from '@/backend/payment/payment-service'
+import { reconcileExpiredOrders } from '@/backend/payment/payment-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const summary = await reconcilePendingRazorpayOrders()
+    const summary = await reconcileExpiredOrders()
     return apiSuccess({ ...summary, dbEnabled: true })
   } catch (error) {
     console.error('[api/internal/reconcile-payments] error:', error)

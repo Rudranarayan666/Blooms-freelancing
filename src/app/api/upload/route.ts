@@ -54,6 +54,24 @@ export async function POST(req: Request) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
 
+  // Reject unauthenticated uploads or oversized Content-Length before buffering multipart/formData.
+  const declaredLength = Number(req.headers.get('content-length') || 0)
+  if (Number.isFinite(declaredLength) && declaredLength > 8 * 1024 * 1024) {
+    return apiError('Image payload must be under 5MB.', 413, 'IMAGE_TOO_LARGE')
+  }
+  let adminTokenValue: string | undefined
+  try {
+    const cookieStore = await cookies()
+    adminTokenValue = cookieStore.get(ADMIN_COOKIE_NAME)?.value
+  } catch {
+    adminTokenValue = undefined
+  }
+  const customerSession = await getCustomerSession().catch(() => null)
+  const isAdminSession = Boolean(verifyAdminToken(adminTokenValue))
+  if (!customerSession && !isAdminSession) {
+    return apiError('Authentication required to upload images.', 401, 'UNAUTHORIZED')
+  }
+
   const contentType = req.headers.get('content-type') || ''
   const ip = getClientIp(req.headers)
 

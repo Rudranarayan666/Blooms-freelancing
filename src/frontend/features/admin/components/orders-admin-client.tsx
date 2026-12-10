@@ -363,6 +363,11 @@ export function OrdersAdminClient({
                             {o.paymentMethod === 'razorpay' ? 'Razorpay' : 'Prepaid'}
                           </span>
                         )}
+                        {o.refundRequired && (
+                          <Badge variant="destructive" className="text-[10px] uppercase">
+                            Refund required
+                          </Badge>
+                        )}
                       </div>
                       {!isPaid && (
                         <button

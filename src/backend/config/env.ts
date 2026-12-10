@@ -44,6 +44,24 @@ export const isShiprocketWebhookEnabled = () =>
 
 export const isProduction = () => process.env.NODE_ENV === 'production'
 
+const DEFAULT_PREPAID_ORDER_EXPIRY_HOURS = 24
+const MIN_PREPAID_ORDER_EXPIRY_HOURS = 1
+const MAX_PREPAID_ORDER_EXPIRY_HOURS = 168
+
+/**
+ * How long an unpaid prepaid (WhatsApp) order keeps its stock reservation.
+ * Configurable with PREPAID_ORDER_EXPIRY_HOURS (1 to 168 hours, default 24).
+ */
+export function getPrepaidOrderExpiryMs(): number {
+  const raw = Number(process.env.PREPAID_ORDER_EXPIRY_HOURS)
+  const hours = Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PREPAID_ORDER_EXPIRY_HOURS
+  const clamped = Math.min(
+    MAX_PREPAID_ORDER_EXPIRY_HOURS,
+    Math.max(MIN_PREPAID_ORDER_EXPIRY_HOURS, Math.floor(hours)),
+  )
+  return clamped * 60 * 60 * 1000
+}
+
 export const getAppUrl = () =>
   process.env.NEXT_PUBLIC_APP_URL?.trim() ||
   process.env.RENDER_EXTERNAL_URL?.trim() ||

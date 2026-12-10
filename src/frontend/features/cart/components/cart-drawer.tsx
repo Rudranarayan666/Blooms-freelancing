@@ -11,7 +11,7 @@ import {
   SheetTitle,
   SheetFooter,
 } from '@/frontend/components/ui/sheet'
-import { useCart } from '../cart-context'
+import { getCartLineId, useCart } from '../cart-context'
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
 
@@ -83,9 +83,19 @@ export function CartDrawer() {
       : 0
   const hasStockIssue = items.some((it) => {
     const live = storeConfig.catalogBySlug[it.slug]
-    if (!live) return false
-    if (!live.inStock) return true
-    return live.stockQuantity > 0 && it.qty > live.stockQuantity
+    if (live) {
+      if (!live.inStock) return true
+      if (live.stockQuantity > 0 && it.qty > live.stockQuantity) return true
+    }
+    if (it.itemType === 'custom-hamper' && it.addonSlugs?.length) {
+      return it.addonSlugs.some((addon) => {
+        const liveAddon = storeConfig.catalogBySlug[addon.slug]
+        if (!liveAddon) return false
+        if (!liveAddon.inStock) return true
+        return liveAddon.stockQuantity > 0 && addon.qty * it.qty > liveAddon.stockQuantity
+      })
+    }
+    return false
   })
 
   return (
@@ -161,15 +171,28 @@ export function CartDrawer() {
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <ul className="space-y-5">
                 {items.map((item) => {
+                  const lineId = getCartLineId(item)
                   const live = storeConfig.catalogBySlug[item.slug]
+                  const addonStockIssue =
+                    item.itemType === 'custom-hamper' &&
+                    Boolean(
+                      item.addonSlugs?.some((addon) => {
+                        const liveAddon = storeConfig.catalogBySlug[addon.slug]
+                        if (!liveAddon) return false
+                        return (
+                          !liveAddon.inStock ||
+                          (liveAddon.stockQuantity > 0 && addon.qty * item.qty > liveAddon.stockQuantity)
+                        )
+                      }),
+                    )
                   const isSoldOut = live ? !live.inStock : false
                   const maxStock =
                     live && live.stockQuantity > 0 ? live.stockQuantity : 50
                   const exceedsStock =
-                    live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false
+                    addonStockIssue || (live && live.stockQuantity > 0 ? item.qty > live.stockQuantity : false)
 
                   return (
-                  <li key={item.slug} className="flex gap-3.5">
+                  <li key={lineId} className="flex gap-3.5">
                     <Link
                       href={`/product/${item.slug}`}
                       onClick={close}
@@ -199,6 +222,13 @@ export function CartDrawer() {
                         </span>
                       </div>
 
+                      {item.itemType === 'custom-hamper' && item.addonSlugs && item.addonSlugs.length > 0 && (
+                        <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                          Add-ons:{' '}
+                          {item.addonSlugs.map((a) => `${a.qty}× ${a.name ?? a.slug}`).join(', ')}
+                        </p>
+                      )}
+
                       <div className="mt-0.5 flex items-baseline gap-2">
                         <span className="text-xs font-semibold text-sale">
                           {formatPrice(item.price)}
@@ -214,7 +244,7 @@ export function CartDrawer() {
                         <div className="inline-flex h-8 items-center border border-foreground/35 bg-white">
                           <button
                             type="button"
-                            onClick={() => setQty(item.slug, item.qty - 1)}
+                            onClick={() => setQty(lineId, item.qty - 1)}
                             aria-label="Decrease quantity"
                             className="flex h-full w-8 items-center justify-center text-foreground hover:bg-blush-soft"
                           >
@@ -226,7 +256,7 @@ export function CartDrawer() {
                           <button
                             type="button"
                             disabled={isSoldOut || item.qty >= maxStock}
-                            onClick={() => setQty(item.slug, Math.min(maxStock, item.qty + 1))}
+                            onClick={() => setQty(lineId, Math.min(maxStock, item.qty + 1))}
                             aria-label="Increase quantity"
                             className="flex h-full w-8 items-center justify-center text-foreground hover:bg-blush-soft disabled:opacity-40"
                           >
@@ -236,7 +266,7 @@ export function CartDrawer() {
 
                         <button
                           type="button"
-                          onClick={() => removeItem(item.slug)}
+                          onClick={() => removeItem(lineId)}
                           aria-label={`Remove ${item.name}`}
                           className="p-1 text-muted-foreground transition-colors hover:text-sale"
                         >
