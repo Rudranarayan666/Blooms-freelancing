@@ -1,4 +1,5 @@
 import 'server-only'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { OrderModel, ProductModel, UserModel } from '@/backend/database/models'
@@ -223,7 +224,7 @@ export async function buildReorderCartPayload(
       name: live.name,
       qty: maxQty,
       price: live.price,
-      image: live.images[0] || item.image || '/products/red-rose-bouquet.png',
+      image: live.images[0] || item.image || DEFAULT_PRODUCT_IMAGE,
     })
   }
 

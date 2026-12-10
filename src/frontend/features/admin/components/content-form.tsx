@@ -13,6 +13,7 @@ import { Button } from '@/frontend/components/ui/button'
 import type { PolicyOverride, SiteContent } from '@/shared/types/site'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { policies } from '@/shared/config/policies'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { saveSiteContent } from '@/app/admin/dashboard/actions'
 import Image from 'next/image'
 import { ArrowLeft, ArrowRight, X, Upload } from 'lucide-react'
@@ -63,7 +64,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
   const [showGiftDiscovery, setShowGiftDiscovery] = useState(content.showGiftDiscovery !== false)
   const [banners, setBanners] = useState<string[]>(content.banners ?? [])
   const [bannerUrlInput, setBannerUrlInput] = useState('')
-  const [heroImage, setHeroImage] = useState<string>(content.heroImage || '/products/studio.png')
+  const [heroImage, setHeroImage] = useState<string>(content.heroImage || '')
   const [selectedPolicySlug, setSelectedPolicySlug] = useState(policies[0]?.slug || 'terms-and-conditions')
   const [policyDrafts, setPolicyDrafts] = useState<Record<string, PolicyOverride>>(() => {
     const initial: Record<string, PolicyOverride> = {}
@@ -217,7 +218,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative h-20 w-28 overflow-hidden rounded-md border border-border bg-muted/40">
                 <Image
-                  src={heroImage || '/products/studio.png'}
+                  src={heroImage || DEFAULT_PRODUCT_IMAGE}
                   alt="Hero editorial preview"
                   fill
                   unoptimized={isUnoptimizedImageSrc(heroImage)}
@@ -230,7 +231,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
                   <Input
                     value={heroImage}
                     onChange={(e) => setHeroImage(e.target.value)}
-                    placeholder="/products/studio.png or https://..."
+                    placeholder="https://res.cloudinary.com/..."
                     className="h-8 text-xs"
                   />
                   <Button type="button" variant="outline" size="sm" onClick={() => heroFileRef.current?.click()}>

@@ -7,6 +7,7 @@ import Link from 'next/link'
 import dynamic from 'next/dynamic'
 import { getCartLineId, toCartSyncItems, useCart } from '@/frontend/features/cart/cart-context'
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import type { CustomerSession } from '@/shared/types/auth'
 import type { SavedAddress } from '@/shared/types/commerce'
 import { toast } from 'sonner'
@@ -586,7 +587,7 @@ export function CheckoutClient({
                 <li key={lineId} className="flex gap-3.5">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden border border-border bg-white">
                     <Image
-                      src={item.image || '/products/red-rose-bouquet.png'}
+                      src={item.image || DEFAULT_PRODUCT_IMAGE}
                       alt={item.name}
                       fill
                       unoptimized={isUnoptimizedImageSrc(item.image)}

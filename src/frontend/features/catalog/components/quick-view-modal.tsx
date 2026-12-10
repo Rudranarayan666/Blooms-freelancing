@@ -8,6 +8,7 @@ import type { Product } from '@/shared/types/catalog'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 export function QuickViewModal({
@@ -19,7 +20,7 @@ export function QuickViewModal({
 }) {
   const { addItem } = useCart()
   const { has, toggle } = useWishlist()
-  const gallery = product.images.length > 0 ? product.images : ['/products/red-rose-bouquet.png']
+  const gallery = product.images.length > 0 ? product.images : [DEFAULT_PRODUCT_IMAGE]
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 

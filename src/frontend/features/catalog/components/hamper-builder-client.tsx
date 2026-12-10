@@ -13,7 +13,7 @@ import {
   type SubstitutionPreference,
 } from '@/frontend/features/cart/cart-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { whatsappLink } from '@/shared/config/site'
+import { DEFAULT_PRODUCT_IMAGE, whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { cn } from '@/frontend/lib/utils'
 
@@ -168,7 +168,7 @@ export function HamperBuilderClient({
       slug: selectedBase.slug,
       name: `${selectedBase.name} (Custom Hamper)`,
       price: total,
-      image: selectedBase.images[0] || '/products/red-rose-bouquet.png',
+      image: selectedBase.images[0] || DEFAULT_PRODUCT_IMAGE,
       itemType: 'custom-hamper',
       ...(activeConfig?.slug ? { hamperConfigSlug: activeConfig.slug } : {}),
       addonSlugs: addonEntries,
@@ -233,7 +233,7 @@ export function HamperBuilderClient({
                 >
                   <div className="relative aspect-[4/4] w-full overflow-hidden bg-blush-soft">
                     <Image
-                      src={product.images[0] || '/products/red-rose-bouquet.png'}
+                      src={product.images[0] || DEFAULT_PRODUCT_IMAGE}
                       alt={product.name}
                       fill
                       unoptimized={isUnoptimizedImageSrc(product.images[0])}
@@ -294,7 +294,7 @@ export function HamperBuilderClient({
                     className="relative h-14 w-14 shrink-0 overflow-hidden border border-border bg-blush-soft"
                   >
                     <Image
-                      src={product.images[0] || '/products/red-rose-bouquet.png'}
+                      src={product.images[0] || DEFAULT_PRODUCT_IMAGE}
                       alt={product.name}
                       fill
                       unoptimized={isUnoptimizedImageSrc(product.images[0])}

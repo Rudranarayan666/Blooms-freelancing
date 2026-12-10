@@ -68,7 +68,7 @@ export function toProduct(doc: RawProductDoc): Product {
     ...(doc.sku ? { sku: doc.sku } : {}),
     name: doc.name,
     price: doc.price,
-    images: doc.images?.length ? doc.images : ['/products/red-rose-bouquet.png'],
+    images: doc.images?.length ? doc.images : [],
     categories: doc.categories ?? [],
     description: doc.description ?? '',
     productDetails: doc.productDetails ?? [],

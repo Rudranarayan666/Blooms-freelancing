@@ -309,7 +309,7 @@ export function ProductForm({
               <Input
                 value={imageUrlInput}
                 onChange={(e) => setImageUrlInput(e.target.value)}
-                placeholder="Or paste image URL (https://... or /products/...)"
+                placeholder="Or paste image URL (https://res.cloudinary.com/...)"
                 className="h-8 text-xs"
               />
               <Button type="button" variant="outline" size="sm" onClick={addImageUrl}>

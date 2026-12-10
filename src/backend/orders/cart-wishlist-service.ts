@@ -1,4 +1,5 @@
 import 'server-only'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { CartModel, ProductModel, WishlistModel } from '@/backend/database/models'
@@ -104,7 +105,7 @@ export async function priceCartItems(params: {
       price: product.price,
       ...(typeof product.originalPrice === 'number' ? { originalPrice: product.originalPrice } : {}),
       quantity: item.qty,
-      image: product.images[0] || '/products/red-rose-bouquet.png',
+      image: product.images[0] || DEFAULT_PRODUCT_IMAGE,
       itemType: 'standard',
       ...(item.personalisation ? { personalisation: item.personalisation } : {}),
       ...(item.substitutionPreference ? { substitutionPreference: item.substitutionPreference } : {}),
@@ -134,7 +135,7 @@ export async function priceCartItems(params: {
       name: `${quote.baseProduct.name} (Custom Hamper)`,
       price: quote.unitPrice,
       quantity: quote.quantity,
-      image: quote.baseProduct.images[0] || '/products/girls-hamper.png',
+      image: quote.baseProduct.images[0] || DEFAULT_PRODUCT_IMAGE,
       itemType: 'custom-hamper',
       hamperDetails: quote.hamperDetails,
       personalisation: quote.personalisation,

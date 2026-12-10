@@ -29,7 +29,7 @@ const sampleProducts: Product[] = [
     slug: 'budget-rose',
     name: 'Single Red Rose',
     price: 149,
-    images: ['/products/single-rose.png'],
+    images: ['/logo/bloom-blossom-logo.png'],
     categories: ['single-rose', 'real'],
     description: 'Single fresh rose.',
     availability: 'in-stock',
@@ -41,7 +41,7 @@ const sampleProducts: Product[] = [
     name: 'Chocolate & Teddy Combo',
     price: 1499,
     originalPrice: 1899,
-    images: ['/products/teddy-combo.png'],
+    images: ['/logo/bloom-blossom-logo.png'],
     categories: ['chocolate', 'hamper', 'best-seller'],
     description: 'Chocolate bouquet with teddy.',
     availability: 'in-stock',
@@ -52,7 +52,7 @@ const sampleProducts: Product[] = [
     slug: 'sold-out-hamper',
     name: 'Sold Out Hamper',
     price: 1099,
-    images: ['/products/girls-hamper.png'],
+    images: ['/logo/bloom-blossom-logo.png'],
     categories: ['hamper', 'girls'],
     description: 'Unavailable item.',
     availability: 'in-stock',
@@ -174,7 +174,7 @@ test('admin token signing rejects tampered or missing tokens', () => {
 })
 
 test('isUnoptimizedImageSrc keeps external non-Cloudinary hosts off Next image proxy', () => {
-  assert.equal(isUnoptimizedImageSrc('/products/pink-bouquet.png'), false)
+  assert.equal(isUnoptimizedImageSrc('/logo/bloom-blossom-logo.png'), false)
   assert.equal(isUnoptimizedImageSrc('https://res.cloudinary.com/demo/image/upload/v1/sample.jpg'), false)
   assert.equal(isUnoptimizedImageSrc('https://example.com/photo.jpg'), true)
   assert.equal(isUnoptimizedImageSrc('data:image/png;base64,iVBORw0KGgo='), true)

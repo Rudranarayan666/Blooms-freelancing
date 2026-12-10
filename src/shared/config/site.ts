@@ -1,3 +1,5 @@
+export const DEFAULT_PRODUCT_IMAGE = '/logo/bloom-blossom-logo.png'
+
 export const site = {
   name: 'Bloom Blossom',
   tagline: 'Unique Gifts. Special Moments.',

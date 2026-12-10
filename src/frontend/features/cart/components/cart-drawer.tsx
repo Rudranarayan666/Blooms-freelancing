@@ -13,6 +13,7 @@ import {
 } from '@/frontend/components/ui/sheet'
 import { getCartLineId, useCart } from '../cart-context'
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 type LiveCatalogItem = {
@@ -199,7 +200,7 @@ export function CartDrawer() {
                       className="relative h-20 w-20 shrink-0 overflow-hidden border border-border bg-blush-soft"
                     >
                       <Image
-                        src={item.image || '/products/red-rose-bouquet.png'}
+                        src={item.image || DEFAULT_PRODUCT_IMAGE}
                         alt={item.name}
                         fill
                         unoptimized={isUnoptimizedImageSrc(item.image)}

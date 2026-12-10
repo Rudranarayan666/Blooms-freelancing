@@ -9,6 +9,7 @@ import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import type { Product } from '@/shared/types/catalog'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 import { QuickViewModal } from './quick-view-modal'
 
@@ -25,7 +26,7 @@ export function ProductCard({
   const [quickViewOpen, setQuickViewOpen] = useState(false)
   const [justAdded, setJustAdded] = useState(false)
 
-  const primaryImage = product.images[0] || '/products/red-rose-bouquet.png'
+  const primaryImage = product.images[0] || DEFAULT_PRODUCT_IMAGE
   const secondaryImage = product.images[1]
   const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false

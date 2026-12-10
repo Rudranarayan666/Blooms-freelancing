@@ -48,53 +48,30 @@ test('shipping fee thresholds calculate accurately by zone', () => {
   assert.equal(calculateShippingFee(1499, 'pan-india', DEFAULT_SITE_SETTINGS), 0)
 })
 
-test('hamper engine and catalog search work cleanly when DB is off (preview seed mode)', async () => {
+test('hamper engine and catalog search fail closed when DB is off and catalog is empty', async () => {
   const prevUri = process.env.MONGODB_URI
   process.env.MONGODB_URI = ''
 
   try {
-    const hamper = await validateAndPriceHamper({
-      configSlug: 'signature-custom-hamper',
-      baseSlug: 'mini-premium-girls-hamper',
-      addons: [
-        { slug: 'single-red-rose', qty: 2 },
-        { slug: 'blue-rose-bouquet', qty: 1 },
-      ],
-      quantity: 1,
-      personalisation: { giftNote: 'Happy Birthday!', recipientName: 'Ayesha', senderName: 'Rohan' },
-      substitutionPreference: 'confirm-whatsapp',
-    })
-    assert.equal(hamper.basePrice, 1099)
-    assert.equal(hamper.addonsSubtotal, 149 * 2 + 199)
-    assert.equal(hamper.unitPrice, 1099 + 149 * 2 + 199)
-
     await assert.rejects(
       () =>
         validateAndPriceHamper({
           configSlug: 'signature-custom-hamper',
-          baseSlug: 'mini-premium-girls-hamper',
-          addons: [{ slug: 'mini-premium-girls-hamper', qty: 1 }],
+          baseSlug: 'nonexistent-base',
+          addons: [{ slug: 'nonexistent-addon', qty: 1 }],
+          quantity: 1,
         }),
-      /duplicate the centerpiece/,
+      /not found/i,
     )
 
-    const quote = await priceCartItems({
-      items: [
-        { slug: 'mini-premium-girls-hamper', qty: 1, itemType: 'standard' },
-        {
-          slug: 'classic-red-rose-bouquet',
-          qty: 1,
-          itemType: 'custom-hamper',
-          hamperConfigSlug: 'signature-custom-hamper',
-          addonSlugs: [{ slug: 'single-red-rose', qty: 1 }],
-        },
-      ],
-      pincode: '400612',
-    })
-    assert.equal(quote.subtotal, 1099 + (899 + 149))
-    assert.equal(quote.shippingFee, 0)
-    assert.equal(quote.totalAmount, quote.subtotal)
-    assert.equal(quote.deliveryCompatible, true)
+    await assert.rejects(
+      () =>
+        priceCartItems({
+          items: [{ slug: 'nonexistent-sku', qty: 1, itemType: 'standard' }],
+          pincode: '400612',
+        }),
+      /not found/i,
+    )
 
     const catalogRes = await queryCatalogPaginated({
       occasion: 'birthday',
@@ -103,8 +80,8 @@ test('hamper engine and catalog search work cleanly when DB is off (preview seed
       page: 1,
       limit: 5,
     })
-    assert.ok(catalogRes.products.length > 0)
-    assert.ok(catalogRes.products.every((p) => p.price >= 900 && p.price <= 1499))
+    assert.equal(catalogRes.products.length, 0)
+    assert.equal(catalogRes.pagination.total, 0)
   } finally {
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
   }

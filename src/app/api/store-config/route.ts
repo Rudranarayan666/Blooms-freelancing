@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
@@ -38,7 +39,7 @@ export async function GET(req: Request) {
         originalPrice: p.originalPrice,
         inStock: p.inStock !== false,
         stockQuantity: p.stockQuantity ?? 0,
-        image: p.images[0] || '/products/red-rose-bouquet.png',
+        image: p.images[0] || DEFAULT_PRODUCT_IMAGE,
       }
     }
 

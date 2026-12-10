@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/frontend/compone
 import { useWishlist } from '../wishlist-context'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { toast } from 'sonner'
 
 export function WishlistDrawer() {
@@ -79,7 +80,7 @@ export function WishlistDrawer() {
                       className="relative h-20 w-20 shrink-0 overflow-hidden bg-blush-soft"
                     >
                       <Image
-                        src={live?.image || item.image || '/products/red-rose-bouquet.png'}
+                        src={live?.image || item.image || DEFAULT_PRODUCT_IMAGE}
                         alt={item.name}
                         fill
                         unoptimized={isUnoptimizedImageSrc(live?.image || item.image)}

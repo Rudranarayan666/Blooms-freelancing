@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 export function ProductGallery({ images, name }: { images: string[]; name: string }) {
-  const gallery = images.length > 0 ? images : ['/products/red-rose-bouquet.png']
+  const gallery = images.length > 0 ? images : [DEFAULT_PRODUCT_IMAGE]
   const [active, setActive] = useState(0)
   const [zoomed, setZoomed] = useState(false)
 

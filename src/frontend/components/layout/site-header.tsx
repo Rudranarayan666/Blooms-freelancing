@@ -1,3 +1,4 @@
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 import { Header, type SearchProductSummary } from '@/frontend/components/layout/header'
 import { AnnouncementBar } from '@/frontend/components/layout/announcement-bar'
@@ -14,7 +15,7 @@ export async function SiteHeader() {
     slug: p.slug,
     name: p.name,
     price: p.price,
-    image: p.images[0] || '/products/red-rose-bouquet.png',
+    image: p.images[0] || DEFAULT_PRODUCT_IMAGE,
     categories: p.categories,
   }))
 

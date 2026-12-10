@@ -17,7 +17,8 @@ import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/ca
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import type { Category, Product } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { site } from '@/shared/config/site'
+import { DEFAULT_PRODUCT_IMAGE, site } from '@/shared/config/site'
+import { cn } from '@/frontend/lib/utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -26,7 +27,7 @@ function pickCategoryImage(category: Category, products: Product[]): string {
     return category.icon
   }
   const match = products.find((p) => p.categories.includes(category.slug) && p.images[0])
-  return match?.images[0] || '/products/pink-bouquet.png'
+  return match?.images[0] || DEFAULT_PRODUCT_IMAGE
 }
 
 const QUICK_DISCOVERY_LINKS = [
@@ -141,13 +142,13 @@ export default async function HomePage() {
               </div>
               <div className="relative aspect-[16/10] overflow-hidden border border-border bg-blush-soft md:col-span-5 md:aspect-[4/3]">
                 <Image
-                  src={content.heroImage || '/products/studio.png'}
+                  src={content.heroImage || DEFAULT_PRODUCT_IMAGE}
                   alt={content.heroHeadline || 'Inside Bloom Blossom Thane boutique'}
                   fill
                   priority
                   unoptimized={isUnoptimizedImageSrc(content.heroImage)}
                   sizes="(max-width: 767px) 100vw, 40vw"
-                  className="object-cover"
+                  className={cn(content.heroImage ? 'object-cover' : 'object-contain p-8')}
                 />
               </div>
             </div>

@@ -155,7 +155,7 @@ export function CategoryForm({
               <Input
                 value={iconUrlInput}
                 onChange={(e) => setIconUrlInput(e.target.value)}
-                placeholder="Paste thumbnail URL (https://... or /products/...)"
+                placeholder="Paste thumbnail URL (https://res.cloudinary.com/...)"
                 className="h-8 text-xs"
               />
               <Button

@@ -296,7 +296,7 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       ? rawHeroImg.startsWith('data:')
         ? await uploadImage(rawHeroImg, 'bloom-blossom/banners')
         : rawHeroImg
-      : String(prev.heroImage || defaultSiteContent.heroImage || '/products/studio.png')
+      : String(prev.heroImage || defaultSiteContent.heroImage || '')
 
     const announcementHighlights = String(formData.get('announcementHighlights') || '')
       .split('\n')

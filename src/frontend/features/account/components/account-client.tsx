@@ -25,6 +25,7 @@ import type { Product } from '@/shared/types/catalog'
 import type { SavedAddress } from '@/shared/types/commerce'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { buildCustomHamperLineId, useCart } from '@/frontend/features/cart/cart-context'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { loadRazorpayScript, type RazorpayConstructor } from '@/frontend/lib/razorpay-client'
@@ -287,7 +288,7 @@ export function AccountClient({
             slug: live.slug,
             name: `${live.name} (Custom Hamper)`,
             price: unitPrice,
-            image: live.images[0] || item.image || '/products/red-rose-bouquet.png',
+            image: live.images[0] || item.image || DEFAULT_PRODUCT_IMAGE,
             itemType: 'custom-hamper',
             ...(item.hamperDetails.configSlug
               ? { hamperConfigSlug: item.hamperDetails.configSlug }
@@ -312,7 +313,7 @@ export function AccountClient({
           name: live.name,
           price: live.price,
           originalPrice: live.originalPrice,
-          image: live.images[0] || item.image || '/products/red-rose-bouquet.png',
+          image: live.images[0] || item.image || DEFAULT_PRODUCT_IMAGE,
         },
         item.quantity,
       )
@@ -615,7 +616,7 @@ export function AccountClient({
                         <li key={`${item.slug}-${idx}`} className="flex items-center gap-3">
                           <div className="relative h-14 w-14 shrink-0 overflow-hidden border border-border bg-blush-soft">
                             <Image
-                              src={item.image || '/products/red-rose-bouquet.png'}
+                              src={item.image || DEFAULT_PRODUCT_IMAGE}
                               alt={item.name}
                               fill
                               unoptimized={isUnoptimizedImageSrc(item.image)}

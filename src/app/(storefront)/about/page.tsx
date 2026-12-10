@@ -6,7 +6,8 @@ import { Footer } from '@/frontend/components/layout/footer'
 import { PageHero } from '@/frontend/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
-import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
+import { DEFAULT_PRODUCT_IMAGE, DEFAULT_WHATSAPP_MESSAGE, whatsappLink } from '@/shared/config/site'
+import { cn } from '@/frontend/lib/utils'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { getSiteContent } from '@/backend/catalog/catalog-service'
 
@@ -83,12 +84,12 @@ export default async function AboutPage() {
 
             <div className="relative aspect-[4/5] w-full overflow-hidden border border-border bg-white">
               <Image
-                src={content.heroImage || '/products/studio.png'}
+                src={content.heroImage || DEFAULT_PRODUCT_IMAGE}
                 alt="Inside the Bloom Blossom boutique, arranging fresh bouquets"
                 fill
                 unoptimized={isUnoptimizedImageSrc(content.heroImage)}
                 sizes="(max-width: 768px) 100vw, 50vw"
-                className="object-cover"
+                className={cn(content.heroImage ? 'object-cover' : 'object-contain p-8')}
               />
             </div>
           </div>

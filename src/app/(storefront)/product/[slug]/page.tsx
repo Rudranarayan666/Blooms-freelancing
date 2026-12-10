@@ -25,7 +25,7 @@ import {
 } from '@/backend/catalog/catalog-service'
 import { getApprovedReviewsForProduct } from '@/backend/customers/engagement-service'
 import { formatPrice, getDiscountInfo } from '@/frontend/lib/format'
-import { whatsappLink, productInquiryMessage } from '@/shared/config/site'
+import { DEFAULT_PRODUCT_IMAGE, whatsappLink, productInquiryMessage } from '@/shared/config/site'
 
 export const dynamic = 'force-dynamic'
 
@@ -85,7 +85,7 @@ export default async function ProductPage({
     typeof product.stockQuantity === 'number' &&
     product.stockQuantity > 0 &&
     product.stockQuantity <= 5
-  const primaryImage = product.images[0] || '/products/red-rose-bouquet.png'
+  const primaryImage = product.images[0] || DEFAULT_PRODUCT_IMAGE
   const isFreshFlower = product.categories.some((c) =>
     ['real', 'single-rose', 'cake'].includes(c),
   )

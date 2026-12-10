@@ -17,7 +17,7 @@ import { POST as reconcilePost } from '../src/app/api/internal/reconcile-payment
 import { DELETE as newsletterDelete } from '../src/app/api/newsletter/route'
 import { GET as reviewsGet } from '../src/app/api/reviews/route'
 
-test('public API route handlers work cleanly in offline seed preview mode', async () => {
+test('public API route handlers work cleanly when DB is off and catalog is empty', async () => {
   const prevUri = process.env.MONGODB_URI
   process.env.MONGODB_URI = ''
 
@@ -34,13 +34,7 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
     assert.equal(catRes.status, 200)
     const catJson = await catRes.json()
     assert.equal(catJson.ok, true)
-    assert.ok(catJson.products.length > 0)
-
-    const slugRes = await catalogSlugGet(
-      new Request('http://localhost/api/catalog/mini-premium-girls-hamper'),
-      { params: Promise.resolve({ slug: 'mini-premium-girls-hamper' }) },
-    )
-    assert.equal(slugRes.status, 200)
+    assert.equal(catJson.products.length, 0)
 
     const missingSlugRes = await catalogSlugGet(
       new Request('http://localhost/api/catalog/does-not-exist'),
@@ -57,14 +51,12 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           configSlug: 'signature-custom-hamper',
-          baseSlug: 'mini-premium-girls-hamper',
-          addons: [{ slug: 'single-red-rose', qty: 1 }],
+          baseSlug: 'nonexistent-base',
+          addons: [{ slug: 'nonexistent-addon', qty: 1 }],
         }),
       }),
     )
-    assert.equal(calcRes.status, 200)
-    const calcJson = await calcRes.json()
-    assert.equal(calcJson.quote.unitPrice, 1099 + 149)
+    assert.equal(calcRes.status, 404)
 
     const servRes = await serviceabilityGet(
       new Request('http://localhost/api/shipping/serviceability?pincode=110001'),
@@ -83,66 +75,12 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          items: [{ slug: 'single-red-rose', qty: 1 }],
+          items: [{ slug: 'nonexistent-item', qty: 1 }],
           pincode: '400612',
         }),
       }),
     )
-    assert.equal(quoteRes.status, 200)
-    const quoteJson = await quoteRes.json()
-    assert.equal(quoteJson.ok, true)
-    assert.equal(quoteJson.shippingZone, 'local-mumbai-thane')
-    assert.equal(quoteJson.deliveryCompatible, true)
-    assert.equal(typeof quoteJson.shippingFee, 'number')
-    assert.equal(quoteJson.quote.shippingZone, 'local-mumbai-thane')
-
-    const nonLocalQuoteRes = await quotePost(
-      new Request('http://localhost/api/cart/quote', {
-        method: 'POST',
-        headers: {
-          host: 'localhost',
-          origin: 'http://localhost',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          items: [{ slug: 'single-red-rose', qty: 1 }],
-          pincode: '110001',
-        }),
-      }),
-    )
-    assert.equal(nonLocalQuoteRes.status, 200)
-    const nonLocalQuoteJson = await nonLocalQuoteRes.json()
-    assert.equal(nonLocalQuoteJson.shippingZone, 'pan-india')
-    assert.equal(nonLocalQuoteJson.deliveryCompatible, false)
-    assert.ok(nonLocalQuoteJson.incompatibleProducts.length > 0)
-
-    const hamperQuoteRes = await quotePost(
-      new Request('http://localhost/api/cart/quote', {
-        method: 'POST',
-        headers: {
-          host: 'localhost',
-          origin: 'http://localhost',
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          items: [
-            {
-              slug: 'mini-premium-girls-hamper',
-              qty: 1,
-              itemType: 'custom-hamper',
-              hamperConfigSlug: 'signature-custom-hamper',
-              addonSlugs: [{ slug: 'single-red-rose', qty: 2 }],
-            },
-          ],
-          pincode: '400612',
-        }),
-      }),
-    )
-    assert.equal(hamperQuoteRes.status, 200)
-    const hamperQuoteJson = await hamperQuoteRes.json()
-    assert.equal(hamperQuoteJson.subtotal, 1099 + 149 * 2)
-    assert.equal(hamperQuoteJson.items[0].itemType, 'custom-hamper')
-    assert.equal(hamperQuoteJson.items[0].hamperDetails.addons[0].quantity, 2)
+    assert.equal(quoteRes.status, 400)
 
     const contactRes = await contactPost(
       new Request('http://localhost/api/contact', {
