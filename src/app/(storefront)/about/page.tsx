@@ -6,8 +6,8 @@ import { Footer } from '@/frontend/components/layout/footer'
 import { PageHero } from '@/frontend/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
-import { DEFAULT_PRODUCT_IMAGE, DEFAULT_WHATSAPP_MESSAGE, whatsappLink } from '@/shared/config/site'
-import { cn } from '@/frontend/lib/utils'
+import { DEFAULT_WHATSAPP_MESSAGE, whatsappLink } from '@/shared/config/site'
+import { Sparkles } from 'lucide-react'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { getSiteContent } from '@/backend/catalog/catalog-service'
 
@@ -82,15 +82,24 @@ export default async function AboutPage() {
               </div>
             </div>
 
-            <div className="relative aspect-[4/5] w-full overflow-hidden border border-border bg-white">
-              <Image
-                src={content.heroImage || DEFAULT_PRODUCT_IMAGE}
-                alt="Inside the Bloom Blossom boutique, arranging fresh bouquets"
-                fill
-                unoptimized={isUnoptimizedImageSrc(content.heroImage)}
-                sizes="(max-width: 768px) 100vw, 50vw"
-                className={cn(content.heroImage ? 'object-cover' : 'object-contain p-8')}
-              />
+            <div className="relative aspect-[4/5] w-full overflow-hidden border border-border bg-blush-soft">
+              {content.heroImage ? (
+                <Image
+                  src={content.heroImage}
+                  alt="Inside the Bloom Blossom boutique, arranging fresh bouquets"
+                  fill
+                  unoptimized={isUnoptimizedImageSrc(content.heroImage)}
+                  sizes="(max-width: 768px) 100vw, 50vw"
+                  className="object-cover"
+                />
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-8 text-center text-plum/70">
+                  <Sparkles className="h-10 w-10" strokeWidth={1.3} />
+                  <span className="text-xs font-semibold uppercase tracking-[0.12em]">
+                    Bloom Blossom Studio · Mumbra Kausa
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </section>

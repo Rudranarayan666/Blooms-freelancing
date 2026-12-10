@@ -17,8 +17,7 @@ import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/ca
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import type { Category, Product } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { DEFAULT_PRODUCT_IMAGE, site } from '@/shared/config/site'
-import { cn } from '@/frontend/lib/utils'
+import { site } from '@/shared/config/site'
 
 export const dynamic = 'force-dynamic'
 
@@ -27,7 +26,7 @@ function pickCategoryImage(category: Category, products: Product[]): string {
     return category.icon
   }
   const match = products.find((p) => p.categories.includes(category.slug) && p.images[0])
-  return match?.images[0] || DEFAULT_PRODUCT_IMAGE
+  return match?.images[0] || ''
 }
 
 const QUICK_DISCOVERY_LINKS = [
@@ -141,15 +140,24 @@ export default async function HomePage() {
                 </div>
               </div>
               <div className="relative aspect-[16/10] overflow-hidden border border-border bg-blush-soft md:col-span-5 md:aspect-[4/3]">
-                <Image
-                  src={content.heroImage || DEFAULT_PRODUCT_IMAGE}
-                  alt={content.heroHeadline || 'Inside Bloom Blossom Thane boutique'}
-                  fill
-                  priority
-                  unoptimized={isUnoptimizedImageSrc(content.heroImage)}
-                  sizes="(max-width: 767px) 100vw, 40vw"
-                  className={cn(content.heroImage ? 'object-cover' : 'object-contain p-8')}
-                />
+                {content.heroImage ? (
+                  <Image
+                    src={content.heroImage}
+                    alt={content.heroHeadline || 'Inside Bloom Blossom Thane boutique'}
+                    fill
+                    priority
+                    unoptimized={isUnoptimizedImageSrc(content.heroImage)}
+                    sizes="(max-width: 767px) 100vw, 40vw"
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center text-plum/70">
+                    <Gift className="h-9 w-9" strokeWidth={1.3} />
+                    <span className="text-xs font-semibold uppercase tracking-[0.12em]">
+                      Bloom Blossom Studio
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
           </section>

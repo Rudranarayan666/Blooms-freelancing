@@ -3,13 +3,12 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Check, Eye, Heart } from 'lucide-react'
+import { Check, Eye, Gift, Heart } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import type { Product } from '@/shared/types/catalog'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 import { QuickViewModal } from './quick-view-modal'
 
@@ -26,7 +25,7 @@ export function ProductCard({
   const [quickViewOpen, setQuickViewOpen] = useState(false)
   const [justAdded, setJustAdded] = useState(false)
 
-  const primaryImage = product.images[0] || DEFAULT_PRODUCT_IMAGE
+  const primaryImage = product.images[0] || ''
   const secondaryImage = product.images[1]
   const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
@@ -55,18 +54,27 @@ export function ProductCard({
       <article className="group flex h-full flex-col border border-[#efe5ea] bg-white transition-shadow duration-200 hover:shadow-soft">
         <div className="relative aspect-[4/5] w-full overflow-hidden bg-blush-soft">
           <Link href={`/product/${product.slug}`} className="block h-full w-full">
-            <Image
-              src={primaryImage}
-              alt={product.name}
-              fill
-              loading="lazy"
-              unoptimized={isUnoptimizedImageSrc(primaryImage)}
-              sizes="(max-width: 639px) 48vw, (max-width: 1023px) 32vw, 24vw"
-              className={cn(
-                'object-cover transition-all duration-300 ease-out group-hover:scale-[1.03]',
-                secondaryImage && 'group-hover:opacity-0',
-              )}
-            />
+            {primaryImage ? (
+              <Image
+                src={primaryImage}
+                alt={product.name}
+                fill
+                loading="lazy"
+                unoptimized={isUnoptimizedImageSrc(primaryImage)}
+                sizes="(max-width: 639px) 48vw, (max-width: 1023px) 32vw, 24vw"
+                className={cn(
+                  'object-cover transition-all duration-300 ease-out group-hover:scale-[1.03]',
+                  secondaryImage && 'group-hover:opacity-0',
+                )}
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-plum/55">
+                <Gift className="h-8 w-8" strokeWidth={1.3} />
+                <span className="text-[11px] font-medium uppercase tracking-wider">
+                  Photo Coming Soon
+                </span>
+              </div>
+            )}
             {secondaryImage && (
               <Image
                 src={secondaryImage}

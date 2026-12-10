@@ -49,15 +49,22 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
             className="group w-[calc(46%-4px)] shrink-0 snap-start md:w-auto"
           >
             <div className="relative aspect-square w-full overflow-hidden bg-blush-soft">
-              <Image
-                src={image}
-                alt={category.name}
-                fill
-                loading="lazy"
-                unoptimized={isUnoptimizedImageSrc(image)}
-                sizes="(max-width: 767px) 46vw, (max-width: 1023px) 32vw, 19vw"
-                className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
-              />
+              {image ? (
+                <Image
+                  src={image}
+                  alt={category.name}
+                  fill
+                  loading="lazy"
+                  unoptimized={isUnoptimizedImageSrc(image)}
+                  sizes="(max-width: 767px) 46vw, (max-width: 1023px) 32vw, 19vw"
+                  className="object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                />
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-plum/55">
+                  <Sparkles className="h-7 w-7" strokeWidth={1.3} />
+                  <span className="text-[11px] font-medium uppercase tracking-wider">Collection</span>
+                </div>
+              )}
             </div>
             <div className="mt-2.5 flex items-center gap-1.5 text-sm font-medium text-foreground sm:text-[15px]">
               <span className="truncate group-hover:underline">{category.name}</span>

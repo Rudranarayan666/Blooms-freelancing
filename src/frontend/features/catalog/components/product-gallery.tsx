@@ -2,13 +2,12 @@
 
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
-import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Gift, Search, X } from 'lucide-react'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 export function ProductGallery({ images, name }: { images: string[]; name: string }) {
-  const gallery = images.length > 0 ? images : [DEFAULT_PRODUCT_IMAGE]
+  const gallery = images.filter(Boolean)
   const [active, setActive] = useState(0)
   const [zoomed, setZoomed] = useState(false)
 
@@ -32,26 +31,35 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   return (
     <div className="flex flex-col gap-3">
       <div className="relative aspect-[4/5] w-full overflow-hidden border border-[#efe5ea] bg-blush-soft">
-        <Image
-          src={gallery[active]}
-          alt={name}
-          fill
-          priority
-          unoptimized={isUnoptimizedImageSrc(gallery[active])}
-          fetchPriority="high"
-          sizes="(max-width: 1024px) 100vw, 55vw"
-          className="object-cover transition-opacity duration-200"
-        />
+        {gallery[active] ? (
+          <Image
+            src={gallery[active]}
+            alt={name}
+            fill
+            priority
+            unoptimized={isUnoptimizedImageSrc(gallery[active])}
+            fetchPriority="high"
+            sizes="(max-width: 1024px) 100vw, 55vw"
+            className="object-cover transition-opacity duration-200"
+          />
+        ) : (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-plum/55">
+            <Gift className="h-10 w-10" strokeWidth={1.3} />
+            <span className="text-xs font-medium uppercase tracking-wider">Photo Coming Soon</span>
+          </div>
+        )}
 
         {/* Top-left magnifying zoom button matching Bold Petals */}
-        <button
-          type="button"
-          onClick={() => setZoomed(true)}
-          aria-label="Zoom product image"
-          className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-foreground shadow-sm transition-transform hover:scale-105"
-        >
-          <Search className="h-4 w-4" strokeWidth={1.6} />
-        </button>
+        {gallery[active] && (
+          <button
+            type="button"
+            onClick={() => setZoomed(true)}
+            aria-label="Zoom product image"
+            className="absolute left-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 text-foreground shadow-sm transition-transform hover:scale-105"
+          >
+            <Search className="h-4 w-4" strokeWidth={1.6} />
+          </button>
+        )}
 
         {gallery.length > 1 && (
           <>

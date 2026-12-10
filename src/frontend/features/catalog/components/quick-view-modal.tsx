@@ -3,12 +3,11 @@
 import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
-import { Check, ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Gift, Heart, X } from 'lucide-react'
 import type { Product } from '@/shared/types/catalog'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 export function QuickViewModal({
@@ -20,7 +19,7 @@ export function QuickViewModal({
 }) {
   const { addItem } = useCart()
   const { has, toggle } = useWishlist()
-  const gallery = product.images.length > 0 ? product.images : [DEFAULT_PRODUCT_IMAGE]
+  const gallery = product.images.filter(Boolean)
   const [imgIdx, setImgIdx] = useState(0)
   const [added, setAdded] = useState(false)
 
@@ -43,7 +42,7 @@ export function QuickViewModal({
       name: product.name,
       price: product.price,
       originalPrice: product.originalPrice,
-      image: gallery[0],
+      image: gallery[0] ?? '',
     })
     setAdded(true)
     setTimeout(() => {
@@ -75,14 +74,21 @@ export function QuickViewModal({
 
         {/* Image side */}
         <div className="relative aspect-[4/4] w-full bg-blush-soft sm:col-span-6 sm:aspect-[4/5]">
-          <Image
-            src={gallery[imgIdx]}
-            alt={product.name}
-            fill
-            unoptimized={isUnoptimizedImageSrc(gallery[imgIdx])}
-            sizes="(max-width: 639px) 100vw, 340px"
-            className="object-cover"
-          />
+          {gallery[imgIdx] ? (
+            <Image
+              src={gallery[imgIdx]}
+              alt={product.name}
+              fill
+              unoptimized={isUnoptimizedImageSrc(gallery[imgIdx])}
+              sizes="(max-width: 639px) 100vw, 340px"
+              className="object-cover"
+            />
+          ) : (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-plum/55">
+              <Gift className="h-9 w-9" strokeWidth={1.3} />
+              <span className="text-xs font-medium uppercase tracking-wider">Photo Coming Soon</span>
+            </div>
+          )}
           {gallery.length > 1 && (
             <>
               <button
@@ -179,7 +185,7 @@ export function QuickViewModal({
                     name: product.name,
                     price: product.price,
                     originalPrice: product.originalPrice,
-                    image: gallery[0],
+                    image: gallery[0] ?? '',
                   })
                 }
                 className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full border border-border text-xs font-medium text-foreground transition-colors hover:border-foreground"
