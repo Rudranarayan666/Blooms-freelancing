@@ -26,6 +26,7 @@ export function ProductReviews({
   const [reviews] = useState<ReviewRecord[]>(initialReviews)
   const [formOpen, setFormOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
+  const [authIntent, setAuthIntent] = useState<'photo' | 'submit'>('submit')
   const [submitting, setSubmitting] = useState(false)
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
 
@@ -54,6 +55,7 @@ export function ProductReviews({
       fd.set('file', file)
       const res = await fetch('/api/upload', { method: 'POST', body: fd })
       if (res.status === 401) {
+        setAuthIntent('photo')
         setAuthOpen(true)
         toast.info('Please verify your mobile number first to attach a photo.')
         return
@@ -65,6 +67,8 @@ export function ProductReviews({
       }
       setImageUrl(body.url)
       toast.success('Photo attached to review.')
+    } catch {
+      toast.error('Network error uploading photo. Please try again.')
     } finally {
       setUploadingPhoto(false)
       e.target.value = ''
@@ -93,6 +97,7 @@ export function ProductReviews({
       } | null
 
       if (res.status === 401) {
+        setAuthIntent('submit')
         setAuthOpen(true)
         return false
       }
@@ -106,6 +111,9 @@ export function ProductReviews({
       setImageUrl('')
       setFormOpen(false)
       return true
+    } catch {
+      toast.error('Network error submitting review. Please try again.')
+      return false
     } finally {
       setSubmitting(false)
     }
@@ -352,6 +360,10 @@ export function ProductReviews({
           onClose={() => setAuthOpen(false)}
           onSuccess={() => {
             setAuthOpen(false)
+            if (authIntent === 'photo') {
+              toast.success('Signed in! Now select your photo again to attach it.')
+              return
+            }
             void submitReviewRequest()
           }}
         />

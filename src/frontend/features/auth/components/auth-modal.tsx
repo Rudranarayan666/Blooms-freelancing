@@ -144,11 +144,13 @@ export function AuthModal({
 
       if (res.ok) {
         toast.success('Successfully logged in!')
+        window.dispatchEvent(new Event('bb-auth-change'))
         onClose()
         if (onSuccess) onSuccess()
         router.refresh()
       } else {
-        toast.error('Failed to create session')
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(errBody?.error || 'Failed to create session')
       }
     } catch (error) {
       console.error('Firebase Auth Error (Verify OTP):', error)

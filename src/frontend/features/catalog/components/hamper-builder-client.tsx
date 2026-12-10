@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { Check, Plus, Minus, Sparkles, ShoppingBag, ShieldCheck } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Product } from '@/shared/types/catalog'
 import type { HamperConfig } from '@/shared/types/commerce'
 import { useCart, type SubstitutionPreference } from '@/frontend/features/cart/cart-context'
@@ -85,14 +86,23 @@ export function HamperBuilderClient({
     })
   }
 
+  const maxAddons = activeConfig?.maxAddons ?? 5
+
   function toggleAddon(product: Product, delta: number) {
+    const current = addonSlugs[product.slug] ?? 0
+    if (delta > 0) {
+      const currentTotal = Object.values(addonSlugs).reduce((sum, q) => sum + q, 0)
+      if (currentTotal >= maxAddons) {
+        toast.info(`Maximum ${maxAddons} add-ons allowed per gift combo.`)
+        return
+      }
+    }
+    const maxAllowed =
+      typeof product.stockQuantity === 'number' && product.stockQuantity > 0
+        ? Math.min(maxAddons, product.stockQuantity)
+        : maxAddons
+    const nextQty = Math.max(0, Math.min(maxAllowed, current + delta))
     setAddonSlugs((prev) => {
-      const current = prev[product.slug] ?? 0
-      const maxAllowed =
-        typeof product.stockQuantity === 'number' && product.stockQuantity > 0
-          ? Math.min(5, product.stockQuantity)
-          : 5
-      const nextQty = Math.max(0, Math.min(maxAllowed, current + delta))
       if (nextQty === 0) {
         const rest = { ...prev }
         delete rest[product.slug]
@@ -231,6 +241,9 @@ export function HamperBuilderClient({
             <h2 className="mt-0.5 text-lg font-bold text-foreground">
               Pair with roses, chocolates, or mini gifts
             </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Up to {maxAddons} add-on items per hamper ({Object.values(addonSlugs).reduce((a, b) => a + b, 0)}/{maxAddons} selected)
+            </p>
           </div>
 
           <div className="mt-4 divide-y divide-border">

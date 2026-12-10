@@ -67,7 +67,7 @@ export function AccountClient({
   studioPhone?: string
 }) {
   const router = useRouter()
-  const { addItem, open: openCart } = useCart()
+  const { addItem, open: openCart, clear: clearCart } = useCart()
   const { count: wishlistCount, open: openWishlist } = useWishlist()
   const [authOpen, setAuthOpen] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
@@ -188,20 +188,25 @@ export function AccountClient({
         },
         theme: { color: '#121212' },
         handler: async (paymentResp) => {
-          const verifyRes = await fetch('/api/payments/razorpay/verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              orderNumber: order.orderNumber,
-              ...paymentResp,
-            }),
-          })
-          if (verifyRes.ok) {
-            toast.success('Payment verified and order confirmed!')
-            router.refresh()
-          } else {
-            toast.error('Payment verification pending. Refreshing status...')
-            router.refresh()
+          try {
+            const verifyRes = await fetch('/api/payments/razorpay/verify', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                orderNumber: order.orderNumber,
+                ...paymentResp,
+              }),
+            })
+            const verifyBody = (await verifyRes.json().catch(() => null)) as { error?: string } | null
+            if (verifyRes.ok) {
+              toast.success('Payment verified and order confirmed!')
+              router.refresh()
+            } else {
+              toast.error(verifyBody?.error || 'Payment verification pending. Refreshing status...')
+              router.refresh()
+            }
+          } catch {
+            toast.error('Network issue confirming payment. Please refresh your orders shortly.')
           }
         },
       })
@@ -259,6 +264,21 @@ export function AccountClient({
         item.quantity,
       )
       added += 1
+      for (const addon of item.hamperDetails?.addons ?? []) {
+        const liveAddon = catalogBySlug.get(addon.slug)
+        if (!liveAddon || liveAddon.inStock === false) continue
+        addItem(
+          {
+            slug: liveAddon.slug,
+            name: liveAddon.name,
+            price: liveAddon.price,
+            originalPrice: liveAddon.originalPrice,
+            image: liveAddon.images[0] || '/products/red-rose-bouquet.png',
+          },
+          addon.quantity * item.quantity,
+        )
+        added += 1
+      }
     }
     if (added === 0) {
       toast.error('Items from that order are currently out of stock.')
@@ -282,6 +302,7 @@ export function AccountClient({
         return false
       }
       toast.success('Profile & addresses updated.')
+      router.refresh()
       return true
     } finally {
       setSavingProfile(false)
@@ -313,6 +334,7 @@ export function AccountClient({
     setSigningOut(true)
     try {
       await fetch('/api/auth/logout', { method: 'POST' })
+      window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Signed out.')
       router.refresh()
     } finally {
@@ -333,6 +355,8 @@ export function AccountClient({
         toast.error(body?.error || 'Could not delete your account data.')
         return
       }
+      clearCart()
+      window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Your profile, addresses, and personal order identifiers have been deleted.')
       setConfirmDeleteData(false)
       router.refresh()

@@ -136,7 +136,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    ;(async () => {
+    const syncRemote = async () => {
       try {
         const res = await fetch('/api/cart', { credentials: 'same-origin' })
         if (!active || !res.ok) return
@@ -204,9 +204,24 @@ export function CartProvider({ children }: { children: ReactNode }) {
       } catch {
         // Ignore silent sync failures for unauthenticated/offline sessions
       }
-    })()
+    }
+    const handleClear = () => {
+      writeCart(EMPTY_CART)
+      setGiftNoteState('')
+      try {
+        localStorage.removeItem(NOTE_STORAGE_KEY)
+        localStorage.removeItem(SUB_STORAGE_KEY)
+      } catch {
+        // ignore
+      }
+    }
+    void syncRemote()
+    window.addEventListener('bb-auth-change', syncRemote)
+    window.addEventListener('bb-auth-clear', handleClear)
     return () => {
       active = false
+      window.removeEventListener('bb-auth-change', syncRemote)
+      window.removeEventListener('bb-auth-clear', handleClear)
     }
   }, [])
 

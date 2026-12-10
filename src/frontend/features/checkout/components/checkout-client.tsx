@@ -136,7 +136,7 @@ export function CheckoutClient({
     (sum, it) => sum + (liveCatalog[it.slug]?.price ?? it.price) * it.qty,
     0,
   )
-  const effectiveQuotedShipping = hasValidPin || appliedCoupon ? quotedShipping : null
+  const effectiveQuotedShipping = hasValidPin ? quotedShipping : null
   const shippingCost =
     effectiveQuotedShipping !== null
       ? effectiveQuotedShipping
@@ -320,20 +320,28 @@ export function CheckoutClient({
           },
           theme: { color: '#121212' },
           handler: async (paymentResp) => {
-            const verifyRes = await fetch('/api/payments/razorpay/verify', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                orderNumber: data.orderNumber,
-                ...paymentResp,
-              }),
-            })
-            if (verifyRes.ok) {
-              clear()
-              toast.success('Payment verified and order confirmed!')
-              router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
-            } else {
-              toast.error('Payment verification pending. Check your order history.')
+            try {
+              const verifyRes = await fetch('/api/payments/razorpay/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  orderNumber: data.orderNumber,
+                  ...paymentResp,
+                }),
+              })
+              const verifyBody = (await verifyRes.json().catch(() => null)) as { error?: string } | null
+              if (verifyRes.ok) {
+                clear()
+                toast.success('Payment verified and order confirmed!')
+                router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
+              } else {
+                toast.error(
+                  verifyBody?.error || 'Payment verification pending. Check your order history.',
+                )
+                router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
+              }
+            } catch {
+              toast.error('Network issue during verification. Check order status under My Account.')
               router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
             }
           },
@@ -599,6 +607,19 @@ export function CheckoutClient({
                 >
                   {applyingCoupon ? '...' : appliedCoupon ? 'Update' : 'Apply'}
                 </button>
+                {appliedCoupon && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCouponInput('')
+                      setAppliedCoupon('')
+                      setCouponDiscount(0)
+                    }}
+                    className="h-9 rounded-full border border-border px-3 text-xs text-muted-foreground hover:border-foreground hover:text-foreground"
+                  >
+                    Remove
+                  </button>
+                )}
               </div>
             )}
 

@@ -91,7 +91,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    ;(async () => {
+    const syncRemote = async () => {
       try {
         const res = await fetch('/api/wishlist', { credentials: 'same-origin' })
         if (!active || !res.ok) return
@@ -133,9 +133,24 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       } catch {
         // Ignore silent sync failures for unauthenticated/offline sessions
       }
-    })()
+    }
+    const handleClear = () => {
+      cachedRaw = null
+      cachedItems = EMPTY_LIST
+      try {
+        localStorage.removeItem(STORAGE_KEY)
+      } catch {
+        // ignore
+      }
+      window.dispatchEvent(new Event(WISHLIST_EVENT))
+    }
+    void syncRemote()
+    window.addEventListener('bb-auth-change', syncRemote)
+    window.addEventListener('bb-auth-clear', handleClear)
     return () => {
       active = false
+      window.removeEventListener('bb-auth-change', syncRemote)
+      window.removeEventListener('bb-auth-clear', handleClear)
     }
   }, [])
 
