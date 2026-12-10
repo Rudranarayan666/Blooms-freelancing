@@ -179,6 +179,8 @@ export const PaymentSchema = new Schema(
     },
     refundedAmount: { type: Number, default: 0, min: 0 },
     refundIds: { type: [String], default: [] },
+    refundInProgress: { type: Boolean, default: false },
+    refundLockAt: { type: Date },
     failureCode: { type: String, default: '' },
     failureReason: { type: String, default: '' },
     rawPayload: { type: Schema.Types.Mixed },

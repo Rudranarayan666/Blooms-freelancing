@@ -22,6 +22,7 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
   const password = String(formData.get("password") ?? "")
 
   if (!checkPassword(password)) {
+    const globalFail = await distributedRateLimit("admin_login_global_fail", 50, 10 * 60 * 1000)
     if (isDbEnabled()) {
       await logAdminAction({
         action: "auth.login_failed",
@@ -30,6 +31,11 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
         summary: "Failed admin login attempt",
         ip,
       }).catch(() => null)
+    }
+    if (!globalFail.allowed) {
+      return {
+        error: `Admin login temporarily cooled down due to excessive failed attempts. Try again in ${globalFail.remainingSeconds} seconds.`,
+      }
     }
     return { error: "Incorrect password. Please try again." }
   }

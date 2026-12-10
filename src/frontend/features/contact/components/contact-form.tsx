@@ -12,6 +12,7 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('')
+  const [website, setWebsite] = useState('')
   const [agreedPrivacy, setAgreedPrivacy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
@@ -39,6 +40,7 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
           phone: phone.trim(),
           message: cleanMsg,
           channel: 'whatsapp',
+          website,
         }),
       })
       const data = (await res.json().catch(() => null)) as { whatsappUrl?: string } | null
@@ -54,6 +56,18 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div className="sr-only" aria-hidden="true">
+        <label htmlFor="contact-website">Leave empty</label>
+        <input
+          id="contact-website"
+          name="website"
+          type="text"
+          tabIndex={-1}
+          autoComplete="off"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+        />
+      </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="contact-name" className="text-xs font-semibold uppercase tracking-wide text-foreground">
           Name *

@@ -22,7 +22,10 @@ export async function GET(
 
   try {
     const { orderNumber } = await context.params
-    const cleanOrderNumber = decodeURIComponent(orderNumber || '').trim().slice(0, 60)
+    const cleanOrderNumber = decodeURIComponent(orderNumber || '').trim()
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(cleanOrderNumber)) {
+      return apiError('Invalid order number', 400, 'INVALID_ORDER_NUMBER')
+    }
     const tracking = await getCustomerOrderTracking(cleanOrderNumber, session.uid, session.phone)
     return apiSuccess({
       tracking,

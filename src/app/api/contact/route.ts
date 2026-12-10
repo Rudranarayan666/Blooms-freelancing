@@ -7,19 +7,24 @@ import { submitContactInquiry } from '@/backend/customers/engagement-service'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
 
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`contact_${ip}`, 10, 10 * 60 * 1000)
+  const rl = await distributedRateLimit(`contact_${ip}`, 6, 10 * 60 * 1000)
   if (!rl.allowed) {
     return apiError('Too many inquiry requests. Please message us on WhatsApp directly.', 429, 'RATE_LIMITED')
   }
 
-  const bodyResult = await readBoundedJson(req, 16 * 1024)
+  const bodyResult = await readBoundedJson<Record<string, unknown>>(req, 16 * 1024)
   if (!bodyResult.ok) {
     return apiError(bodyResult.error, bodyResult.status, 'INVALID_BODY')
+  }
+
+  // Silently ignore automated spam submissions that populate the hidden honeypot field
+  if (typeof bodyResult.data?.website === 'string' && bodyResult.data.website.trim().length > 0) {
+    return apiSuccess({ whatsappUrl: '' }, 201)
   }
 
   const parsed = contactInquirySchema.safeParse(bodyResult.data)

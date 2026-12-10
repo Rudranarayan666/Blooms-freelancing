@@ -124,6 +124,23 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
     }
   }
 
+  if (isDbEnabled()) {
+    await connectToDatabase()
+    const recentPendingCount = await OrderModel.countDocuments({
+      'customer.uid': params.uid,
+      status: 'pending',
+      paymentStatus: 'pending',
+      createdAt: { $gte: new Date(Date.now() - 30 * 60 * 1000) },
+    })
+    if (recentPendingCount >= 5) {
+      throw new AppError(
+        'You have several pending unpaid orders. Please complete one or wait a few minutes before placing another order.',
+        429,
+        'TOO_MANY_PENDING_ORDERS',
+      )
+    }
+  }
+
   const quote = await priceCartItems({
     items: params.items,
     pincode: params.customer.pincode,
@@ -553,10 +570,21 @@ export async function verifyAndCaptureRazorpayPayment(params: {
 
   const payment = await fetchRazorpayPayment(params.razorpayPaymentId)
   const expectedPaise = Math.round((order.totalAmount ?? order.subtotal) * 100)
-  if (payment.order_id !== params.razorpayOrderId || payment.amount !== expectedPaise) {
-    throw new AppError('Payment amount or order verification failed.', 400, 'PAYMENT_MISMATCH')
+  if (
+    payment.order_id !== params.razorpayOrderId ||
+    payment.amount !== expectedPaise ||
+    (payment.currency && payment.currency.toUpperCase() !== 'INR')
+  ) {
+    throw new AppError('Payment amount, currency, or order verification failed.', 400, 'PAYMENT_MISMATCH')
   }
-  if (payment.status !== 'captured' && payment.status !== 'authorized') {
+  if (payment.status === 'authorized') {
+    throw new AppError(
+      'Payment is authorized and awaiting capture settlement. Order will confirm automatically once captured.',
+      409,
+      'PAYMENT_AWAITING_CAPTURE',
+    )
+  }
+  if (payment.status !== 'captured') {
     throw new AppError(
       `Payment is in "${payment.status}" state and cannot be confirmed yet.`,
       409,
@@ -771,71 +799,93 @@ export async function issueOrderRefund(params: {
     throw new AppError('No Razorpay payment found for this order.', 400, 'NO_RAZORPAY_PAYMENT')
   }
 
-  const payment = await PaymentModel.findOne({ razorpayPaymentId: order.razorpayPaymentId })
-  if (!payment || !['captured', 'partially-refunded'].includes(payment.status)) {
+  const staleLockCutoff = new Date(Date.now() - 2 * 60 * 1000)
+  const payment = await PaymentModel.findOneAndUpdate(
+    {
+      razorpayPaymentId: order.razorpayPaymentId,
+      status: { $in: ['captured', 'partially-refunded'] },
+      $or: [{ refundInProgress: { $ne: true } }, { refundLockAt: { $lt: staleLockCutoff } }],
+    },
+    { $set: { refundInProgress: true, refundLockAt: new Date() } },
+    { returnDocument: 'after' },
+  )
+  if (!payment) {
+    const existingPayment = await PaymentModel.findOne({ razorpayPaymentId: order.razorpayPaymentId }).lean()
+    if (existingPayment?.refundInProgress) {
+      throw new AppError('A refund is already in progress for this payment.', 409, 'REFUND_IN_PROGRESS')
+    }
     throw new AppError('Order payment is not eligible for refund.', 409, 'NOT_REFUNDABLE')
   }
 
-  const remainingInr = Math.max(0, payment.amount - payment.refundedAmount)
-  const refundInr = params.amountInr ?? remainingInr
-  if (refundInr <= 0 || refundInr > remainingInr) {
-    throw new AppError(
-      `Refund amount must be between ₹1 and ₹${remainingInr}.`,
-      400,
-      'INVALID_REFUND_AMOUNT',
-    )
-  }
-
-  const refundRes = await refundRazorpayPayment({
-    paymentId: order.razorpayPaymentId,
-    amountPaise: Math.round(refundInr * 100),
-    notes: {
-      orderNumber: order.orderNumber,
-      reason: params.reason || 'Admin issued refund',
-    },
-  })
-
-  if (!payment.refundIds.includes(refundRes.id)) {
-    payment.refundIds.push(refundRes.id)
-    payment.refundedAmount += refundInr
-  }
-  const isFull = payment.refundedAmount >= payment.amount
-  payment.status = isFull ? 'refunded' : 'partially-refunded'
-  await payment.save()
-
-  order.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
-  if (isFull) {
-    if (order.inventoryReserved && order.status !== 'delivered') {
-      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
-      const releaseItems = hasExact
-        ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
-        : extractOrderStockItems(order.items)
-      await releaseStockBatch(releaseItems, undefined, hasExact)
-      order.inventoryReserved = false
+  try {
+    const remainingInr = Math.max(0, payment.amount - payment.refundedAmount)
+    const refundInr = params.amountInr ?? remainingInr
+    if (refundInr <= 0 || refundInr > remainingInr) {
+      throw new AppError(
+        `Refund amount must be between ₹1 and ₹${remainingInr}.`,
+        400,
+        'INVALID_REFUND_AMOUNT',
+      )
     }
-    order.status = 'refunded'
-  }
-  order.statusHistory.push({
-    status: order.status,
-    note: `Refund ₹${refundInr} issued (${refundRes.id}): ${params.reason || 'Admin refund'}`,
-    updatedBy: 'admin',
-    updatedAt: new Date(),
-  })
-  await order.save()
 
-  await logAdminAction({
-    action: 'payment.refund',
-    entityType: 'order',
-    entityId: order.orderNumber,
-    summary: `Issued ₹${refundInr} refund (${refundRes.id}) for order #${order.orderNumber}`,
-    ip: params.ip,
-  })
+    const refundRes = await refundRazorpayPayment({
+      paymentId: order.razorpayPaymentId,
+      amountPaise: Math.round(refundInr * 100),
+      notes: {
+        orderNumber: order.orderNumber,
+        reason: params.reason || 'Admin issued refund',
+      },
+    })
 
-  return {
-    refundId: refundRes.id,
-    refundedInr: refundInr,
-    paymentStatus: order.paymentStatus,
-    orderStatus: order.status,
+    if (!payment.refundIds.includes(refundRes.id)) {
+      payment.refundIds.push(refundRes.id)
+      payment.refundedAmount += refundInr
+    }
+    const isFull = payment.refundedAmount >= payment.amount
+    payment.status = isFull ? 'refunded' : 'partially-refunded'
+    payment.refundInProgress = false
+    payment.refundLockAt = undefined
+    await payment.save()
+
+    order.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
+    if (isFull) {
+      if (order.inventoryReserved && order.status !== 'delivered') {
+        const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
+        const releaseItems = hasExact
+          ? order.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+          : extractOrderStockItems(order.items)
+        await releaseStockBatch(releaseItems, undefined, hasExact)
+        order.inventoryReserved = false
+      }
+      order.status = 'refunded'
+    }
+    order.statusHistory.push({
+      status: order.status,
+      note: `Refund ₹${refundInr} issued (${refundRes.id}): ${params.reason || 'Admin refund'}`,
+      updatedBy: 'admin',
+      updatedAt: new Date(),
+    })
+    await order.save()
+
+    await logAdminAction({
+      action: 'payment.refund',
+      entityType: 'order',
+      entityId: order.orderNumber,
+      summary: `Issued ₹${refundInr} refund (${refundRes.id}) for order #${order.orderNumber}`,
+      ip: params.ip,
+    })
+
+    return {
+      refundId: refundRes.id,
+      refundedInr: refundInr,
+      paymentStatus: order.paymentStatus,
+      orderStatus: order.status,
+    }
+  } finally {
+    await PaymentModel.updateOne(
+      { razorpayPaymentId: order.razorpayPaymentId },
+      { $set: { refundInProgress: false }, $unset: { refundLockAt: 1 } },
+    ).catch(() => null)
   }
 }
 

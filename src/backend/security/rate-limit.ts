@@ -14,20 +14,28 @@ function pruneExpired(now: number) {
   }
 }
 
-function sanitizeIpToken(raw: string | null | undefined): string | null {
+function sanitizeIpToken(raw: string | null | undefined, fromRight = false): string | null {
   if (!raw) return null
-  const first = raw.split(',')[0]?.trim()
-  if (!first || first.length > 64) return null
-  if (!/^[a-fA-F0-9:.]+$/.test(first)) return null
-  return first
+  const parts = raw.split(',').map((p) => p.trim()).filter(Boolean)
+  const ordered = fromRight ? [...parts].reverse() : parts
+  for (const candidate of ordered) {
+    if (candidate.length <= 64 && /^[a-fA-F0-9:.]+$/.test(candidate)) {
+      return candidate
+    }
+  }
+  return null
 }
 
 export function getClientIp(reqHeaders: Headers): string {
+  // Only trust CF-Connecting-IP when traffic is strictly routed & verified via Cloudflare proxy.
+  if (process.env.CLOUDFLARE_PROXY_ENABLED === 'true') {
+    const cfIp = sanitizeIpToken(reqHeaders.get('cf-connecting-ip'))
+    if (cfIp) return cfIp
+  }
   return (
-    sanitizeIpToken(reqHeaders.get('cf-connecting-ip')) ||
-    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
     sanitizeIpToken(reqHeaders.get('x-real-ip')) ||
-    sanitizeIpToken(reqHeaders.get('x-forwarded-for')) ||
+    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
+    sanitizeIpToken(reqHeaders.get('x-forwarded-for'), true) ||
     '127.0.0.1'
   )
 }

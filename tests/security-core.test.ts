@@ -122,7 +122,7 @@ test('readBoundedJson rejects oversized and invalid bodies', async () => {
   if (goodRes.ok) assert.equal(goodRes.data.hello, 'world')
 })
 
-test('signed token embeds unique jti and getClientIp prioritizes cf-connecting-ip', () => {
+test('signed token embeds unique jti and getClientIp prevents IP spoofing', () => {
   const secret = 'test-secret-jti-check'
   const token1 = encodeSignedToken('customer', { uid: 'u1' }, 60, secret)
   const token2 = encodeSignedToken('customer', { uid: 'u1' }, 60, secret)
@@ -131,12 +131,26 @@ test('signed token embeds unique jti and getClientIp prioritizes cf-connecting-i
   assert.ok(claims1?.jti && claims1.jti.length >= 16)
   assert.notEqual(claims1?.jti, claims2?.jti)
 
-  const ipHeaders = new Headers({
-    'cf-connecting-ip': '203.0.113.10',
-    'x-vercel-forwarded-for': '198.51.100.2',
-    'x-forwarded-for': '192.0.2.5',
-  })
-  assert.equal(getClientIp(ipHeaders), '203.0.113.10')
+  const prevCf = process.env.CLOUDFLARE_PROXY_ENABLED
+  try {
+    delete process.env.CLOUDFLARE_PROXY_ENABLED
+    const spoofedHeaders = new Headers({
+      'cf-connecting-ip': '1.2.3.4',
+      'x-forwarded-for': '5.6.7.8, 192.0.2.5',
+    })
+    assert.equal(getClientIp(spoofedHeaders), '192.0.2.5')
+
+    process.env.CLOUDFLARE_PROXY_ENABLED = 'true'
+    const cfHeaders = new Headers({
+      'cf-connecting-ip': '203.0.113.10',
+      'x-vercel-forwarded-for': '198.51.100.2',
+      'x-forwarded-for': '192.0.2.5',
+    })
+    assert.equal(getClientIp(cfHeaders), '203.0.113.10')
+  } finally {
+    if (prevCf !== undefined) process.env.CLOUDFLARE_PROXY_ENABLED = prevCf
+    else delete process.env.CLOUDFLARE_PROXY_ENABLED
+  }
 })
 
 test('isAllowedOrigin with requireExplicitOrigin blocks missing Origin and Referer headers', () => {

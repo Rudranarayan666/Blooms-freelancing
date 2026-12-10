@@ -69,7 +69,12 @@ export async function destroyCustomerSession() {
 }
 
 export async function getCustomerSession(): Promise<CustomerSession | null> {
-  const store = await cookies()
+  let store: Awaited<ReturnType<typeof cookies>>
+  try {
+    store = await cookies()
+  } catch {
+    return null
+  }
   const token = store.get(COOKIE_NAME)?.value
   if (!token) return null
   const parsed = decode(token)

@@ -13,6 +13,8 @@ import { POST as razorpayWebhookPost } from '../src/app/api/webhooks/razorpay/ro
 import { POST as shiprocketWebhookPost } from '../src/app/api/webhooks/shiprocket/route'
 import { POST as contactPost } from '../src/app/api/contact/route'
 import { POST as reconcilePost } from '../src/app/api/internal/reconcile-payments/route'
+import { DELETE as newsletterDelete } from '../src/app/api/newsletter/route'
+import { GET as reviewsGet } from '../src/app/api/reviews/route'
 
 test('public API route handlers work cleanly in offline seed preview mode', async () => {
   const prevUri = process.env.MONGODB_URI
@@ -45,7 +47,7 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
     )
     assert.equal(missingSlugRes.status, 404)
 
-    const hampersRes = await hampersGet()
+    const hampersRes = await hampersGet(new Request('http://localhost/api/hampers'))
     assert.equal(hampersRes.status, 200)
 
     const calcRes = await hamperCalcPost(
@@ -116,7 +118,11 @@ test('public API route handlers work cleanly in offline seed preview mode', asyn
     const contactRes = await contactPost(
       new Request('http://localhost/api/contact', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          host: 'localhost',
+          origin: 'http://localhost',
+        },
         body: JSON.stringify({
           name: 'Rohan',
           phone: '9876543210',
@@ -223,4 +229,58 @@ test('internal reconcile-payments endpoint enforces CRON_SECRET and skips safely
     else delete process.env.CRON_SECRET
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
   }
+})
+
+test('bot/scanner protections reject originless spam, validate slugs, and require auth on unsubscribe', async () => {
+  const headerlessContact = await contactPost(
+    new Request('https://bloomblossom.in/api/contact', {
+      method: 'POST',
+      headers: { host: 'bloomblossom.in', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Bot', phone: '9876543210', message: 'spam link' }),
+    }),
+  )
+  assert.equal(headerlessContact.status, 403)
+
+  const honeypotContact = await contactPost(
+    new Request('https://bloomblossom.in/api/contact', {
+      method: 'POST',
+      headers: {
+        host: 'bloomblossom.in',
+        origin: 'https://bloomblossom.in',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Bot',
+        phone: '9876543210',
+        message: 'spam payload',
+        website: 'https://spam-bot.example',
+      }),
+    }),
+  )
+  assert.equal(honeypotContact.status, 201)
+  const hpBody = await honeypotContact.json()
+  assert.equal(hpBody.whatsappUrl, '')
+
+  const unauthUnsub = await newsletterDelete(
+    new Request('https://bloomblossom.in/api/newsletter', {
+      method: 'DELETE',
+      headers: {
+        host: 'bloomblossom.in',
+        origin: 'https://bloomblossom.in',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ contact: 'victim@example.com' }),
+    }),
+  )
+  assert.equal(unauthUnsub.status, 401)
+
+  const badSlugRes = await catalogSlugGet(new Request('http://localhost/api/catalog/bad..slug'), {
+    params: Promise.resolve({ slug: '../etc/passwd' }),
+  })
+  assert.equal(badSlugRes.status, 400)
+
+  const badReviewSlugRes = await reviewsGet(
+    new Request('http://localhost/api/reviews?productSlug=$ne'),
+  )
+  assert.equal(badReviewSlugRes.status, 400)
 })

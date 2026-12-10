@@ -130,7 +130,7 @@ export type ReviewStatus = 'pending' | 'approved' | 'rejected'
 export type ReviewRecord = {
   id: string
   productSlug: string
-  uid: string
+  uid?: string
   customerName: string
   rating: number
   title: string

@@ -10,7 +10,7 @@ export async function POST(
   req: Request,
   context: { params: Promise<{ orderNumber: string }> },
 ) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()
@@ -25,7 +25,11 @@ export async function POST(
 
   try {
     const { orderNumber } = await context.params
-    const result = await buildReorderCartPayload(orderNumber, session.uid, session.phone)
+    const cleanOrderNumber = decodeURIComponent(orderNumber || '').trim()
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(cleanOrderNumber)) {
+      return apiError('Invalid order number', 400, 'INVALID_ORDER_NUMBER')
+    }
+    const result = await buildReorderCartPayload(cleanOrderNumber, session.uid, session.phone)
     return apiSuccess(result)
   } catch (error) {
     if (error instanceof AppError) {

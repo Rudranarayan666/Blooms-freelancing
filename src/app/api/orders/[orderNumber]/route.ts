@@ -20,7 +20,11 @@ export async function GET(
   }
   try {
     const { orderNumber } = await context.params
-    const order = await getOrderByNumberForCustomer(orderNumber, session.uid, session.phone)
+    const cleanOrderNumber = decodeURIComponent(orderNumber || '').trim()
+    if (!/^[A-Za-z0-9_-]{3,40}$/.test(cleanOrderNumber)) {
+      return apiError('Invalid order number', 400, 'INVALID_ORDER_NUMBER')
+    }
+    const order = await getOrderByNumberForCustomer(cleanOrderNumber, session.uid, session.phone)
     if (!order) {
       return apiError('Order not found', 404, 'ORDER_NOT_FOUND')
     }

@@ -42,11 +42,15 @@ async function authorizeUploadPurpose(
   if (!verifyAdminToken(store.get(ADMIN_COOKIE_NAME)?.value)) {
     return apiError('Admin authorization required.', 401, 'UNAUTHORIZED')
   }
+  const rl = await distributedRateLimit(`upload_admin_${ip}`, 60, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Upload rate limit exceeded. Please wait.', 429, 'RATE_LIMITED')
+  }
   return null
 }
 
 export async function POST(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
 

@@ -27,7 +27,7 @@ export async function getApprovedReviewsForProduct(productSlug: string) {
   }
   await connectToDatabase()
   const docs = await ReviewModel.find({ productSlug, status: 'approved' })
-    .select('-__v')
+    .select('-__v -uid')
     .sort({ createdAt: -1 })
     .limit(50)
     .lean()
@@ -35,7 +35,6 @@ export async function getApprovedReviewsForProduct(productSlug: string) {
   const reviews: ReviewRecord[] = docs.map((d) => ({
     id: String(d._id),
     productSlug: d.productSlug,
-    uid: d.uid,
     customerName: d.customerName,
     rating: d.rating,
     title: d.title ?? '',
@@ -132,7 +131,6 @@ export async function submitProductReview(params: {
   return {
     id: String(doc._id),
     productSlug: doc.productSlug,
-    uid: doc.uid,
     customerName: doc.customerName,
     rating: doc.rating,
     title: doc.title ?? '',

@@ -8,6 +8,7 @@ import { whatsappLink } from '@/shared/config/site'
 
 export function NewsletterSubscribe({ phone }: { phone?: string }) {
   const [contact, setContact] = useState('')
+  const [website, setWebsite] = useState('')
   const [saving, setSaving] = useState(false)
 
   const optInLink = whatsappLink(
@@ -25,7 +26,7 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
       const res = await fetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contact: clean, channel, source: 'footer' }),
+        body: JSON.stringify({ contact: clean, channel, source: 'footer', website }),
       })
       const data = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) {
@@ -51,6 +52,16 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
       </p>
 
       <form onSubmit={handleSubscribe} className="mt-4 flex w-full max-w-md flex-col gap-2 sm:flex-row">
+        <input
+          type="text"
+          name="website"
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          className="sr-only"
+        />
         <label htmlFor="newsletter-contact" className="sr-only">
           Email or 10-digit WhatsApp number
         </label>

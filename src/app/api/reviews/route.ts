@@ -12,10 +12,19 @@ import { getCustomerProfile } from '@/backend/customers/customer-service'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`reviews_get_${ip}`, 90, 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many requests. Please slow down.', 429, 'RATE_LIMITED')
+  }
+
   const { searchParams } = new URL(req.url)
   const productSlug = (searchParams.get('productSlug') || searchParams.get('slug') || '').trim()
   if (!productSlug) {
     return apiError('productSlug query parameter is required.', 400, 'MISSING_PRODUCT_SLUG')
+  }
+  if (!/^[a-z0-9-]{1,120}$/.test(productSlug)) {
+    return apiError('Invalid productSlug.', 400, 'INVALID_PRODUCT_SLUG')
   }
   try {
     const result = await getApprovedReviewsForProduct(productSlug)

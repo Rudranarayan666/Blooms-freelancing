@@ -40,6 +40,7 @@ const nextConfig = {
       { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
       { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
       { key: 'Cross-Origin-Opener-Policy', value: 'same-origin-allow-popups' },
+      { key: 'X-Permitted-Cross-Domain-Policies', value: 'none' },
       { key: 'Content-Security-Policy', value: cspDirectives },
     ]
     if (process.env.NODE_ENV === 'production') {
@@ -52,6 +53,21 @@ const nextConfig = {
       {
         source: '/(.*)',
         headers: securityHeaders,
+      },
+      {
+        source: '/api/:path*',
+        headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' }],
+      },
+      {
+        source: '/admin/:path*',
+        headers: [
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow, noarchive' },
+          { key: 'Cache-Control', value: 'no-store, private, max-age=0' },
+        ],
+      },
+      {
+        source: '/api/(orders|account|customer|checkout|payments|auth|wishlist|cart)(.*)',
+        headers: [{ key: 'Cache-Control', value: 'no-store, private, max-age=0' }],
       },
     ]
   },

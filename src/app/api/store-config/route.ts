@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server'
 import { getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
-import { rateLimit, getClientIp } from '@/backend/security/rate-limit'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
   const ip = getClientIp(req.headers)
-  if (!rateLimit(`store_config_${ip}`, 120, 60 * 1000)) {
+  const rl = await distributedRateLimit(`store_config_${ip}`, 120, 60 * 1000)
+  if (!rl.allowed) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
   }
 

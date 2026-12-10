@@ -3,15 +3,27 @@ import { getProductBySlug, getRelatedProducts } from '@/backend/catalog/catalog-
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { ReviewModel } from '@/backend/database/models'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
+const SLUG_RE = /^[a-z0-9-]{1,120}$/
+
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ slug: string }> },
 ) {
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`catalog_slug_${ip}`, 90, 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many requests. Please slow down.', 429, 'RATE_LIMITED')
+  }
+
   try {
     const { slug } = await context.params
+    if (!SLUG_RE.test(slug)) {
+      return apiError('Invalid product slug', 400, 'INVALID_SLUG')
+    }
     const product = await getProductBySlug(slug)
     if (!product) {
       return apiError('Product not found', 404, 'PRODUCT_NOT_FOUND')

@@ -2,6 +2,7 @@
 
 import { revalidatePath, updateTag } from 'next/cache'
 import { headers } from 'next/headers'
+import { AppError } from '@/backend/http/api-response'
 import { isAuthenticated } from '@/backend/auth/admin-auth'
 import { getClientIp } from '@/backend/security/rate-limit'
 import { CATALOG_CACHE_TAGS } from '@/backend/catalog/catalog-service'
@@ -70,7 +71,11 @@ function revalidateStore() {
 }
 
 function errMsg(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
+  if (error instanceof AppError) {
+    return error.message
+  }
+  console.error('[admin/actions] unexpected error:', error)
+  return fallback
 }
 
 export async function saveProduct(formData: FormData): Promise<ActionResult> {
