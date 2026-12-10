@@ -166,6 +166,9 @@ export async function createAndDispatchShiprocketShipment(params: {
   ip?: string
 }): Promise<ShipmentRecord> {
   requireDb()
+  if (!isShiprocketEnabled()) {
+    throw new AppError('Shiprocket credentials are not configured.', 503, 'SHIPROCKET_NOT_CONFIGURED')
+  }
   await connectToDatabase()
 
   const { orderNumber } = params

@@ -1,7 +1,9 @@
 import Link from 'next/link'
+import Image from 'next/image'
 import { MessageSquareHeart } from 'lucide-react'
 import { requireAdminSession } from '@/backend/auth/admin-auth'
 import { getAdminReviewsList } from '@/backend/admin/admin-operations-service'
+import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { PageHeader } from '@/frontend/features/admin/components/page-header'
 import { ReviewModerationControls } from '@/frontend/features/admin/components/review-moderation-controls'
 
@@ -77,6 +79,28 @@ export default async function ReviewsAdminPage({
                 <p className="text-xs text-muted-foreground">Product: /{r.productSlug}</p>
                 {r.title && <p className="text-sm font-medium text-foreground">{r.title}</p>}
                 <p className="text-sm text-foreground/85">{r.comment}</p>
+                {r.images && r.images.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {r.images.map((img, idx) => (
+                      <a
+                        key={`${r.id}-img-${idx}`}
+                        href={img}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="relative block h-16 w-16 overflow-hidden rounded border border-border bg-muted"
+                      >
+                        <Image
+                          src={img}
+                          alt={`Review photo by ${r.customerName}`}
+                          fill
+                          unoptimized={isUnoptimizedImageSrc(img)}
+                          sizes="64px"
+                          className="object-cover"
+                        />
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
               <ReviewModerationControls reviewId={r.id} status={r.status} />
             </article>

@@ -19,6 +19,8 @@ import { getRecentAuditLogs, logAdminAction } from '@/backend/admin/audit-servic
 import { getProducts, getCategories } from '@/backend/catalog/catalog-service'
 import { toOrder } from '@/backend/orders/order-service'
 import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
+import { recalculateProductRating } from '@/backend/customers/engagement-service'
+import { deleteCloudinaryAssets, extractCloudinaryPublicId } from '@/backend/media/cloudinary'
 import {
   couponAdminSchema,
   hamperConfigAdminSchema,
@@ -502,6 +504,15 @@ export async function deleteReviewAdmin(reviewId: string, ip?: string) {
   await connectToDatabase()
   const removed = await ReviewModel.findByIdAndDelete(reviewId).lean()
   if (removed) {
+    await recalculateProductRating(removed.productSlug).catch(() => null)
+    const imgIds = Array.isArray(removed.images)
+      ? removed.images
+          .map(extractCloudinaryPublicId)
+          .filter((id): id is string => Boolean(id))
+      : []
+    if (imgIds.length > 0) {
+      await deleteCloudinaryAssets(imgIds).catch(() => null)
+    }
     await logAdminAction({
       action: 'review.delete',
       entityType: 'review',

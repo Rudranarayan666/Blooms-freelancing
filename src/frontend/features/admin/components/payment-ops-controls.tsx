@@ -45,7 +45,13 @@ export function RefundPaymentButton({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) setAmount(String(maxRefundableInr))
+      }}
+    >
       <DialogTrigger
         render={
           <Button

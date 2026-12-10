@@ -501,24 +501,80 @@ export async function setOrderFulfillment(
   }
   try {
     await connectToDatabase()
+    const order = await OrderModel.findOne({ orderNumber })
+    if (!order) return { ok: false, message: 'Order not found.' }
+
+    if (
+      parsed.data.paymentStatus === 'paid' &&
+      (order.status === 'cancelled' || order.status === 'refunded')
+    ) {
+      return {
+        ok: false,
+        message: `Cannot mark a ${order.status} order as paid.`,
+      }
+    }
+
+    const setFields: Record<string, unknown> = {
+      courierName: parsed.data.courierName,
+      awbCode: parsed.data.awbCode,
+      trackingUrl: parsed.data.trackingUrl,
+    }
+    const unsetFields: Record<string, 1> = {}
+
+    if (parsed.data.paymentStatus) {
+      setFields.paymentStatus = parsed.data.paymentStatus
+      if (parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid') {
+        setFields.paidAt = new Date()
+        unsetFields.expiresAt = 1
+        if (order.status === 'pending' || order.status === 'sent-via-whatsapp') {
+          setFields.status = 'confirmed'
+        }
+      }
+    }
+    if (parsed.data.substitutionNote) {
+      setFields['substitutionRecord.note'] = parsed.data.substitutionNote
+      setFields['substitutionRecord.requested'] = true
+      setFields['substitutionRecord.updatedAt'] = new Date()
+    }
+
     await OrderModel.updateOne(
       { orderNumber },
       {
+        $set: setFields,
+        ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
+        ...(parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid'
+          ? {
+              $push: {
+                statusHistory: {
+                  status: (setFields.status as string | undefined) || order.status,
+                  note: 'Payment status updated to paid via admin fulfillment',
+                  updatedBy: 'admin',
+                  updatedAt: new Date(),
+                },
+              },
+            }
+          : {}),
+      },
+    )
+
+    // Keep ShipmentModel tracking fields aligned with manual admin updates
+    await ShipmentModel.updateOne(
+      { orderNumber },
+      {
         $set: {
-          ...(parsed.data.paymentStatus ? { paymentStatus: parsed.data.paymentStatus } : {}),
           courierName: parsed.data.courierName,
           awbCode: parsed.data.awbCode,
           trackingUrl: parsed.data.trackingUrl,
-          ...(parsed.data.substitutionNote
-            ? {
-                'substitutionRecord.note': parsed.data.substitutionNote,
-                'substitutionRecord.requested': true,
-                'substitutionRecord.updatedAt': new Date(),
-              }
-            : {}),
         },
       },
     )
+
+    await logAdminAction({
+      action: 'order.fulfillment_update',
+      entityType: 'order',
+      entityId: orderNumber,
+      summary: `Updated fulfillment for order #${orderNumber}${parsed.data.awbCode ? ` (AWB ${parsed.data.awbCode})` : ''}`,
+    })
     return { ok: true, message: 'Order payment & fulfillment updated.' }
   } catch (error) {
     console.error('[admin] setOrderFulfillment error:', error)
@@ -533,6 +589,9 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
     await connectToDatabase()
     const order = await OrderModel.findOne({ orderNumber }).select('status paymentStatus').lean()
     if (!order) return { ok: false, message: 'Order not found.' }
+    if (order.status === 'cancelled' || order.status === 'refunded') {
+      return { ok: false, message: `Cannot mark a ${order.status} order as paid.` }
+    }
     if (order.paymentStatus === 'paid') {
       return { ok: true, message: `Order #${orderNumber} is already paid.` }
     }

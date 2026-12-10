@@ -147,7 +147,9 @@ export async function updateOrderStatus(orderNumber: string, status: string): Pr
   const res = await setOrderStatus(orderNumber, status)
   if (res.ok) {
     revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/shipments')
     revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
   }
   return res
 }
@@ -240,6 +242,8 @@ export async function updateOrderFulfillment(formData: FormData): Promise<Action
   })
   if (res.ok) {
     revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/shipments')
+    revalidatePath('/admin/dashboard')
     revalidatePath('/account')
   }
   return res
@@ -482,7 +486,10 @@ export async function deleteReviewAction(reviewId: string): Promise<ActionResult
   if (unauth) return unauth
   try {
     await deleteReviewAdmin(reviewId, await getAdminIp())
+    updateTag(CATALOG_CACHE_TAGS.products)
     revalidatePath('/admin/dashboard/reviews')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/product/[slug]', 'page')
     return { ok: true, message: 'Review deleted.' }
   } catch (error) {
     return { ok: false, message: errMsg(error, 'Failed to delete review.') }

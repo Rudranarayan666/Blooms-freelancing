@@ -1,7 +1,7 @@
 import { Pencil, Gift } from 'lucide-react'
 import { requireAdminSession } from '@/backend/auth/admin-auth'
 import { getAllHamperConfigsAdmin } from '@/backend/admin/admin-operations-service'
-import { getProducts } from '@/backend/catalog/catalog-service'
+import { getAllProductsForAdmin } from '@/backend/catalog/catalog-service'
 import { PageHeader } from '@/frontend/features/admin/components/page-header'
 import { HamperConfigForm } from '@/frontend/features/admin/components/hamper-config-form'
 import { DeleteButton } from '@/frontend/features/admin/components/delete-button'
@@ -11,7 +11,7 @@ export const dynamic = 'force-dynamic'
 
 export default async function HampersAdminPage() {
   await requireAdminSession()
-  const [configs, products] = await Promise.all([getAllHamperConfigsAdmin(), getProducts()])
+  const [configs, products] = await Promise.all([getAllHamperConfigsAdmin(), getAllProductsForAdmin()])
 
   return (
     <div className="space-y-6">

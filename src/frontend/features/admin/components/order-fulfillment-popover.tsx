@@ -80,7 +80,13 @@ export function OrderFulfillmentPopover({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) setPaymentStatus(order.paymentStatus ?? 'pending')
+      }}
+    >
       <DialogTrigger
         render={
           <button

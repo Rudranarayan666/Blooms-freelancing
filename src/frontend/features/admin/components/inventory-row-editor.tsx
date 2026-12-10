@@ -23,6 +23,8 @@ export function InventoryRowEditor({ product }: { product: Product }) {
   const [inStock, setInStock] = useState(product.inStock !== false)
 
   function handleSave() {
+    const nextInStock = trackInventory && Number(stockQuantity) === 0 ? false : inStock
+    if (nextInStock !== inStock) setInStock(nextInStock)
     startTransition(async () => {
       const res = await quickUpdateInventoryAction({
         slug: product.slug,
@@ -31,7 +33,7 @@ export function InventoryRowEditor({ product }: { product: Product }) {
         stockQuantity: Number(stockQuantity),
         lowStockThreshold: Number(lowStockThreshold),
         trackInventory,
-        inStock,
+        inStock: nextInStock,
       })
       if (res.ok) toast.success(res.message)
       else toast.error(res.message)
