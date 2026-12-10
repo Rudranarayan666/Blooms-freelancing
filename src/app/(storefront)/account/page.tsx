@@ -12,6 +12,7 @@ import { getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
 export const metadata: Metadata = {
   title: 'My Account & Orders — Bloom Blossom',
   description: 'View your Bloom Blossom orders, saved delivery addresses, and reorder past gifts.',
+  robots: { index: false, follow: false },
 }
 
 export const dynamic = 'force-dynamic'

@@ -64,3 +64,14 @@ export const RateLimitSchema = new Schema(
   { timestamps: false },
 )
 RateLimitSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+
+/* -------------------------- Revoked Tokens -------------------------- */
+
+export const RevokedTokenSchema = new Schema(
+  {
+    jti: { type: String, required: true, unique: true },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: false },
+)
+RevokedTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })

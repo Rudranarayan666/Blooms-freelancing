@@ -208,6 +208,7 @@ export const WebhookEventSchema = new Schema(
 )
 WebhookEventSchema.index({ provider: 1, eventId: 1 }, { unique: true })
 WebhookEventSchema.index({ createdAt: -1 })
+WebhookEventSchema.index({ processedAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60 })
 
 /* ---------------------------- Shipment ------------------------------ */
 

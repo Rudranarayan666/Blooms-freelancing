@@ -24,8 +24,8 @@ function sanitizeIpToken(raw: string | null | undefined): string | null {
 
 export function getClientIp(reqHeaders: Headers): string {
   return (
-    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
     sanitizeIpToken(reqHeaders.get('cf-connecting-ip')) ||
+    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
     sanitizeIpToken(reqHeaders.get('x-real-ip')) ||
     sanitizeIpToken(reqHeaders.get('x-forwarded-for')) ||
     '127.0.0.1'

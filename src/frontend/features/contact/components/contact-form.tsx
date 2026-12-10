@@ -12,7 +12,7 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [message, setMessage] = useState('')
-  const [agreedPrivacy, setAgreedPrivacy] = useState(true)
+  const [agreedPrivacy, setAgreedPrivacy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {

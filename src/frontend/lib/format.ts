@@ -35,3 +35,15 @@ export function isUnoptimizedImageSrc(src?: string): boolean {
   }
   return src.startsWith('http://')
 }
+
+/**
+ * Escapes CSV cells while neutralizing leading spreadsheet formula triggers
+ * (=, +, -, @, tab, carriage return) to prevent CSV formula injection.
+ */
+export function escapeCsvCell(value: string | number | undefined | null): string {
+  let s = String(value ?? '')
+  if (/^[\t\r=+\-@]/.test(s)) {
+    s = `'${s}`
+  }
+  return `"${s.replace(/"/g, '""')}"`
+}

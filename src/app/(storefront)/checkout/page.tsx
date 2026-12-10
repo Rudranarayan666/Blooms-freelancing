@@ -10,6 +10,7 @@ import { PageHero } from '@/frontend/components/shared/page-hero'
 
 export const metadata = {
   title: 'Prepaid Checkout — Bloom Blossom',
+  robots: { index: false, follow: false },
 }
 
 export const dynamic = 'force-dynamic'

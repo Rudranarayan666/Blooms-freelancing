@@ -11,6 +11,7 @@ type CachedToken = {
 }
 
 let cachedAuth: CachedToken | null = null
+let inflightAuth: Promise<string> | null = null
 
 export function clearShiprocketTokenCache() {
   cachedAuth = null
@@ -30,30 +31,44 @@ export async function authenticateShiprocket(forceRefresh = false): Promise<stri
   if (!forceRefresh && cachedAuth && cachedAuth.expiresAt > Date.now()) {
     return cachedAuth.token
   }
-
-  const { email, password } = getShiprocketCredentials()
-  const res = await fetch(`${SHIPROCKET_API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-    signal: AbortSignal.timeout(12_000),
-  })
-
-  const data = (await res.json().catch(() => null)) as { token?: string; message?: string } | null
-  if (!res.ok || !data?.token) {
-    throw new AppError(
-      data?.message || `Shiprocket authentication failed (${res.status})`,
-      res.status >= 500 ? 502 : 401,
-      'SHIPROCKET_AUTH_FAILED',
-    )
+  if (!forceRefresh && inflightAuth) {
+    return inflightAuth
   }
 
-  // Shiprocket tokens remain valid 10 days; refresh every 8 days proactively
-  cachedAuth = {
-    token: data.token,
-    expiresAt: Date.now() + 8 * 24 * 60 * 60 * 1000,
+  const authPromise = (async () => {
+    const { email, password } = getShiprocketCredentials()
+    const res = await fetch(`${SHIPROCKET_API_BASE}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+      signal: AbortSignal.timeout(12_000),
+    })
+
+    const data = (await res.json().catch(() => null)) as { token?: string; message?: string } | null
+    if (!res.ok || !data?.token) {
+      throw new AppError(
+        data?.message || `Shiprocket authentication failed (${res.status})`,
+        res.status >= 500 ? 502 : 401,
+        'SHIPROCKET_AUTH_FAILED',
+      )
+    }
+
+    // Shiprocket tokens remain valid 10 days; refresh every 8 days proactively
+    cachedAuth = {
+      token: data.token,
+      expiresAt: Date.now() + 8 * 24 * 60 * 60 * 1000,
+    }
+    return data.token
+  })()
+
+  inflightAuth = authPromise
+  try {
+    return await authPromise
+  } finally {
+    if (inflightAuth === authPromise) {
+      inflightAuth = null
+    }
   }
-  return data.token
 }
 
 async function shiprocketRequest<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {

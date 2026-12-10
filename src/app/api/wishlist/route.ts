@@ -1,5 +1,6 @@
 import { getCustomerSession } from '@/backend/auth/customer-auth'
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { wishlistSyncSchema } from '@/backend/validation/schemas'
 import {
@@ -9,10 +10,15 @@ import {
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`wishlist_get_${session.uid}_${ip}`, 60, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many wishlist requests.', 429, 'RATE_LIMITED')
   }
   try {
     const wishlist = await getCustomerWishlist(session.uid)
@@ -30,6 +36,11 @@ export async function PUT(req: Request) {
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`wishlist_put_${session.uid}_${ip}`, 40, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many wishlist updates.', 429, 'RATE_LIMITED')
   }
 
   const bodyResult = await readBoundedJson(req, 32 * 1024)

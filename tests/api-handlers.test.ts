@@ -12,6 +12,7 @@ import { POST as uploadPost } from '../src/app/api/upload/route'
 import { POST as razorpayWebhookPost } from '../src/app/api/webhooks/razorpay/route'
 import { POST as shiprocketWebhookPost } from '../src/app/api/webhooks/shiprocket/route'
 import { POST as contactPost } from '../src/app/api/contact/route'
+import { POST as reconcilePost } from '../src/app/api/internal/reconcile-payments/route'
 
 test('public API route handlers work cleanly in offline seed preview mode', async () => {
   const prevUri = process.env.MONGODB_URI
@@ -180,6 +181,46 @@ test('mutation and webhook handlers enforce origin and signature security', asyn
     )
     assert.equal(srBad.status, 401)
   } finally {
+    if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+  }
+})
+
+test('internal reconcile-payments endpoint enforces CRON_SECRET and skips safely when DB disabled', async () => {
+  const prevCron = process.env.CRON_SECRET
+  const prevUri = process.env.MONGODB_URI
+  delete process.env.CRON_SECRET
+  process.env.MONGODB_URI = ''
+
+  try {
+    const unconfigured = await reconcilePost(
+      new Request('http://localhost/api/internal/reconcile-payments', { method: 'POST' }),
+    )
+    assert.equal(unconfigured.status, 503)
+
+    process.env.CRON_SECRET = 'cron-secret-test-value-12345'
+
+    const badAuth = await reconcilePost(
+      new Request('http://localhost/api/internal/reconcile-payments', {
+        method: 'POST',
+        headers: { authorization: 'Bearer wrong-token' },
+      }),
+    )
+    assert.equal(badAuth.status, 401)
+
+    const validOffline = await reconcilePost(
+      new Request('http://localhost/api/internal/reconcile-payments', {
+        method: 'POST',
+        headers: { authorization: 'Bearer cron-secret-test-value-12345' },
+      }),
+    )
+    assert.equal(validOffline.status, 200)
+    const body = await validOffline.json()
+    assert.equal(body.ok, true)
+    assert.equal(body.dbEnabled, false)
+    assert.equal(body.scanned, 0)
+  } finally {
+    if (prevCron !== undefined) process.env.CRON_SECRET = prevCron
+    else delete process.env.CRON_SECRET
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
   }
 })

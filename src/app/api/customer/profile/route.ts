@@ -1,15 +1,21 @@
 import { getCustomerSession } from '@/backend/auth/customer-auth'
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { customerProfileUpdateSchema } from '@/backend/validation/schemas'
 import { getCustomerProfile, updateCustomerProfile } from '@/backend/customers/customer-service'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`customer_profile_get_${session.uid}_${ip}`, 60, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many profile requests.', 429, 'RATE_LIMITED')
   }
   try {
     const profile = await getCustomerProfile(session.uid, session.phone)
@@ -27,6 +33,11 @@ export async function PATCH(req: Request) {
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`customer_profile_patch_${session.uid}_${ip}`, 20, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many profile update requests.', 429, 'RATE_LIMITED')
   }
 
   const bodyResult = await readBoundedJson(req, 16 * 1024)

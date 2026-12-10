@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -109,12 +110,105 @@ function readSubPref(): SubstitutionPreference {
   }
 }
 
+function syncCartToServer(
+  items: CartItem[],
+  giftNote: string,
+  substitutionPreference: SubstitutionPreference,
+) {
+  void fetch('/api/cart', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({
+      items: items.map((i) => ({ slug: i.slug, qty: Math.min(50, Math.max(1, i.qty)) })),
+      giftNote,
+      substitutionPreference,
+    }),
+  }).catch(() => {})
+}
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const items = useSyncExternalStore(subscribeCart, readCartSnapshot, () => EMPTY_CART)
   const [isOpen, setIsOpen] = useState(false)
   const [giftNote, setGiftNoteState] = useState<string>(readGiftNote)
   const [substitutionPreference, setSubPrefState] =
     useState<SubstitutionPreference>(readSubPref)
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      try {
+        const res = await fetch('/api/cart', { credentials: 'same-origin' })
+        if (!active || !res.ok) return
+        const payload = (await res.json()) as {
+          ok?: boolean
+          cart?: {
+            items?: Array<{ slug: string; qty: number }>
+            giftNote?: string
+            substitutionPreference?: SubstitutionPreference
+            hydrated?: Array<{
+              slug: string
+              name: string
+              price: number
+              originalPrice?: number
+              images?: string[]
+            }>
+          }
+        }
+        const remote = payload?.cart
+        if (!remote) return
+        const bySlug = new Map((remote.hydrated ?? []).map((p) => [p.slug, p]))
+        const serverItems: CartItem[] = (remote.items ?? [])
+          .map((entry): CartItem | null => {
+            const p = bySlug.get(entry.slug)
+            if (!p) return null
+            return {
+              slug: p.slug,
+              name: p.name,
+              price: p.price,
+              ...(p.originalPrice !== undefined ? { originalPrice: p.originalPrice } : {}),
+              image: p.images?.[0] || '',
+              qty: entry.qty,
+            }
+          })
+          .filter((entry): entry is CartItem => entry !== null)
+
+        const local = readCartSnapshot()
+        if (local.length === 0 && serverItems.length > 0) {
+          writeCart(serverItems)
+        } else if (local.length > 0 && serverItems.length === 0) {
+          syncCartToServer(local, readGiftNote(), readSubPref())
+        }
+
+        if (remote.giftNote && !readGiftNote()) {
+          setGiftNoteState(remote.giftNote)
+          try {
+            localStorage.setItem(NOTE_STORAGE_KEY, remote.giftNote)
+          } catch {
+            // ignore
+          }
+        }
+        if (
+          remote.substitutionPreference &&
+          remote.substitutionPreference !== readSubPref() &&
+          typeof window !== 'undefined' &&
+          !localStorage.getItem(SUB_STORAGE_KEY)
+        ) {
+          setSubPrefState(remote.substitutionPreference)
+          try {
+            localStorage.setItem(SUB_STORAGE_KEY, remote.substitutionPreference)
+          } catch {
+            // ignore
+          }
+        }
+      } catch {
+        // Ignore silent sync failures for unauthenticated/offline sessions
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const setGiftNote = useCallback((note: string) => {
     setGiftNoteState(note)
@@ -124,6 +218,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
+    syncCartToServer(readCartSnapshot(), note, readSubPref())
   }, [])
 
   const setSubstitutionPreference = useCallback((pref: SubstitutionPreference) => {
@@ -133,6 +228,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
+    syncCartToServer(readCartSnapshot(), readGiftNote(), pref)
   }, [])
 
   const addItem = useCallback((item: Omit<CartItem, 'qty'>, qty = 1) => {
@@ -153,12 +249,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
         )
       : [...prev, { ...item, qty }]
     writeCart(next)
+    syncCartToServer(next, readGiftNote(), readSubPref())
     setIsOpen(true)
   }, [])
 
   const removeItem = useCallback((slug: string) => {
     const next = readCartSnapshot().filter((i) => i.slug !== slug)
     writeCart(next)
+    syncCartToServer(next, readGiftNote(), readSubPref())
   }, [])
 
   const setQty = useCallback((slug: string, qty: number) => {
@@ -169,6 +267,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         ? prev.filter((i) => i.slug !== slug)
         : prev.map((i) => (i.slug === slug ? { ...i, qty: bounded } : i))
     writeCart(next)
+    syncCartToServer(next, readGiftNote(), readSubPref())
   }, [])
 
   const syncPrices = useCallback(
@@ -207,8 +306,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => {
     writeCart(EMPTY_CART)
-    setGiftNote('')
-  }, [setGiftNote])
+    setGiftNoteState('')
+    try {
+      localStorage.removeItem(NOTE_STORAGE_KEY)
+    } catch {
+      // ignore
+    }
+    void fetch('/api/cart', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {})
+  }, [])
 
   const count = items.reduce((sum, i) => sum + i.qty, 0)
   const subtotal = items.reduce((sum, i) => sum + i.qty * i.price, 0)

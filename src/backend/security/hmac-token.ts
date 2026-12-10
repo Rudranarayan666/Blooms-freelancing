@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from 'crypto'
+import { createHmac, randomUUID, timingSafeEqual } from 'crypto'
 
 const warnedFallbacks = new Set<string>()
 
@@ -45,6 +45,7 @@ export function encodeSignedToken<T extends Record<string, unknown>>(
   const now = Date.now()
   const body = {
     ...claims,
+    jti: randomUUID(),
     iat: now,
     exp: now + maxAgeSeconds * 1000,
   }

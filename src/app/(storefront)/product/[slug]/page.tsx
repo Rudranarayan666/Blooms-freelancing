@@ -42,9 +42,20 @@ export async function generateMetadata({
   const { slug } = await params
   const product = await getProductBySlug(slug)
   if (!product) return { title: 'Product — Bloom Blossom' }
+  const title = product.seoTitle || `${product.name} — Bloom Blossom`
+  const description = product.seoDescription || product.description
+  const primaryImage = product.images?.[0]
   return {
-    title: product.seoTitle || `${product.name} — Bloom Blossom`,
-    description: product.seoDescription || product.description,
+    title,
+    description,
+    alternates: { canonical: `/product/${product.slug}` },
+    openGraph: {
+      title,
+      description,
+      type: 'website',
+      url: `/product/${product.slug}`,
+      ...(primaryImage ? { images: [{ url: primaryImage, alt: product.name }] } : {}),
+    },
   }
 }
 
@@ -320,6 +331,37 @@ export default async function ProductPage({
       {content.showFloatingWhatsApp !== false && (
         <FloatingWhatsApp phone={content.contactPhone} />
       )}
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            '@context': 'https://schema.org',
+            '@type': 'Product',
+            name: product.name,
+            description: product.seoDescription || product.description,
+            image: (product.images || []).slice(0, 6),
+            sku: product.sku || product.slug,
+            brand: { '@type': 'Brand', name: 'Bloom Blossom' },
+            offers: {
+              '@type': 'Offer',
+              priceCurrency: 'INR',
+              price: product.price,
+              availability: product.inStock
+                ? 'https://schema.org/InStock'
+                : 'https://schema.org/OutOfStock',
+            },
+            ...(reviewData.reviews.length > 0 && reviewData.average > 0
+              ? {
+                  aggregateRating: {
+                    '@type': 'AggregateRating',
+                    ratingValue: reviewData.average,
+                    reviewCount: reviewData.count || reviewData.reviews.length,
+                  },
+                }
+              : {}),
+          }).replace(/</g, '\\u003c'),
+        }}
+      />
     </>
   )
 }

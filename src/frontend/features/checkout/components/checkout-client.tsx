@@ -44,7 +44,7 @@ export function CheckoutClient({
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
   const [isVerified, setIsVerified] = useState(Boolean(session))
-  const [agreedTerms, setAgreedTerms] = useState(true)
+  const [agreedTerms, setAgreedTerms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState('')

@@ -26,7 +26,7 @@ export function AuthModal({
 }) {
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
-  const [agreedPolicy, setAgreedPolicy] = useState(true)
+  const [agreedPolicy, setAgreedPolicy] = useState(false)
   const [step, setStep] = useState<'phone' | 'otp'>('phone')
   const [loading, setLoading] = useState(false)
   const [cooldown, setCooldown] = useState(0)
@@ -112,7 +112,7 @@ export function AuthModal({
       }
       const recaptchaEl = document.getElementById('recaptcha-container')
       if (recaptchaEl) {
-        recaptchaEl.innerHTML = ''
+        recaptchaEl.replaceChildren()
         window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
           size: 'invisible',
         })

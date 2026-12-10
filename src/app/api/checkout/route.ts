@@ -9,7 +9,7 @@ import { isDbEnabled, isProduction } from '@/backend/config/env'
 
 export async function POST(req: Request) {
   try {
-    if (!isAllowedOrigin(req)) {
+    if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

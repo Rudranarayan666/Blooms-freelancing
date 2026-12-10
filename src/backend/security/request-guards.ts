@@ -4,7 +4,10 @@ import 'server-only'
  * Defense-in-depth same-origin check for browser-facing mutation routes.
  * Rejects explicit cross-site fetch metadata and mismatched Origin / Referer hosts.
  */
-export function isAllowedOrigin(req: Request): boolean {
+export function isAllowedOrigin(
+  req: Request,
+  options?: { requireExplicitOrigin?: boolean },
+): boolean {
   const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
   if (secFetchSite === 'cross-site') {
     return false
@@ -55,6 +58,9 @@ export function isAllowedOrigin(req: Request): boolean {
     }
   }
 
+  if (options?.requireExplicitOrigin) {
+    return false
+  }
   return true
 }
 

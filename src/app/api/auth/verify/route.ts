@@ -6,11 +6,11 @@ import { readBoundedJson } from '@/backend/security/request-guards'
 import { authVerifySchema, isAllowedOrigin } from '@/backend/validation/schemas'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { UserModel } from '@/backend/database/models'
+import { CartModel, OrderModel, UserModel, WishlistModel } from '@/backend/database/models'
 
 export async function POST(req: Request) {
   try {
-    if (!isAllowedOrigin(req)) {
+    if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
@@ -37,22 +37,60 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
 
     let profileName: string | undefined
-    if (isDbEnabled() && user.phone) {
-      try {
-        await connectToDatabase()
-        const doc = await UserModel.findOneAndUpdate(
+    if (isDbEnabled()) {
+      await connectToDatabase()
+      const existingByUid = await UserModel.findOne({ uid: user.uid })
+        .select('uid name phone isBlocked')
+        .lean<{ uid: string; name?: string; phone?: string; isBlocked?: boolean }>()
+
+      if (existingByUid) {
+        if (existingByUid.isBlocked) {
+          return NextResponse.json({ error: 'Account is currently restricted.' }, { status: 403 })
+        }
+        await UserModel.updateOne(
           { uid: user.uid },
           {
-            $set: { phone: user.phone },
-            $setOnInsert: { uid: user.uid, addresses: [] },
+            $set: {
+              ...(user.phone ? { phone: user.phone } : {}),
+              lastLoginAt: new Date(),
+            },
           },
-          { upsert: true, returnDocument: 'after' },
         )
-          .select('name')
-          .lean<{ name?: string }>()
-        if (doc?.name) profileName = doc.name
-      } catch (dbErr) {
-        console.warn('[auth] non-fatal UserModel upsert error:', dbErr)
+        if (existingByUid.name) profileName = existingByUid.name
+      } else if (user.phone) {
+        const existingByPhone = await UserModel.findOne({ phone: user.phone })
+          .select('uid name isBlocked')
+          .lean<{ uid: string; name?: string; isBlocked?: boolean }>()
+
+        if (existingByPhone) {
+          if (existingByPhone.isBlocked) {
+            return NextResponse.json({ error: 'Account is currently restricted.' }, { status: 403 })
+          }
+          const oldUid = existingByPhone.uid
+          await Promise.all([
+            UserModel.updateOne(
+              { phone: user.phone },
+              { $set: { uid: user.uid, lastLoginAt: new Date() } },
+            ),
+            CartModel.updateOne({ uid: oldUid }, { $set: { uid: user.uid } }),
+            WishlistModel.updateOne({ uid: oldUid }, { $set: { uid: user.uid } }),
+            OrderModel.updateMany({ 'customer.uid': oldUid }, { $set: { 'customer.uid': user.uid } }),
+          ])
+          if (existingByPhone.name) profileName = existingByPhone.name
+        } else {
+          await UserModel.create({
+            uid: user.uid,
+            phone: user.phone,
+            addresses: [],
+            lastLoginAt: new Date(),
+          })
+        }
+      } else {
+        await UserModel.create({
+          uid: user.uid,
+          addresses: [],
+          lastLoginAt: new Date(),
+        })
       }
     }
 

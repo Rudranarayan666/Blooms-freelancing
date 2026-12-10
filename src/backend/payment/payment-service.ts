@@ -338,6 +338,13 @@ export async function createRazorpayOrderForExistingOrder(params: {
   if (order.status === 'cancelled' || order.status === 'refunded') {
     throw new AppError(`Cannot pay for a ${order.status} order.`, 409, 'INVALID_ORDER_STATE')
   }
+  if (order.expiresAt && new Date(order.expiresAt).getTime() <= Date.now()) {
+    throw new AppError(
+      'Payment window for this reserved order has expired. Please place a fresh order.',
+      409,
+      'ORDER_EXPIRED',
+    )
+  }
 
   const totalAmount = order.totalAmount ?? order.subtotal
   const amountPaise = Math.round(totalAmount * 100)
@@ -377,6 +384,16 @@ export async function createRazorpayOrderForExistingOrder(params: {
           paymentMethod: 'razorpay',
           razorpayOrderId: rzpOrder.id,
           expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+        },
+      },
+    ),
+    PaymentModel.updateMany(
+      { orderNumber: order.orderNumber, status: 'created', razorpayOrderId: { $ne: rzpOrder.id } },
+      {
+        $set: {
+          status: 'failed',
+          failureCode: 'SUPERSEDED',
+          failureReason: 'Superseded by newer payment order retry',
         },
       },
     ),
@@ -582,7 +599,7 @@ export async function processRazorpayWebhook(params: {
 
   await connectToDatabase()
 
-  // Atomic deduplication gate
+  // Atomic deduplication gate (permits re-trying a previously 'failed' event)
   try {
     await WebhookEventModel.create({
       provider: 'razorpay',
@@ -595,9 +612,16 @@ export async function processRazorpayWebhook(params: {
   } catch (err: unknown) {
     const code = (err as { code?: number } | null)?.code
     if (code === 11000) {
-      return { duplicate: true, eventType, handled: false }
+      const reclaimed = await WebhookEventModel.findOneAndUpdate(
+        { provider: 'razorpay', eventId, status: 'failed' },
+        { $set: { status: 'processed', error: '', processedAt: new Date() } },
+      ).lean()
+      if (!reclaimed) {
+        return { duplicate: true, eventType, handled: false }
+      }
+    } else {
+      throw err
     }
-    throw err
   }
 
   try {

@@ -12,7 +12,7 @@ import {
   Search,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import { formatPrice } from '@/frontend/lib/format'
+import { escapeCsvCell, formatPrice } from '@/frontend/lib/format'
 import { whatsappLink } from '@/shared/config/site'
 import { ORDER_STATUSES, type Order } from '@/shared/types/order'
 import { deleteOrder, markOrderPaid } from '@/app/admin/dashboard/actions'
@@ -45,10 +45,7 @@ const STATUS_LABELS: Record<string, string> = {
   'sent-via-whatsapp': 'Sent via WhatsApp',
 }
 
-function escapeCsvCell(value: string | number | undefined | null): string {
-  const s = String(value ?? '')
-  return `"${s.replace(/"/g, '""')}"`
-}
+const ORDERS_PAGE_SIZE = 25
 
 export function OrdersAdminClient({
   orders,
@@ -62,6 +59,7 @@ export function OrdersAdminClient({
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [paymentFilter, setPaymentFilter] = useState<string>('all')
+  const [page, setPage] = useState(1)
   const [slipOrder, setSlipOrder] = useState<Order | null>(null)
   const [busyOrder, setBusyOrder] = useState<string | null>(null)
   const [, startTransition] = useTransition()
@@ -92,6 +90,14 @@ export function OrdersAdminClient({
       return true
     })
   }, [orders, query, statusFilter, paymentFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / ORDERS_PAGE_SIZE))
+  const currentPage = Math.min(page, totalPages)
+  const paginatedOrders = useMemo(
+    () =>
+      filtered.slice((currentPage - 1) * ORDERS_PAGE_SIZE, currentPage * ORDERS_PAGE_SIZE),
+    [filtered, currentPage],
+  )
 
   function handleMarkPaid(orderNumber: string) {
     setBusyOrder(orderNumber)
@@ -201,14 +207,20 @@ export function OrdersAdminClient({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setPage(1)
+              }}
               placeholder="Search order #, customer name, phone, city, or item..."
               className="pl-9"
             />
           </div>
           <select
             value={paymentFilter}
-            onChange={(e) => setPaymentFilter(e.target.value)}
+            onChange={(e) => {
+              setPaymentFilter(e.target.value)
+              setPage(1)
+            }}
             aria-label="Filter by payment status"
             className="h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground"
           >
@@ -229,7 +241,10 @@ export function OrdersAdminClient({
             <button
               key={st}
               type="button"
-              onClick={() => setStatusFilter(st)}
+              onClick={() => {
+                setStatusFilter(st)
+                setPage(1)
+              }}
               className={cn(
                 'rounded-full border px-3 py-1 font-medium transition-colors',
                 statusFilter === st
@@ -256,7 +271,7 @@ export function OrdersAdminClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filtered.map((o) => {
+              {paginatedOrders.map((o) => {
                 const customerWhatsappMsg = `Hi ${o.customer.name || 'there'}, this is Bloom Blossom regarding your order #${o.orderNumber}.`
                 const isPaid = o.paymentStatus === 'paid'
                 const isBusy = busyOrder === o.orderNumber
@@ -402,6 +417,37 @@ export function OrdersAdminClient({
             </tbody>
           </table>
         </div>
+        {filtered.length > ORDERS_PAGE_SIZE && (
+          <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
+            <span>
+              Showing {(currentPage - 1) * ORDERS_PAGE_SIZE + 1}–
+              {Math.min(currentPage * ORDERS_PAGE_SIZE, filtered.length)} of {filtered.length} orders
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </Button>
+              <span className="tabular-nums font-medium text-foreground">
+                Page {currentPage} of {totalPages}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Order Packing Slip Modal */}

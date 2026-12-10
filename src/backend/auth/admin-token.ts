@@ -7,8 +7,9 @@ import {
 export const ADMIN_COOKIE_NAME = 'bb_admin'
 export const ADMIN_SESSION_MAX_AGE = 60 * 60 * 24 // 24 hours
 
-type AdminTokenPayload = {
+export type AdminTokenPayload = {
   role: 'admin'
+  jti?: string
   iat: number
   exp: number
 }
@@ -25,7 +26,11 @@ export function encodeAdminToken(): string {
   return encodeSignedToken('admin', { role: 'admin' }, ADMIN_SESSION_MAX_AGE, getSecret())
 }
 
-export function verifyAdminToken(token: string | undefined): boolean {
+export function parseAdminToken(token: string | undefined): AdminTokenPayload | null {
   const parsed = verifySignedToken<AdminTokenPayload>(token, 'admin', getSecret())
-  return parsed?.role === 'admin'
+  return parsed?.role === 'admin' ? parsed : null
+}
+
+export function verifyAdminToken(token: string | undefined): boolean {
+  return parseAdminToken(token) !== null
 }

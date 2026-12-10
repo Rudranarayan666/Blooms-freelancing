@@ -4,6 +4,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -75,9 +76,68 @@ function subscribeWishlist(cb: () => void) {
   }
 }
 
+function syncWishlistToServer(items: WishlistItem[]) {
+  void fetch('/api/wishlist', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify({ slugs: items.map((i) => i.slug) }),
+  }).catch(() => {})
+}
+
 export function WishlistProvider({ children }: { children: ReactNode }) {
   const items = useSyncExternalStore(subscribeWishlist, readWishlist, () => EMPTY_LIST)
   const [isOpen, setIsOpen] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    ;(async () => {
+      try {
+        const res = await fetch('/api/wishlist', { credentials: 'same-origin' })
+        if (!active || !res.ok) return
+        const payload = (await res.json()) as {
+          ok?: boolean
+          wishlist?: {
+            slugs?: string[]
+            products?: Array<{
+              slug: string
+              name: string
+              price: number
+              originalPrice?: number
+              images?: string[]
+            }>
+          }
+        }
+        const products = payload?.wishlist?.products ?? []
+        const serverItems: WishlistItem[] = products.map((p) => ({
+          slug: p.slug,
+          name: p.name,
+          price: p.price,
+          originalPrice: p.originalPrice,
+          image: p.images?.[0] || '',
+        }))
+        const local = readWishlist()
+        if (local.length === 0 && serverItems.length > 0) {
+          writeWishlist(serverItems)
+        } else if (local.length > 0) {
+          const seen = new Set(local.map((i) => i.slug))
+          const serverSlugs = new Set(serverItems.map((i) => i.slug))
+          const merged = [...local, ...serverItems.filter((i) => !seen.has(i.slug))]
+          if (merged.length !== local.length) {
+            writeWishlist(merged)
+          }
+          if (merged.some((i) => !serverSlugs.has(i.slug))) {
+            syncWishlistToServer(merged)
+          }
+        }
+      } catch {
+        // Ignore silent sync failures for unauthenticated/offline sessions
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [])
 
   const has = useCallback(
     (slug: string) => items.some((i) => i.slug === slug),
@@ -89,10 +149,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     const exists = prev.some((i) => i.slug === item.slug)
     const next = exists ? prev.filter((i) => i.slug !== item.slug) : [item, ...prev]
     writeWishlist(next)
+    syncWishlistToServer(next)
   }, [])
 
   const remove = useCallback((slug: string) => {
-    writeWishlist(readWishlist().filter((i) => i.slug !== slug))
+    const next = readWishlist().filter((i) => i.slug !== slug)
+    writeWishlist(next)
+    syncWishlistToServer(next)
   }, [])
 
   return (

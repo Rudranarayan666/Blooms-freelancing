@@ -23,6 +23,7 @@ import {
 import {
   AdminAuditLogSchema,
   RateLimitSchema,
+  RevokedTokenSchema,
   SiteContentSchema,
   SiteSettingsSchema,
 } from './schemas/operations'
@@ -48,6 +49,7 @@ export type SiteContentDoc = InferSchemaType<typeof SiteContentSchema>
 export type SiteSettingsDoc = InferSchemaType<typeof SiteSettingsSchema>
 export type AdminAuditLogDoc = InferSchemaType<typeof AdminAuditLogSchema>
 export type RateLimitDoc = InferSchemaType<typeof RateLimitSchema>
+export type RevokedTokenDoc = InferSchemaType<typeof RevokedTokenSchema>
 
 export const CategoryModel: Model<CategoryDoc> =
   mongoose.models.Category || mongoose.model('Category', CategorySchema)
@@ -103,3 +105,6 @@ export const AdminAuditLogModel: Model<AdminAuditLogDoc> =
 
 export const RateLimitModel: Model<RateLimitDoc> =
   mongoose.models.RateLimit || mongoose.model('RateLimit', RateLimitSchema)
+
+export const RevokedTokenModel: Model<RevokedTokenDoc> =
+  mongoose.models.RevokedToken || mongoose.model('RevokedToken', RevokedTokenSchema)

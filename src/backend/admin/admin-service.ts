@@ -2,7 +2,7 @@ import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { CategoryModel, PaymentModel, ProductModel, ShipmentModel, SiteContentModel } from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'
-import { uploadImage } from '@/backend/media/cloudinary'
+import { deleteCloudinaryAssets, extractCloudinaryPublicId, uploadImage } from '@/backend/media/cloudinary'
 import { seedDatabase } from '@/backend/database/seed/seed-service'
 import { isSafeImageSource, orderFulfillmentSchema, orderStatusSchema } from '@/backend/validation/schemas'
 import { defaultSiteContent } from '@/backend/database/seed/catalog-data'
@@ -107,6 +107,9 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
     const images = await Promise.all(
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
+    const imagePublicIds = images
+      .map(extractCloudinaryPublicId)
+      .filter((id): id is string => Boolean(id))
 
     const slug = originalSlug || (customSlugRaw ? slugify(customSlugRaw) : slugify(name))
     if (!slug) {
@@ -133,7 +136,7 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       categories,
       seoTitle,
       seoDescription,
-      ...(images.length ? { images } : {}),
+      ...(images.length ? { images, imagePublicIds } : {}),
       active,
     }
     if (originalPrice !== undefined) setFields.originalPrice = originalPrice
@@ -171,7 +174,21 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
   if (disabled) return disabled
   try {
     await connectToDatabase()
+    const existing = await ProductModel.findOne({ slug })
+      .select({ images: 1, imagePublicIds: 1 })
+      .lean()
     await ProductModel.deleteOne({ slug })
+    if (existing) {
+      const publicIds = [
+        ...(Array.isArray(existing.imagePublicIds) ? existing.imagePublicIds : []),
+        ...(Array.isArray(existing.images)
+          ? existing.images
+              .map(extractCloudinaryPublicId)
+              .filter((id): id is string => Boolean(id))
+          : []),
+      ]
+      await deleteCloudinaryAssets(publicIds)
+    }
     await logAdminAction({
       action: 'product.delete',
       entityType: 'product',

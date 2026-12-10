@@ -139,6 +139,30 @@ export async function uploadImage(dataUrl: string, folder = 'bloom-blossom'): Pr
   return result.secure_url
 }
 
+export function extractCloudinaryPublicId(url: string): string | null {
+  try {
+    const parsed = new URL(url.trim())
+    if (parsed.hostname !== 'res.cloudinary.com') return null
+    const marker = '/image/upload/'
+    const idx = parsed.pathname.indexOf(marker)
+    if (idx === -1) return null
+    let rest = parsed.pathname.slice(idx + marker.length).replace(/^\/+/, '')
+    if (!rest) return null
+    const segments = rest.split('/').filter(Boolean)
+    const versionIdx = segments.findIndex((seg) => /^v\d+$/.test(seg))
+    const idSegments =
+      versionIdx >= 0
+        ? segments.slice(versionIdx + 1)
+        : segments.filter((seg, i) => !(i === 0 && seg.includes(',')))
+    if (idSegments.length === 0) return null
+    rest = idSegments.join('/')
+    const withoutExt = rest.replace(/\.[a-z0-9]+$/i, '')
+    return withoutExt ? decodeURIComponent(withoutExt) : null
+  } catch {
+    return null
+  }
+}
+
 export async function deleteCloudinaryAssets(publicIds: string[]): Promise<void> {
   const cleanIds = Array.from(new Set(publicIds.map((id) => id.trim()).filter(Boolean)))
   if (cleanIds.length === 0 || !ensureConfigured()) return

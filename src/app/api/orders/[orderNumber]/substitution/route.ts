@@ -1,5 +1,6 @@
 import { getCustomerSession } from '@/backend/auth/customer-auth'
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { substitutionApprovalSchema } from '@/backend/validation/schemas'
 import { updateCustomerSubstitutionResponse } from '@/backend/customers/customer-service'
@@ -16,6 +17,11 @@ export async function POST(
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`substitution_${session.uid}_${ip}`, 20, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many substitution requests.', 429, 'RATE_LIMITED')
   }
 
   const bodyResult = await readBoundedJson(req, 8 * 1024)

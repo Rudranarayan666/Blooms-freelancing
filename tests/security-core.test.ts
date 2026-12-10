@@ -4,6 +4,8 @@ import { encodeAdminToken, verifyAdminToken } from '../src/backend/auth/admin-to
 import { encodeSignedToken, verifySignedToken } from '../src/backend/security/hmac-token'
 import { getClientIp, rateLimit } from '../src/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '../src/backend/security/request-guards'
+import { extractCloudinaryPublicId } from '../src/backend/media/cloudinary'
+import { escapeCsvCell } from '../src/frontend/lib/format'
 
 test('admin token signs, verifies, and rejects tampering', () => {
   const token = encodeAdminToken()
@@ -118,4 +120,68 @@ test('readBoundedJson rejects oversized and invalid bodies', async () => {
   const goodRes = await readBoundedJson<{ hello: string }>(goodReq, 1024)
   assert.equal(goodRes.ok, true)
   if (goodRes.ok) assert.equal(goodRes.data.hello, 'world')
+})
+
+test('signed token embeds unique jti and getClientIp prioritizes cf-connecting-ip', () => {
+  const secret = 'test-secret-jti-check'
+  const token1 = encodeSignedToken('customer', { uid: 'u1' }, 60, secret)
+  const token2 = encodeSignedToken('customer', { uid: 'u1' }, 60, secret)
+  const claims1 = verifySignedToken<{ uid: string; exp: number; jti?: string }>(token1, 'customer', secret)
+  const claims2 = verifySignedToken<{ uid: string; exp: number; jti?: string }>(token2, 'customer', secret)
+  assert.ok(claims1?.jti && claims1.jti.length >= 16)
+  assert.notEqual(claims1?.jti, claims2?.jti)
+
+  const ipHeaders = new Headers({
+    'cf-connecting-ip': '203.0.113.10',
+    'x-vercel-forwarded-for': '198.51.100.2',
+    'x-forwarded-for': '192.0.2.5',
+  })
+  assert.equal(getClientIp(ipHeaders), '203.0.113.10')
+})
+
+test('isAllowedOrigin with requireExplicitOrigin blocks missing Origin and Referer headers', () => {
+  const noOriginReq = new Request('https://bloomblossom.in/api/checkout', {
+    method: 'POST',
+    headers: {
+      host: 'bloomblossom.in',
+      'sec-fetch-site': 'same-origin',
+    },
+  })
+  assert.equal(isAllowedOrigin(noOriginReq), true)
+  assert.equal(isAllowedOrigin(noOriginReq, { requireExplicitOrigin: true }), false)
+
+  const explicitSameOriginReq = new Request('https://bloomblossom.in/api/checkout', {
+    method: 'POST',
+    headers: {
+      host: 'bloomblossom.in',
+      origin: 'https://bloomblossom.in',
+    },
+  })
+  assert.equal(isAllowedOrigin(explicitSameOriginReq, { requireExplicitOrigin: true }), true)
+})
+
+test('escapeCsvCell neutralizes spreadsheet formula injection', () => {
+  assert.equal(escapeCsvCell('=CMD|"/C calc"!A0'), `"'=CMD|""/C calc""!A0"`)
+  assert.equal(escapeCsvCell('+1+1'), `"' +1+1"`.replace("' +", "'+"))
+  assert.equal(escapeCsvCell('-2+3'), `"'-2+3"`)
+  assert.equal(escapeCsvCell('@SUM(A1:A2)'), `"'@SUM(A1:A2)"`)
+  assert.equal(escapeCsvCell('\tcmd'), `"'\tcmd"`)
+  assert.equal(escapeCsvCell('Rose Bouquet'), `"Rose Bouquet"`)
+})
+
+test('extractCloudinaryPublicId parses Cloudinary URLs and ignores external origins', () => {
+  assert.equal(
+    extractCloudinaryPublicId(
+      'https://res.cloudinary.com/demo/image/upload/v1700000000/bloom-blossom/products/bouquet-1.webp',
+    ),
+    'bloom-blossom/products/bouquet-1',
+  )
+  assert.equal(
+    extractCloudinaryPublicId(
+      'https://res.cloudinary.com/demo/image/upload/c_limit,w_1400/bloom-blossom/cat/rose.png',
+    ),
+    'bloom-blossom/cat/rose',
+  )
+  assert.equal(extractCloudinaryPublicId('https://example.com/images/rose.jpg'), null)
+  assert.equal(extractCloudinaryPublicId('/images/local.jpg'), null)
 })
