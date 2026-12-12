@@ -12,6 +12,7 @@ import {
   ProductModel,
   RateLimitModel,
   ReviewModel,
+  RevokedSubjectModel,
   RevokedTokenModel,
   ShipmentModel,
   SiteContentModel,
@@ -73,6 +74,7 @@ const ALL_MODELS: IndexableModel[] = [
   AdminAuditLogModel,
   RateLimitModel,
   RevokedTokenModel,
+  RevokedSubjectModel,
 ]
 
 type CriticalIndex = {

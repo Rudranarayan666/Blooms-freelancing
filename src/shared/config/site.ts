@@ -68,3 +68,16 @@ export function safeGoogleMapsEmbedUrl(raw?: string): string {
   }
   return site.mapEmbedUrl
 }
+
+/**
+ * Ensures external anchor targets use explicit https:// protocol, blocking javascript: or data: URIs.
+ */
+export function safeExternalHttpsUrl(raw: string | null | undefined, fallback: string): string {
+  if (!raw) return fallback
+  try {
+    const parsed = new URL(raw.trim())
+    return parsed.protocol === 'https:' ? parsed.toString() : fallback
+  } catch {
+    return fallback
+  }
+}

@@ -149,6 +149,7 @@ export async function evaluateCouponForCustomer(params: {
   }
 
   if (params.uid && typeof coupon.perCustomerLimit === 'number') {
+    const now = new Date()
     const usedByUser = await OrderModel.countDocuments({
       'customer.uid': params.uid,
       couponCode: rawCode,
@@ -159,6 +160,11 @@ export async function evaluateCouponForCustomer(params: {
           status: {
             $in: ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'],
           },
+        },
+        {
+          status: 'pending',
+          paymentStatus: 'pending',
+          expiresAt: { $gt: now },
         },
       ],
     })
@@ -191,11 +197,16 @@ export async function evaluateCouponForCustomer(params: {
 export async function incrementCouponUsage(code: string) {
   if (!code || !isDbEnabled()) return
   await connectToDatabase()
+  const now = new Date()
   const updated = await CouponModel.findOneAndUpdate(
     {
       code: code.toUpperCase(),
       active: true,
-      $or: [{ usageLimit: { $exists: false } }, { usageLimit: null }, { $expr: { $lt: ['$usedCount', '$usageLimit'] } }],
+      $and: [
+        { $or: [{ validFrom: { $exists: false } }, { validFrom: null }, { validFrom: { $lte: now } }] },
+        { $or: [{ validUntil: { $exists: false } }, { validUntil: null }, { validUntil: { $gte: now } }] },
+        { $or: [{ usageLimit: { $exists: false } }, { usageLimit: null }, { $expr: { $lt: ['$usedCount', '$usageLimit'] } }] },
+      ],
     },
     { $inc: { usedCount: 1 } },
     { returnDocument: 'after' },

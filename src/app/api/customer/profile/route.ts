@@ -27,7 +27,7 @@ export async function GET(req: Request) {
 }
 
 export async function PATCH(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()

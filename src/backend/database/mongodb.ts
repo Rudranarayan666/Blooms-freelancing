@@ -38,6 +38,9 @@ export async function connectToDatabase() {
     if (!cache.promise) {
       cache.promise = mongoose.connect(uri, {
         bufferCommands: false,
+        maxPoolSize: 15,
+        minPoolSize: 1,
+        maxIdleTimeMS: 60_000,
         serverSelectionTimeoutMS: 8000,
         socketTimeoutMS: 20000,
       })

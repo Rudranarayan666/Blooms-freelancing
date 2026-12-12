@@ -30,15 +30,46 @@ test('signed token rejects expired tokens and wrong prefix', () => {
   assert.equal(verifySignedToken(valid, 'admin', secret), null)
 })
 
-test('getClientIp extracts valid client IP and rejects spoofed junk', () => {
-  const h1 = new Headers({ 'x-vercel-forwarded-for': '203.0.113.5, 10.0.0.1' })
-  assert.equal(getClientIp(h1), '203.0.113.5')
+test('getClientIp ignores untrusted proxy headers and extracts valid trusted proxy IPs', () => {
+  const prevVercel = process.env.VERCEL
+  const prevVercelEnv = process.env.VERCEL_ENV
+  const prevTrustReal = process.env.TRUST_X_REAL_IP
+  const prevCf = process.env.CLOUDFLARE_PROXY_ENABLED
+  delete process.env.VERCEL
+  delete process.env.VERCEL_ENV
+  delete process.env.TRUST_X_REAL_IP
+  delete process.env.CLOUDFLARE_PROXY_ENABLED
 
-  const h2 = new Headers({ 'x-forwarded-for': 'not-an-ip!!;drop', 'x-real-ip': '198.51.100.9' })
-  assert.equal(getClientIp(h2), '198.51.100.9')
+  try {
+    // Untrusted proxy headers must not override rightmost X-Forwarded-For or fallback
+    const spoofAttempt = new Headers({
+      'cf-connecting-ip': '1.2.3.4',
+      'x-vercel-forwarded-for': '203.0.113.5',
+      'x-real-ip': '198.51.100.9',
+      'x-forwarded-for': 'not-an-ip!!;drop',
+    })
+    assert.equal(getClientIp(spoofAttempt), '127.0.0.1')
 
-  const h3 = new Headers()
-  assert.equal(getClientIp(h3), '127.0.0.1')
+    process.env.VERCEL = '1'
+    const hVercel = new Headers({ 'x-vercel-forwarded-for': '203.0.113.5, 10.0.0.1' })
+    assert.equal(getClientIp(hVercel), '203.0.113.5')
+    delete process.env.VERCEL
+
+    process.env.TRUST_X_REAL_IP = 'true'
+    const hReal = new Headers({ 'x-forwarded-for': 'not-an-ip!!;drop', 'x-real-ip': '198.51.100.9' })
+    assert.equal(getClientIp(hReal), '198.51.100.9')
+
+    assert.equal(getClientIp(new Headers()), '127.0.0.1')
+  } finally {
+    if (prevVercel !== undefined) process.env.VERCEL = prevVercel
+    else delete process.env.VERCEL
+    if (prevVercelEnv !== undefined) process.env.VERCEL_ENV = prevVercelEnv
+    else delete process.env.VERCEL_ENV
+    if (prevTrustReal !== undefined) process.env.TRUST_X_REAL_IP = prevTrustReal
+    else delete process.env.TRUST_X_REAL_IP
+    if (prevCf !== undefined) process.env.CLOUDFLARE_PROXY_ENABLED = prevCf
+    else delete process.env.CLOUDFLARE_PROXY_ENABLED
+  }
 })
 
 test('in-memory rateLimit enforces quota', () => {

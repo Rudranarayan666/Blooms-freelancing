@@ -1,12 +1,17 @@
 import { NextResponse } from 'next/server'
 import { verifyIdToken } from '@/backend/auth/firebase-admin'
-import { createCustomerSession } from '@/backend/auth/customer-auth'
+import {
+  createCustomerSession,
+  reactivateCustomerSubject,
+  revokeCustomerSubject,
+} from '@/backend/auth/customer-auth'
+import { hashTokenDigest } from '@/backend/security/hmac-token'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { readBoundedJson } from '@/backend/security/request-guards'
 import { authVerifySchema, isAllowedOrigin } from '@/backend/validation/schemas'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { CartModel, OrderModel, UserModel, WishlistModel } from '@/backend/database/models'
+import { CartModel, OrderModel, RevokedTokenModel, UserModel, WishlistModel } from '@/backend/database/models'
 
 export async function POST(req: Request) {
   try {
@@ -37,11 +42,33 @@ export async function POST(req: Request) {
     if (!user) return NextResponse.json({ error: 'Invalid token' }, { status: 401 })
 
     let profileName: string | undefined
+    let tokenVersion = 1
     if (isDbEnabled()) {
       await connectToDatabase()
+
+      // Prevent ID token replay within its validity window (except explicit local demo placeholder)
+      const isDemoPlaceholder =
+        process.env.NODE_ENV === 'development' &&
+        process.env.ALLOW_DEMO_AUTH === 'true' &&
+        user.uid === 'demo-user'
+      if (!isDemoPlaceholder) {
+        const replayKey = `fb:${hashTokenDigest(parsed.data.idToken)}`
+        try {
+          await RevokedTokenModel.create({
+            jti: replayKey,
+            expiresAt: new Date(Date.now() + 65 * 60 * 1000),
+          })
+        } catch (replayErr: unknown) {
+          if ((replayErr as { code?: number } | null)?.code === 11000) {
+            return NextResponse.json({ error: 'Token already used. Please request a fresh OTP.' }, { status: 401 })
+          }
+          throw replayErr
+        }
+      }
+
       const existingByUid = await UserModel.findOne({ uid: user.uid })
-        .select('uid name phone isBlocked')
-        .lean<{ uid: string; name?: string; phone?: string; isBlocked?: boolean }>()
+        .select('uid name phone isBlocked tokenVersion')
+        .lean<{ uid: string; name?: string; phone?: string; isBlocked?: boolean; tokenVersion?: number }>()
 
       if (existingByUid) {
         if (existingByUid.isBlocked) {
@@ -57,10 +84,13 @@ export async function POST(req: Request) {
           },
         )
         if (existingByUid.name) profileName = existingByUid.name
+        if (typeof existingByUid.tokenVersion === 'number') {
+          tokenVersion = existingByUid.tokenVersion
+        }
       } else if (user.phone) {
         const existingByPhone = await UserModel.findOne({ phone: user.phone })
-          .select('uid name isBlocked')
-          .lean<{ uid: string; name?: string; isBlocked?: boolean }>()
+          .select('uid name isBlocked tokenVersion')
+          .lean<{ uid: string; name?: string; isBlocked?: boolean; tokenVersion?: number }>()
 
         if (existingByPhone) {
           if (existingByPhone.isBlocked) {
@@ -70,13 +100,15 @@ export async function POST(req: Request) {
           await Promise.all([
             UserModel.updateOne(
               { phone: user.phone },
-              { $set: { uid: user.uid, lastLoginAt: new Date() } },
+              { $set: { uid: user.uid, lastLoginAt: new Date() }, $inc: { tokenVersion: 1 } },
             ),
             CartModel.updateOne({ uid: oldUid }, { $set: { uid: user.uid } }),
             WishlistModel.updateOne({ uid: oldUid }, { $set: { uid: user.uid } }),
             OrderModel.updateMany({ 'customer.uid': oldUid }, { $set: { 'customer.uid': user.uid } }),
+            revokeCustomerSubject(oldUid, { deleted: true }),
           ])
           if (existingByPhone.name) profileName = existingByPhone.name
+          tokenVersion = (existingByPhone.tokenVersion ?? 1) + 1
         } else {
           await UserModel.create({
             uid: user.uid,
@@ -84,6 +116,7 @@ export async function POST(req: Request) {
             addresses: [],
             lastLoginAt: new Date(),
           })
+          await reactivateCustomerSubject(user.uid)
         }
       } else {
         await UserModel.create({
@@ -91,6 +124,7 @@ export async function POST(req: Request) {
           addresses: [],
           lastLoginAt: new Date(),
         })
+        await reactivateCustomerSubject(user.uid)
       }
     }
 
@@ -98,6 +132,7 @@ export async function POST(req: Request) {
       uid: user.uid,
       phone: user.phone,
       ...(profileName ? { name: profileName } : {}),
+      tokenVersion,
     })
 
     return NextResponse.json({ success: true })

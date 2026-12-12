@@ -56,21 +56,18 @@ export async function updateCustomerProfile(
   requireDb()
   await connectToDatabase()
 
-  await UserModel.findOneAndUpdate(
+  const updated = await UserModel.findOneAndUpdate(
     { uid },
     {
       $set: {
         name: input.name.trim(),
         email: input.email?.trim() ?? '',
       },
-      $setOnInsert: {
-        uid,
-        ...(phone ? { phone } : {}),
-        addresses: [],
-      },
     },
-    { upsert: true },
   )
+  if (!updated) {
+    throw new AppError('Account not found.', 404, 'ACCOUNT_NOT_FOUND')
+  }
 
   return getCustomerProfile(uid, phone)
 }
@@ -83,14 +80,9 @@ export async function addCustomerAddress(
   requireDb()
   await connectToDatabase()
 
-  let user = await UserModel.findOne({ uid })
+  const user = await UserModel.findOne({ uid })
   if (!user) {
-    user = await UserModel.create({
-      uid,
-      ...(phone ? { phone } : {}),
-      name: input.recipientName?.trim() || '',
-      addresses: [],
-    })
+    throw new AppError('Account not found.', 404, 'ACCOUNT_NOT_FOUND')
   }
 
   const nextAddr = {
@@ -248,6 +240,13 @@ export async function updateCustomerSubstitutionResponse(params: {
   const order = await OrderModel.findOne({ orderNumber: params.orderNumber, ...ownerFilter })
   if (!order) {
     throw new AppError('Order not found', 404, 'ORDER_NOT_FOUND')
+  }
+  if (['ready-for-dispatch', 'out-for-delivery', 'delivered', 'cancelled', 'refunded'].includes(order.status ?? 'pending')) {
+    throw new AppError(
+      `Substitution preferences cannot be updated after order is ${order.status}.`,
+      409,
+      'INVALID_ORDER_STATE',
+    )
   }
 
   order.substitutionRecord = {

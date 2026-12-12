@@ -38,11 +38,12 @@ export function isUnoptimizedImageSrc(src?: string): boolean {
 
 /**
  * Escapes CSV cells while neutralizing leading spreadsheet formula triggers
- * (=, +, -, @, tab, carriage return) to prevent CSV formula injection.
+ * (=, +, -, @, tab, carriage return, including preceded by whitespace/control chars)
+ * to prevent CSV formula injection.
  */
-export function escapeCsvCell(value: string | number | undefined | null): string {
+export function escapeCsvCell(value: string | number | boolean | undefined | null): string {
   let s = String(value ?? '')
-  if (/^[\t\r=+\-@]/.test(s)) {
+  if (/^(?:[\s\x00-\x1f]*[=+\-@]|[\t\r\n])/.test(s)) {
     s = `'${s}`
   }
   return `"${s.replace(/"/g, '""')}"`

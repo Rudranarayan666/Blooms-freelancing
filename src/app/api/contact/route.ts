@@ -2,6 +2,7 @@ import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { contactInquirySchema } from '@/backend/validation/schemas'
+import { verifyTurnstileToken } from '@/backend/security/turnstile'
 import { submitContactInquiry } from '@/backend/customers/engagement-service'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,7 @@ export async function POST(req: Request) {
   }
 
   try {
+    await verifyTurnstileToken(bodyResult.data?.turnstileToken, ip)
     const result = await submitContactInquiry(parsed.data)
     return apiSuccess(result, 201)
   } catch (error) {

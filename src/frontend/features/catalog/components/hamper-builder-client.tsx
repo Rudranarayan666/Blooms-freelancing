@@ -128,7 +128,7 @@ export function HamperBuilderClient({
   const packagingFee = activeConfig?.basePackagingFee ?? 0
   const grossUnit = basePrice + addonsSubtotal + packagingFee
   const bundleDiscount =
-    activeConfig && activeConfig.discountPercent > 0
+    activeConfig && activeConfig.discountPercent > 0 && selectedAddons.length > 0
       ? Math.round((grossUnit * activeConfig.discountPercent) / 100)
       : 0
   const total = selectedBase ? Math.max(1, grossUnit - bundleDiscount) : 0

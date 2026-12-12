@@ -1,4 +1,5 @@
 import 'server-only'
+import mongoose from 'mongoose'
 import { isDbEnabled } from '@/backend/config/env'
 import { whatsappLink } from '@/shared/config/site'
 import { connectToDatabase } from '@/backend/database/mongodb'
@@ -13,6 +14,7 @@ import {
 import { AppError } from '@/backend/http/api-response'
 import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
 import { logAdminAction } from '@/backend/admin/audit-service'
+import { deleteCloudinaryAssets, extractCloudinaryPublicId } from '@/backend/media/cloudinary'
 import type { ReviewRecord, ReviewStatus } from '@/shared/types/commerce'
 
 function requireDb() {
@@ -108,6 +110,10 @@ export async function submitProductReview(params: {
 
   const status: ReviewStatus = settings.reviewsRequireApproval ? 'pending' : 'approved'
 
+  const previous = await ReviewModel.findOne({ uid: params.uid, productSlug: params.productSlug })
+    .select('images')
+    .lean<{ images?: string[] }>()
+
   const doc = await ReviewModel.findOneAndUpdate(
     { uid: params.uid, productSlug: params.productSlug },
     {
@@ -123,6 +129,18 @@ export async function submitProductReview(params: {
     },
     { upsert: true, returnDocument: 'after' },
   ).lean()
+
+  if (previous?.images?.length) {
+    const nextSet = new Set(params.images)
+    const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
+    const orphanIds = previous.images
+      .filter((u) => !nextSet.has(u))
+      .map((u) => extractCloudinaryPublicId(u, expectedCloud))
+      .filter((id): id is string => Boolean(id && id.startsWith('bloom-blossom/reviews/')))
+    if (orphanIds.length > 0) {
+      await deleteCloudinaryAssets(orphanIds).catch(() => null)
+    }
+  }
 
   if (status === 'approved') {
     await recalculateProductRating(params.productSlug)
@@ -149,12 +167,15 @@ export async function moderateReview(params: {
   ip?: string
 }) {
   requireDb()
+  if (!mongoose.isValidObjectId(params.reviewId)) {
+    throw new AppError('Invalid review ID.', 400, 'INVALID_REVIEW_ID')
+  }
   await connectToDatabase()
 
   const updated = await ReviewModel.findByIdAndUpdate(
     params.reviewId,
     { $set: { status: params.status, adminNote: params.adminNote ?? '' } },
-    { returnDocument: 'after' },
+    { returnDocument: 'after', runValidators: true },
   ).lean()
 
   if (!updated) {
@@ -186,6 +207,15 @@ export async function subscribeNewsletter(input: {
     input.channel === 'email'
       ? input.contact.trim().toLowerCase()
       : `+91${input.contact.replace(/\D/g, '').slice(-10)}`
+
+  const existing = await NewsletterSubscriberModel.findOne({ contact: normalized }).lean()
+  if (existing?.status === 'unsubscribed') {
+    throw new AppError(
+      'This contact previously opted out. Please use a different contact or message us on WhatsApp to re-enable notifications.',
+      409,
+      'SUBSCRIBER_OPTED_OUT',
+    )
+  }
 
   const doc = await NewsletterSubscriberModel.findOneAndUpdate(
     { contact: normalized },

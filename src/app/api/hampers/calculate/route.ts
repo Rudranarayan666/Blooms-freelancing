@@ -7,7 +7,7 @@ import { validateAndPriceHamper } from '@/backend/catalog/hamper-service'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
 

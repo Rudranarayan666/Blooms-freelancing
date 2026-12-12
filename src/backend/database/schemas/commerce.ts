@@ -92,6 +92,8 @@ export const OrderSchema = new Schema(
     paidAt: { type: Date },
     idempotencyKey: { type: String },
     inventoryReserved: { type: Boolean, default: false },
+    couponReserved: { type: Boolean, default: false },
+    reconcileLockAt: { type: Date },
     reservedItems: {
       type: [
         {
@@ -207,7 +209,7 @@ export const WebhookEventSchema = new Schema(
     signatureValid: { type: Boolean, required: true },
     status: {
       type: String,
-      enum: ['processed', 'ignored', 'failed'],
+      enum: ['processing', 'processed', 'ignored', 'failed'],
       default: 'processed',
     },
     error: { type: String, default: '' },
@@ -253,6 +255,8 @@ export const ShipmentSchema = new Schema(
       height: { type: Number, default: 15 },
     },
     approvedByAdminAt: { type: Date },
+    dispatchInProgress: { type: Boolean, default: false },
+    dispatchLockAt: { type: Date },
     lastSyncedAt: { type: Date },
     lastError: { type: String, default: '' },
     trackingEvents: { type: [TrackingEventSchema], default: [] },

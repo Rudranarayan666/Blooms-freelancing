@@ -2,8 +2,10 @@ import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import {
   CartModel,
+  ContactInquiryModel,
   NewsletterSubscriberModel,
   OrderModel,
+  PaymentModel,
   ReviewModel,
   UserModel,
   WishlistModel,
@@ -23,6 +25,9 @@ import {
   withOptionalTransaction,
 } from '@/backend/catalog/inventory-service'
 import { AppError } from '@/backend/http/api-response'
+import { releaseCouponUsage } from '@/backend/catalog/pricing-service'
+import { revokeCustomerSubject } from '@/backend/auth/customer-auth'
+import { randomUUID } from 'crypto'
 
 export type { Order, OrderItem, OrderStatus, SavedAddress }
 export { ORDER_STATUSES }
@@ -420,14 +425,42 @@ export async function updateOrderStatusChecked(
         'INVALID_STATUS_TRANSITION',
       )
     }
+    if (
+      order.paymentStatus !== 'paid' &&
+      ['preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'].includes(nextStatus)
+    ) {
+      throw new AppError(
+        `Unpaid orders cannot be moved to "${nextStatus}". Confirm payment first.`,
+        409,
+        'PAYMENT_REQUIRED',
+      )
+    }
+    if (nextStatus === 'refunded' && order.paymentStatus !== 'refunded') {
+      throw new AppError(
+        'Issue a Razorpay refund before marking order status as refunded.',
+        409,
+        'REFUND_REQUIRED',
+      )
+    }
 
     if (nextStatus === 'cancelled' && order.inventoryReserved) {
-      const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
-      const releaseItems = hasExact
-        ? order.reservedItems.map((it) => ({ slug: it.slug, quantity: it.quantity }))
-        : extractOrderStockItems(order.items ?? [])
-      await releaseStockBatch(releaseItems, session, hasExact)
-      order.inventoryReserved = false
+      const claimed = await OrderModel.findOneAndUpdate(
+        { orderNumber, inventoryReserved: true },
+        { $set: { inventoryReserved: false } },
+        session ? { session } : undefined,
+      ).lean()
+      if (claimed) {
+        const hasExact = Array.isArray(order.reservedItems) && order.reservedItems.length > 0
+        const releaseItems = hasExact
+          ? order.reservedItems.map((it) => ({ slug: it.slug, quantity: it.quantity }))
+          : extractOrderStockItems(order.items ?? [])
+        await releaseStockBatch(releaseItems, session, hasExact)
+        order.inventoryReserved = false
+      }
+    }
+    if (nextStatus === 'cancelled' && order.couponCode && order.couponReserved) {
+      await releaseCouponUsage(order.couponCode).catch(() => null)
+      order.couponReserved = false
     }
 
     order.status = nextStatus
@@ -466,25 +499,23 @@ export async function updateCustomerProfileAndAddresses(
       isDefault: Boolean(a.isDefault) || idx === 0,
     }))
 
-  await UserModel.findOneAndUpdate(
+  const updated = await UserModel.findOneAndUpdate(
     { uid },
     {
       $set: {
         name: name.trim().slice(0, 100),
         addresses: cleanAddresses,
       },
-      $setOnInsert: {
-        uid,
-        ...(phone ? { phone } : {}),
-      },
     },
-    { upsert: true },
   )
+  if (!updated) {
+    throw new AppError('Account not found.', 404, 'ACCOUNT_NOT_FOUND')
+  }
 }
 
 /**
- * Deletes customer profile, cart, wishlist, and anonymizes PII on order/review records
- * while preserving studio accounting totals.
+ * Deletes customer profile, cart, wishlist, and anonymizes PII on order/payment/review records
+ * while revoking all active customer sessions and preserving studio accounting totals.
  */
 export async function deleteCustomerAccountAndData(
   uid: string,
@@ -495,11 +526,16 @@ export async function deleteCustomerAccountAndData(
   }
   await connectToDatabase()
   const existingUser = await UserModel.findOne({ uid }).select('email').lean<{ email?: string }>()
+  await revokeCustomerSubject(uid, { deleted: true })
+
   const [userDel] = await Promise.all([
     UserModel.deleteOne({ uid }),
     CartModel.deleteMany({ uid }),
     WishlistModel.deleteMany({ uid }),
-    ReviewModel.updateMany({ uid }, { $set: { customerName: 'Former Customer' } }),
+    ReviewModel.updateMany(
+      { uid },
+      { $set: { uid: `deleted:${randomUUID()}`, customerName: 'Former Customer' } },
+    ),
   ])
 
   const cleanDigits = (phone || '').replace(/\D/g, '').slice(-10)
@@ -521,16 +557,48 @@ export async function deleteCustomerAccountAndData(
     ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
     : { 'customer.uid': uid }
 
-  const orderUpdate = await OrderModel.updateMany(orderFilter, {
-    $set: {
-      'customer.uid': null,
-      'customer.name': 'Deleted Customer',
-      'customer.phone': 'deleted',
-      'customer.address': 'Removed by user request',
-      'customer.landmark': '',
-      'customer.notes': '',
-    },
-  })
+  const inquiryClauses: Record<string, unknown>[] = []
+  if (phoneVariants.length > 0) inquiryClauses.push({ phone: { $in: phoneVariants } })
+  if (existingUser?.email) inquiryClauses.push({ email: existingUser.email.trim().toLowerCase() })
+
+  const [orderUpdate] = await Promise.all([
+    OrderModel.updateMany(orderFilter, {
+      $set: {
+        'customer.uid': null,
+        'customer.name': 'Deleted Customer',
+        'customer.phone': 'deleted',
+        'customer.address': 'Removed by user request',
+        'customer.landmark': '',
+        'customer.city': '',
+        'customer.state': '',
+        'customer.pincode': '000000',
+        'customer.notes': '',
+        'personalisation.giftNote': '',
+        'personalisation.recipientName': '',
+        'personalisation.senderName': '',
+        'items.$[].personalisation.giftNote': '',
+        'items.$[].personalisation.recipientName': '',
+        'items.$[].personalisation.senderName': '',
+      },
+    }),
+    PaymentModel.updateMany(
+      { uid },
+      { $set: { uid: null, rawPayload: null } },
+    ),
+    inquiryClauses.length > 0
+      ? ContactInquiryModel.updateMany(
+          { $or: inquiryClauses },
+          {
+            $set: {
+              name: 'Deleted Customer',
+              phone: 'deleted',
+              email: '',
+              message: '[Removed by user request]',
+            },
+          },
+        )
+      : Promise.resolve(),
+  ])
 
   return {
     deletedProfile: userDel.deletedCount > 0,

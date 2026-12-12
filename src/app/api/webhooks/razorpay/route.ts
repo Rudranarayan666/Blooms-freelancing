@@ -1,12 +1,13 @@
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
 import { processRazorpayWebhook } from '@/backend/payment/payment-service'
-import { getClientIp, rateLimit } from '@/backend/security/rate-limit'
+import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
   const ip = getClientIp(req.headers)
-  if (!rateLimit(`webhook_rzp_${ip}`, 300, 60 * 1000)) {
+  const rl = await distributedRateLimit(`webhook_rzp_${ip}`, 300, 60 * 1000)
+  if (!rl.allowed) {
     return apiError('Too many webhook requests', 429, 'RATE_LIMITED')
   }
 

@@ -12,6 +12,8 @@ import { AppError } from '@/backend/http/api-response'
 import { logAdminAction } from '@/backend/admin/audit-service'
 import { getOrderByNumberForCustomer } from '@/backend/orders/order-service'
 import { detectShippingZone, getLiveSiteSettings, getSiteSettings } from '@/backend/catalog/pricing-service'
+import { isSafeExternalHttpsUrl } from '@/backend/validation/schemas'
+import { canTransitionOrderStatus } from '@/shared/types/order'
 import {
   assignShiprocketAwb,
   cancelShiprocketOrders,
@@ -104,7 +106,7 @@ export async function approveOrderForDispatch(orderNumber: string, ip?: string) 
   if (order.status === 'cancelled' || order.status === 'refunded') {
     throw new AppError(`Cannot approve dispatch for ${order.status} order.`, 409, 'INVALID_ORDER_STATE')
   }
-  if (order.paymentMethod === 'razorpay' && order.paymentStatus !== 'paid') {
+  if (order.paymentStatus !== 'paid') {
     throw new AppError(
       'Order payment must be captured before approving dispatch.',
       409,
@@ -183,8 +185,8 @@ export async function createAndDispatchShiprocketShipment(params: {
       'DISPATCH_NOT_APPROVED',
     )
   }
-  if (order.paymentMethod === 'razorpay' && order.paymentStatus !== 'paid') {
-    throw new AppError('Unpaid Razorpay orders cannot be dispatched.', 409, 'ORDER_NOT_PAID')
+  if (order.paymentStatus !== 'paid') {
+    throw new AppError('Unpaid orders cannot be dispatched.', 409, 'ORDER_NOT_PAID')
   }
   if (order.status === 'cancelled' || order.status === 'refunded') {
     throw new AppError(`Cannot dispatch a ${order.status} order.`, 409, 'INVALID_ORDER_STATE')
@@ -211,18 +213,53 @@ export async function createAndDispatchShiprocketShipment(params: {
   totalWeightGrams = Math.max(250, totalWeightGrams)
   const pickupLocation = params.pickupLocation?.trim() || DEFAULT_PICKUP_LOCATION
 
+  const now = new Date()
+  const staleDispatchCutoff = new Date(now.getTime() - 2 * 60 * 1000)
+
+  // Ensure row exists first, then claim atomic dispatch lock
   let shipmentDoc = await ShipmentModel.findOne({ orderNumber })
   if (!shipmentDoc) {
-    shipmentDoc = await ShipmentModel.create({
-      orderNumber,
-      provider: 'shiprocket',
-      status: 'pending-approval',
-      pickupLocation,
-      weightGrams: totalWeightGrams,
-      dimensionsCm: { length: maxL, breadth: maxB, height: Math.max(15, sumH) },
-      approvedByAdminAt: order.dispatchApprovedAt ?? new Date(),
-    })
+    try {
+      shipmentDoc = await ShipmentModel.create({
+        orderNumber,
+        provider: 'shiprocket',
+        status: 'pending-approval',
+        pickupLocation,
+        weightGrams: totalWeightGrams,
+        dimensionsCm: { length: maxL, breadth: maxB, height: Math.max(15, sumH) },
+        approvedByAdminAt: order.dispatchApprovedAt ?? now,
+      })
+    } catch (createErr: unknown) {
+      if ((createErr as { code?: number } | null)?.code !== 11000) throw createErr
+      shipmentDoc = await ShipmentModel.findOne({ orderNumber })
+    }
   }
+  if (!shipmentDoc) {
+    throw new AppError('Could not initialize shipment record.', 500, 'SHIPMENT_INIT_ERROR')
+  }
+  if (shipmentDoc.status === 'cancelled') {
+    throw new AppError('Cannot re-dispatch a cancelled shipment.', 409, 'SHIPMENT_CANCELLED')
+  }
+  if (shipmentDoc.status === 'delivered') {
+    throw new AppError('Shipment is already delivered.', 409, 'SHIPMENT_DELIVERED')
+  }
+
+  const lockedShipment = await ShipmentModel.findOneAndUpdate(
+    {
+      _id: shipmentDoc._id,
+      status: { $nin: ['cancelled', 'delivered'] },
+      $or: [
+        { dispatchInProgress: { $ne: true } },
+        { dispatchLockAt: { $lt: staleDispatchCutoff } },
+      ],
+    },
+    { $set: { dispatchInProgress: true, dispatchLockAt: now } },
+    { returnDocument: 'after' },
+  )
+  if (!lockedShipment) {
+    throw new AppError('Shipment dispatch is already in progress.', 409, 'DISPATCH_IN_PROGRESS')
+  }
+  shipmentDoc = lockedShipment
 
   try {
     if (!shipmentDoc.shiprocketOrderId || !shipmentDoc.shipmentId) {
@@ -318,7 +355,33 @@ export async function createAndDispatchShiprocketShipment(params: {
     }
     await shipmentDoc.save()
     throw err
+  } finally {
+    await ShipmentModel.updateOne(
+      { _id: shipmentDoc._id },
+      { $set: { dispatchInProgress: false }, $unset: { dispatchLockAt: 1 } },
+    ).catch(() => null)
   }
+}
+
+const ORDER_SHIPPING_RANK: Partial<Record<OrderStatus, number>> = {
+  pending: 0,
+  'sent-via-whatsapp': 0,
+  confirmed: 1,
+  preparing: 2,
+  'ready-for-dispatch': 3,
+  'out-for-delivery': 4,
+  delivered: 5,
+}
+
+function canAdvanceOrderFromCarrier(current: OrderStatus, target: OrderStatus): boolean {
+  if (current === target) return false
+  if (current === 'cancelled' || current === 'refunded' || current === 'delivered') return false
+  const curRank = ORDER_SHIPPING_RANK[current]
+  const nextRank = ORDER_SHIPPING_RANK[target]
+  if (typeof curRank === 'number' && typeof nextRank === 'number') {
+    return nextRank > curRank
+  }
+  return canTransitionOrderStatus(current, target)
 }
 
 export async function syncShipmentTracking(orderNumber: string): Promise<ShipmentRecord> {
@@ -343,9 +406,13 @@ export async function syncShipmentTracking(orderNumber: string): Promise<Shipmen
     status: String(a.status || ''),
   }))
 
-  shipmentDoc.status = mapped.shipmentStatus
+  if (shipmentDoc.status !== 'delivered') {
+    shipmentDoc.status = mapped.shipmentStatus
+  }
   shipmentDoc.set('trackingEvents', events)
-  if (track?.track_url) shipmentDoc.trackingUrl = track.track_url
+  if (track?.track_url && isSafeExternalHttpsUrl(track.track_url)) {
+    shipmentDoc.trackingUrl = track.track_url.trim()
+  }
   if (current?.courier_name) shipmentDoc.courierName = current.courier_name
   shipmentDoc.lastSyncedAt = new Date()
   shipmentDoc.lastError = ''
@@ -353,9 +420,16 @@ export async function syncShipmentTracking(orderNumber: string): Promise<Shipmen
 
   const order = await OrderModel.findOne({ orderNumber })
   if (order) {
-    order.shipmentStatus = mapped.shipmentStatus
+    if (order.shipmentStatus !== 'delivered') {
+      order.shipmentStatus = mapped.shipmentStatus
+    }
     if (shipmentDoc.trackingUrl) order.trackingUrl = shipmentDoc.trackingUrl
-    if (mapped.orderStatus && order.status !== mapped.orderStatus && order.status !== 'cancelled' && order.status !== 'refunded') {
+    const currentOrderStatus = (order.status ?? 'pending') as OrderStatus
+    if (
+      mapped.orderStatus &&
+      order.paymentStatus === 'paid' &&
+      canAdvanceOrderFromCarrier(currentOrderStatus, mapped.orderStatus)
+    ) {
       order.status = mapped.orderStatus
       order.statusHistory.push({
         status: mapped.orderStatus,
@@ -437,15 +511,24 @@ export async function processShiprocketWebhook(params: {
       }))
     : undefined
 
-  shipment.status = mapped.shipmentStatus
+  if (shipment.status !== 'delivered') {
+    shipment.status = mapped.shipmentStatus
+  }
   if (scans?.length) shipment.set('trackingEvents', scans)
   shipment.lastSyncedAt = new Date()
   await shipment.save()
 
   const order = await OrderModel.findOne({ orderNumber: shipment.orderNumber })
   if (order) {
-    order.shipmentStatus = mapped.shipmentStatus
-    if (mapped.orderStatus && order.status !== mapped.orderStatus && order.status !== 'cancelled' && order.status !== 'refunded') {
+    if (order.shipmentStatus !== 'delivered') {
+      order.shipmentStatus = mapped.shipmentStatus
+    }
+    const currentOrderStatus = (order.status ?? 'pending') as OrderStatus
+    if (
+      mapped.orderStatus &&
+      order.paymentStatus === 'paid' &&
+      canAdvanceOrderFromCarrier(currentOrderStatus, mapped.orderStatus)
+    ) {
       order.status = mapped.orderStatus
       order.statusHistory.push({
         status: mapped.orderStatus,
@@ -467,6 +550,9 @@ export async function cancelOrderShipment(orderNumber: string, ip?: string) {
   const shipment = await ShipmentModel.findOne({ orderNumber })
   if (!shipment) {
     throw new AppError('No shipment record found for this order.', 404, 'SHIPMENT_NOT_FOUND')
+  }
+  if (shipment.status === 'delivered') {
+    throw new AppError('Cannot cancel a shipment that is already delivered.', 409, 'SHIPMENT_DELIVERED')
   }
 
   if (shipment.shiprocketOrderId && isShiprocketEnabled()) {
@@ -525,6 +611,13 @@ export async function getCustomerOrderTracking(
   }
 }
 
+const SERVICEABILITY_CACHE_TTL_MS = 10 * 60 * 1000
+const SERVICEABILITY_CACHE_MAX = 500
+const serviceabilityCache = new Map<
+  string,
+  { expiresAt: number; live: Awaited<ReturnType<typeof checkCourierServiceability>> }
+>()
+
 export async function checkDeliveryServiceability(pincode: string, weightGrams = 500) {
   const settings = await getSiteSettings()
   const zone = detectShippingZone(pincode, settings)
@@ -547,11 +640,25 @@ export async function checkDeliveryServiceability(pincode: string, weightGrams =
     }
   }
 
-  const live = await checkCourierServiceability({
-    pickupPincode: STUDIO_PICKUP_PINCODE,
-    deliveryPincode: pincode,
-    weightKg: weightGrams / 1000,
-  })
+  const weightKg = Number((weightGrams / 1000).toFixed(2))
+  const cacheKey = `${STUDIO_PICKUP_PINCODE}:${pincode}:${weightKg}`
+  const now = Date.now()
+  const cached = serviceabilityCache.get(cacheKey)
+  let live: Awaited<ReturnType<typeof checkCourierServiceability>>
+  if (cached && cached.expiresAt > now) {
+    live = cached.live
+  } else {
+    live = await checkCourierServiceability({
+      pickupPincode: STUDIO_PICKUP_PINCODE,
+      deliveryPincode: pincode,
+      weightKg,
+    })
+    if (serviceabilityCache.size >= SERVICEABILITY_CACHE_MAX) {
+      const oldest = serviceabilityCache.keys().next().value
+      if (oldest) serviceabilityCache.delete(oldest)
+    }
+    serviceabilityCache.set(cacheKey, { expiresAt: now + SERVICEABILITY_CACHE_TTL_MS, live })
+  }
 
   return {
     pincode,

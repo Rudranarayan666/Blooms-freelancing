@@ -29,12 +29,6 @@ const hasDb = Boolean(process.env.MONGODB_URI)
  */
 async function connectWithIndexes() {
   await connectToDatabase()
-  await Promise.all([
-    OrderModel.init(),
-    PaymentModel.init(),
-    WebhookEventModel.init(),
-    ProductModel.init(),
-  ])
 }
 
 test.before(async () => {

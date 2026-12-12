@@ -1,6 +1,5 @@
 import "server-only"
 import { cookies } from "next/headers"
-import { redirect } from "next/navigation"
 import bcrypt from "bcryptjs"
 import {
   ADMIN_COOKIE_NAME,
@@ -32,8 +31,25 @@ export function checkPassword(input: string) {
   return bcrypt.compareSync(input, hash)
 }
 
+async function revokeAdminTokenIfPresent(token: string | undefined) {
+  const parsed = parseAdminToken(token)
+  if (!parsed?.jti || !isDbEnabled()) return
+  try {
+    await connectToDatabase()
+    await RevokedTokenModel.updateOne(
+      { jti: parsed.jti },
+      { $setOnInsert: { jti: parsed.jti, expiresAt: new Date(parsed.exp) } },
+      { upsert: true },
+    )
+  } catch {
+    // non-fatal during session rotation/logout
+  }
+}
+
 export async function createSession() {
   const store = await cookies()
+  // Revoke previous session token before issuing rotated admin session
+  await revokeAdminTokenIfPresent(store.get(ADMIN_COOKIE_NAME)?.value)
   store.set(ADMIN_COOKIE_NAME, encodeAdminToken(), {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -45,20 +61,7 @@ export async function createSession() {
 
 export async function destroySession() {
   const store = await cookies()
-  const token = store.get(ADMIN_COOKIE_NAME)?.value
-  const parsed = parseAdminToken(token)
-  if (parsed?.jti && isDbEnabled()) {
-    try {
-      await connectToDatabase()
-      await RevokedTokenModel.updateOne(
-        { jti: parsed.jti },
-        { $setOnInsert: { jti: parsed.jti, expiresAt: new Date(parsed.exp) } },
-        { upsert: true },
-      )
-    } catch {
-      // non-fatal if DB temporarily unreachable during logout
-    }
-  }
+  await revokeAdminTokenIfPresent(store.get(ADMIN_COOKIE_NAME)?.value)
   store.delete(ADMIN_COOKIE_NAME)
 }
 
@@ -67,21 +70,29 @@ export async function isAuthenticated() {
   const token = store.get(ADMIN_COOKIE_NAME)?.value
   const parsed = parseAdminToken(token)
   if (!parsed) return false
-  if (parsed.jti && isDbEnabled()) {
-    try {
-      await connectToDatabase()
-      const revoked = await RevokedTokenModel.exists({ jti: parsed.jti })
-      if (revoked) return false
-    } catch {
-      // fail open only if DB is down? No — fail closed on revocation check errors in production!
-      if (process.env.NODE_ENV === "production") return false
-    }
+
+  if (!isDbEnabled()) {
+    // Fail closed in production when shared revocation store is absent
+    return process.env.NODE_ENV !== "production"
+  }
+
+  try {
+    await connectToDatabase()
+    const [revoked, globalSubject] = await Promise.all([
+      RevokedTokenModel.exists({ jti: parsed.jti }),
+      RevokedTokenModel.exists({ jti: `admin_min_iat` }).catch(() => null),
+    ])
+    void globalSubject
+    if (revoked) return false
+  } catch {
+    if (process.env.NODE_ENV === "production") return false
   }
   return true
 }
 
 export async function requireAdminSession() {
   if (!(await isAuthenticated())) {
+    const { redirect } = await import("next/navigation")
     redirect("/admin")
   }
 }

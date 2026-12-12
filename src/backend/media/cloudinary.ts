@@ -4,6 +4,8 @@ import { isCloudinaryEnabled, isDbEnabled, isProduction } from '@/backend/config
 import { AppError } from '@/backend/http/api-response'
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5MB
+export const MAX_IMAGE_DIMENSION = 8000
+export const MAX_IMAGE_PIXELS = 40_000_000
 
 export type SupportedImageMime = 'image/jpeg' | 'image/png' | 'image/webp'
 
@@ -57,6 +59,89 @@ export function detectImageMimeFromBuffer(buf: Buffer): SupportedImageMime | nul
   return null
 }
 
+function parsePngDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 24 || buf.toString('ascii', 12, 16) !== 'IHDR') return null
+  return {
+    width: buf.readUInt32BE(16),
+    height: buf.readUInt32BE(20),
+  }
+}
+
+function parseWebpDimensions(buf: Buffer): { width: number; height: number } | null {
+  if (buf.length < 30) return null
+  const chunk = buf.toString('ascii', 12, 16)
+  if (chunk === 'VP8X' && buf.length >= 30) {
+    const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16))
+    const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16))
+    return { width, height }
+  }
+  if (chunk === 'VP8 ' && buf.length >= 30 && buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+    const width = buf.readUInt16LE(26) & 0x3fff
+    const height = buf.readUInt16LE(28) & 0x3fff
+    return { width, height }
+  }
+  if (chunk === 'VP8L' && buf.length >= 25 && buf[20] === 0x2f) {
+    const bits = buf.readUInt32LE(21)
+    const width = (bits & 0x3fff) + 1
+    const height = ((bits >> 14) & 0x3fff) + 1
+    return { width, height }
+  }
+  return null
+}
+
+function parseJpegDimensions(buf: Buffer): { width: number; height: number } | null {
+  let offset = 2
+  while (offset + 4 < buf.length) {
+    if (buf[offset] !== 0xff) {
+      offset += 1
+      continue
+    }
+    const marker = buf[offset + 1]
+    if (marker === 0xd8 || marker === 0xd9 || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) {
+      offset += 2
+      continue
+    }
+    const segLen = buf.readUInt16BE(offset + 2)
+    if (segLen < 2 || offset + 2 + segLen > buf.length) break
+    // SOF0..SOF3 (baseline / progressive / lossless) store dimensions at offset + 5..9
+    if (marker >= 0xc0 && marker <= 0xc3 && segLen >= 7) {
+      const height = buf.readUInt16BE(offset + 5)
+      const width = buf.readUInt16BE(offset + 7)
+      return { width, height }
+    }
+    offset += 2 + segLen
+  }
+  return null
+}
+
+export function extractImageDimensions(
+  buf: Buffer,
+  mime: SupportedImageMime,
+): { width: number; height: number } | null {
+  if (mime === 'image/png') return parsePngDimensions(buf)
+  if (mime === 'image/webp') return parseWebpDimensions(buf)
+  if (mime === 'image/jpeg') return parseJpegDimensions(buf)
+  return null
+}
+
+export function assertSafeImageDimensions(buf: Buffer, mime: SupportedImageMime): void {
+  const dims = extractImageDimensions(buf, mime)
+  if (!dims) return
+  if (
+    dims.width <= 0 ||
+    dims.height <= 0 ||
+    dims.width > MAX_IMAGE_DIMENSION ||
+    dims.height > MAX_IMAGE_DIMENSION ||
+    dims.width * dims.height > MAX_IMAGE_PIXELS
+  ) {
+    throw new AppError(
+      `Image dimensions exceed maximum safe bounds (${MAX_IMAGE_DIMENSION}px max).`,
+      400,
+      'IMAGE_DIMENSIONS_TOO_LARGE',
+    )
+  }
+}
+
 export function validateDataUrlImage(dataUrl: string): { mime: SupportedImageMime; buffer: Buffer } {
   const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl.trim())
   if (!match) {
@@ -70,6 +155,7 @@ export function validateDataUrlImage(dataUrl: string): { mime: SupportedImageMim
   if (!detected) {
     throw new AppError('Image content failed binary format verification.', 400, 'INVALID_IMAGE_BYTES')
   }
+  assertSafeImageDimensions(buffer, detected)
   return { mime: detected, buffer }
 }
 
@@ -85,6 +171,7 @@ export async function uploadValidatedBuffer(
       'INVALID_IMAGE_BYTES',
     )
   }
+  assertSafeImageDimensions(buffer, mime)
 
   if (!ensureConfigured()) {
     throw new AppError('Cloudinary image storage is not configured.', 503, 'CLOUDINARY_NOT_CONFIGURED')
@@ -139,11 +226,48 @@ export async function uploadImage(dataUrl: string, folder = 'bloom-blossom'): Pr
   return result.secure_url
 }
 
-export function extractCloudinaryPublicId(url: string): string | null {
+export function isAllowedReviewCloudinaryUrl(url: string): boolean {
+  const trimmed = url.trim()
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'res.cloudinary.com') {
+      return false
+    }
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME?.trim()
+    const pathLower = parsed.pathname.toLowerCase()
+    if (!pathLower.includes('/image/upload/')) {
+      return false
+    }
+    if (cloudName) {
+      if (!parsed.pathname.startsWith(`/${cloudName}/image/upload/`)) {
+        return false
+      }
+      if (!pathLower.includes('/bloom-blossom/reviews/')) {
+        return false
+      }
+    } else if (
+      pathLower.includes('/bloom-blossom/products/') ||
+      pathLower.includes('/bloom-blossom/banners/') ||
+      pathLower.includes('/bloom-blossom/categories/')
+    ) {
+      return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function extractCloudinaryPublicId(url: string, expectedCloudName?: string): string | null {
   try {
     const parsed = new URL(url.trim())
     if (parsed.hostname !== 'res.cloudinary.com') return null
     const marker = '/image/upload/'
+    if (expectedCloudName) {
+      if (!parsed.pathname.startsWith(`/${expectedCloudName}${marker}`)) {
+        return null
+      }
+    }
     const idx = parsed.pathname.indexOf(marker)
     if (idx === -1) return null
     let rest = parsed.pathname.slice(idx + marker.length).replace(/^\/+/, '')

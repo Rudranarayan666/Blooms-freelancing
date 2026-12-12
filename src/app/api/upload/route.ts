@@ -1,6 +1,5 @@
-import { cookies } from 'next/headers'
 import { z } from 'zod'
-import { ADMIN_COOKIE_NAME, verifyAdminToken } from '@/backend/auth/admin-token'
+import { isAuthenticated } from '@/backend/auth/admin-auth'
 import { getCustomerSession } from '@/backend/auth/customer-auth'
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
 import {
@@ -38,8 +37,7 @@ async function authorizeUploadPurpose(
     return null
   }
 
-  const store = await cookies()
-  if (!verifyAdminToken(store.get(ADMIN_COOKIE_NAME)?.value)) {
+  if (!(await isAuthenticated())) {
     return apiError('Admin authorization required.', 401, 'UNAUTHORIZED')
   }
   const rl = await distributedRateLimit(`upload_admin_${ip}`, 60, 5 * 60 * 1000)
@@ -47,6 +45,37 @@ async function authorizeUploadPurpose(
     return apiError('Upload rate limit exceeded. Please wait.', 429, 'RATE_LIMITED')
   }
   return null
+}
+
+async function readBoundedMultipartFormData(req: Request, maxBytes: number): Promise<FormData | null> {
+  if (!req.body) return null
+  const reader = req.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) {
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => null)
+          return null
+        }
+        chunks.push(value)
+      }
+    }
+  } catch {
+    return null
+  }
+  const combined = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    combined.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  const contentType = req.headers.get('content-type') || ''
+  return new Response(combined, { headers: { 'content-type': contentType } }).formData()
 }
 
 export async function POST(req: Request) {
@@ -59,15 +88,10 @@ export async function POST(req: Request) {
   if (Number.isFinite(declaredLength) && declaredLength > 8 * 1024 * 1024) {
     return apiError('Image payload must be under 5MB.', 413, 'IMAGE_TOO_LARGE')
   }
-  let adminTokenValue: string | undefined
-  try {
-    const cookieStore = await cookies()
-    adminTokenValue = cookieStore.get(ADMIN_COOKIE_NAME)?.value
-  } catch {
-    adminTokenValue = undefined
-  }
-  const customerSession = await getCustomerSession().catch(() => null)
-  const isAdminSession = Boolean(verifyAdminToken(adminTokenValue))
+  const [customerSession, isAdminSession] = await Promise.all([
+    getCustomerSession().catch(() => null),
+    isAuthenticated().catch(() => false),
+  ])
   if (!customerSession && !isAdminSession) {
     return apiError('Authentication required to upload images.', 401, 'UNAUTHORIZED')
   }
@@ -80,7 +104,10 @@ export async function POST(req: Request) {
     let purpose: z.infer<typeof purposeSchema>
 
     if (contentType.includes('multipart/form-data')) {
-      const formData = await req.formData()
+      const formData = await readBoundedMultipartFormData(req, 8 * 1024 * 1024)
+      if (!formData) {
+        return apiError('Image upload exceeds maximum allowed payload size.', 413, 'IMAGE_TOO_LARGE')
+      }
       const parsedPurpose = purposeSchema.safeParse(String(formData.get('purpose') || 'product'))
       if (!parsedPurpose.success) {
         return apiError('Invalid upload purpose.', 400, 'INVALID_PURPOSE')
@@ -113,7 +140,7 @@ export async function POST(req: Request) {
       const authErr = await authorizeUploadPurpose(purpose, ip)
       if (authErr) return authErr
 
-      if (!bodyResult.data.dataUrl) {
+      if (typeof bodyResult.data.dataUrl !== 'string' || !bodyResult.data.dataUrl.trim()) {
         return apiError('Missing dataUrl image payload.', 400, 'MISSING_FILE')
       }
       buffer = validateDataUrlImage(bodyResult.data.dataUrl).buffer

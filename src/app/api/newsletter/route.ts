@@ -4,6 +4,8 @@ import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { newsletterSubscribeSchema } from '@/backend/validation/schemas'
+import { verifyTurnstileToken } from '@/backend/security/turnstile'
+import { z } from 'zod'
 import {
   subscribeNewsletter,
   unsubscribeNewsletter,
@@ -42,6 +44,7 @@ export async function POST(req: Request) {
   }
 
   try {
+    await verifyTurnstileToken(bodyResult.data?.turnstileToken, ip)
     const subscription = await subscribeNewsletter(parsed.data)
     return apiSuccess({ subscription }, 201)
   } catch (error) {
@@ -69,13 +72,19 @@ export async function DELETE(req: Request) {
     return apiError('Too many unsubscribe attempts. Please wait.', 429, 'RATE_LIMITED')
   }
 
-  const bodyResult = await readBoundedJson<{ contact?: string }>(req, 4 * 1024)
-  if (!bodyResult.ok || !bodyResult.data.contact) {
+  const bodyResult = await readBoundedJson(req, 4 * 1024)
+  if (!bodyResult.ok) {
+    return apiError(bodyResult.error, bodyResult.status, 'VALIDATION_ERROR')
+  }
+  const deleteParsed = z
+    .object({ contact: z.string().trim().min(5).max(160) })
+    .safeParse(bodyResult.data)
+  if (!deleteParsed.success) {
     return apiError('Valid contact is required.', 400, 'VALIDATION_ERROR')
   }
 
   try {
-    const rawContact = bodyResult.data.contact.trim()
+    const rawContact = deleteParsed.data.contact
     const profile = await getCustomerProfile(session.uid, session.phone)
     const cleanTargetDigits = rawContact.replace(/\D/g, '').slice(-10)
     const sessionDigits = (session.phone || '').replace(/\D/g, '').slice(-10)

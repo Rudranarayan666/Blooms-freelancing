@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "seed": "tsx --conditions=react-server scripts/seed-db.ts",
-    "test": "tsx --conditions=react-server --test tests/storefront.test.ts tests/security-core.test.ts tests/api-handlers.test.ts tests/stage*.test.ts",
+    "test": "tsx --conditions=react-server --test tests/storefront.test.ts tests/security-core.test.ts tests/security-hardening.test.ts tests/api-handlers.test.ts tests/stage*.test.ts",
     "test:all": "tsx --conditions=react-server --test tests/*.test.ts"
   },
   "dependencies": {

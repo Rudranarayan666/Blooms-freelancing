@@ -131,7 +131,7 @@ export async function reserveStockBatch(
 
       decremented.push({ slug: item.slug, quantity: item.quantity })
 
-      if (updated.stockQuantity <= 0 && product.trackInventory) {
+      if (updated.stockQuantity <= 0 && enforceStrictStock) {
         await ProductModel.updateOne(
           { slug: item.slug, stockQuantity: { $lte: 0 } },
           { $set: { inStock: false } },
@@ -161,18 +161,24 @@ export async function releaseStockBatch(
 
   for (const item of items) {
     if (item.quantity <= 0) continue
-    await ProductModel.updateOne(
-      exactReserved
-        ? { slug: item.slug }
-        : {
-            slug: item.slug,
-            $or: [{ trackInventory: true }, { stockQuantity: { $gt: 0 } }],
-          },
+    const trackedUpdate = await ProductModel.updateOne(
+      { slug: item.slug, trackInventory: true },
       {
         $inc: { stockQuantity: item.quantity },
         $set: { inStock: true },
       },
       session ? { session } : undefined,
     )
+    if (trackedUpdate.matchedCount === 0) {
+      await ProductModel.updateOne(
+        exactReserved
+          ? { slug: item.slug, trackInventory: { $ne: true } }
+          : { slug: item.slug, trackInventory: { $ne: true }, stockQuantity: { $gt: 0 } },
+        {
+          $inc: { stockQuantity: item.quantity },
+        },
+        session ? { session } : undefined,
+      )
+    }
   }
 }

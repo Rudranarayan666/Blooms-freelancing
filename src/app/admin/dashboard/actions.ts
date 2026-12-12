@@ -3,6 +3,7 @@
 import { revalidatePath, updateTag } from 'next/cache'
 import { headers } from 'next/headers'
 import { AppError } from '@/backend/http/api-response'
+import { refundRequestSchema } from '@/backend/validation/schemas'
 import { isAuthenticated } from '@/backend/auth/admin-auth'
 import { getClientIp } from '@/backend/security/rate-limit'
 import { CATALOG_CACHE_TAGS } from '@/backend/catalog/catalog-service'
@@ -367,11 +368,18 @@ export async function issueRefundAction(
 ): Promise<ActionResult> {
   const unauth = await requireAuthorizedAdmin()
   if (unauth) return unauth
+  const parsed = refundRequestSchema.safeParse({
+    ...(amountInr !== undefined ? { amountInr } : {}),
+    ...(reason !== undefined ? { reason } : {}),
+  })
+  if (!parsed.success) {
+    return { ok: false, message: parsed.error.issues[0]?.message || 'Invalid refund details.' }
+  }
   try {
     const res = await issueOrderRefund({
       orderNumber,
-      amountInr,
-      reason,
+      amountInr: parsed.data.amountInr,
+      reason: parsed.data.reason,
       ip: await getAdminIp(),
     })
     revalidatePath('/admin/dashboard/payments')

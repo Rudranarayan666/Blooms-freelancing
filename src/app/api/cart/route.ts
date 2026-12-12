@@ -11,10 +11,15 @@ import {
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: Request) {
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`cart_get_${session.uid}_${ip}`, 60, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many cart requests. Please slow down.', 429, 'RATE_LIMITED')
   }
   try {
     const cart = await getCustomerCart(session.uid)
@@ -26,7 +31,7 @@ export async function GET() {
 }
 
 export async function PUT(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()
@@ -67,12 +72,17 @@ export async function PUT(req: Request) {
 }
 
 export async function DELETE(req: Request) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()
   if (!session) {
     return apiError('Unauthorized', 401, 'UNAUTHORIZED')
+  }
+  const ip = getClientIp(req.headers)
+  const rl = await distributedRateLimit(`cart_clear_${session.uid}_${ip}`, 20, 5 * 60 * 1000)
+  if (!rl.allowed) {
+    return apiError('Too many cart updates. Please slow down.', 429, 'RATE_LIMITED')
   }
   try {
     await clearCustomerCart(session.uid)

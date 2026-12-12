@@ -26,6 +26,7 @@ export const UserSchema = new Schema(
     email: { type: String, default: '', trim: true },
     addresses: { type: [AddressSchema], default: [] },
     isBlocked: { type: Boolean, default: false },
+    tokenVersion: { type: Number, default: 1, min: 1 },
     lastLoginAt: { type: Date },
   },
   { timestamps: true },
@@ -80,6 +81,7 @@ export const CartSchema = new Schema(
   },
   { timestamps: true },
 )
+CartSchema.index({ updatedAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 90 })
 
 /* ---------------------------- Wishlist ------------------------------ */
 

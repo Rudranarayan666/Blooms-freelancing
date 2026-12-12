@@ -8,12 +8,20 @@ export function isAllowedOrigin(
   req: Request,
   options?: { requireExplicitOrigin?: boolean },
 ): boolean {
-  const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase()
-  if (secFetchSite === 'cross-site') {
+  const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase().trim()
+  if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
     return false
   }
 
-  const host = (req.headers.get('x-forwarded-host') || req.headers.get('host'))?.split(',')[0]?.trim().toLowerCase()
+  const trustForwardedHost =
+    process.env.VERCEL === '1' ||
+    Boolean(process.env.VERCEL_ENV) ||
+    process.env.CLOUDFLARE_PROXY_ENABLED === 'true' ||
+    process.env.TRUST_X_FORWARDED_HOST === 'true'
+  const rawHost = trustForwardedHost
+    ? req.headers.get('x-forwarded-host') || req.headers.get('host')
+    : req.headers.get('host')
+  const host = rawHost?.split(',')[0]?.trim().toLowerCase()
   const allowedHosts = new Set<string>()
   if (host) allowedHosts.add(host)
   for (const envUrl of [

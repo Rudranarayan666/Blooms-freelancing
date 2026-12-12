@@ -1,8 +1,12 @@
 import 'server-only'
 import { z } from 'zod'
 import { ORDER_STATUSES } from '@/shared/types/order'
-import { validateDataUrlImage } from '@/backend/media/cloudinary'
+import { isAllowedReviewCloudinaryUrl, validateDataUrlImage } from '@/backend/media/cloudinary'
 export { isAllowedOrigin } from '@/backend/security/request-guards'
+
+const SLUG_REGEX = /^[a-z0-9-]{1,120}$/
+const ORDER_NUMBER_REGEX = /^[A-Za-z0-9_-]{4,40}$/
+const COUPON_CODE_REGEX = /^[A-Za-z0-9_-]{0,32}$/
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 5MB
 
@@ -14,7 +18,7 @@ export function isSafeImageSource(value: string): boolean {
   const trimmed = value.trim()
   if (!trimmed) return false
   if (trimmed.startsWith('/')) {
-    return !trimmed.startsWith('//')
+    return !trimmed.startsWith('//') && !trimmed.startsWith('/\\')
   }
   if (trimmed.startsWith('data:')) {
     try {
@@ -32,12 +36,22 @@ export function isSafeImageSource(value: string): boolean {
   }
 }
 
+export function isSafeExternalHttpsUrl(value: string | null | undefined): boolean {
+  if (!value) return false
+  try {
+    const parsed = new URL(value.trim())
+    return parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
 export const authVerifySchema = z.object({
   idToken: z.string().trim().min(10).max(4096),
 })
 
 export const checkoutItemInputSchema = z.object({
-  slug: z.string().trim().min(1).max(120),
+  slug: z.string().trim().regex(SLUG_REGEX, 'Invalid product slug'),
   qty: z.coerce.number().int().min(1).max(50),
 })
 
@@ -55,14 +69,14 @@ export const checkoutPayloadSchema = z.object({
   items: z
     .array(
       z.object({
-        slug: z.string().trim().min(1).max(120),
+        slug: z.string().trim().regex(SLUG_REGEX, 'Invalid product slug'),
         qty: z.coerce.number().int().min(1).max(50),
         itemType: z.enum(['standard', 'custom-hamper']).optional().default('standard'),
-        hamperConfigSlug: z.string().trim().max(120).optional(),
+        hamperConfigSlug: z.string().trim().regex(SLUG_REGEX, 'Invalid hamper slug').optional(),
         addonSlugs: z
           .array(
             z.object({
-              slug: z.string().trim().min(1).max(120),
+              slug: z.string().trim().regex(SLUG_REGEX, 'Invalid add-on slug'),
               qty: z.coerce.number().int().min(1).max(10),
             }),
           )
@@ -81,7 +95,7 @@ export const checkoutPayloadSchema = z.object({
     .min(1)
     .max(50),
   customer: checkoutCustomerInputSchema,
-  couponCode: z.string().trim().max(40).optional().default(''),
+  couponCode: z.string().trim().regex(COUPON_CODE_REGEX, 'Invalid coupon code').optional().default(''),
   idempotencyKey: z.string().trim().min(8).max(120).optional(),
   personalisation: z
     .object({
@@ -115,14 +129,14 @@ export const checkoutPayloadSchema = z.object({
 })
 
 export const razorpayCreateOrderSchema = z.object({
-  orderNumber: z.string().trim().min(4).max(40),
+  orderNumber: z.string().trim().regex(ORDER_NUMBER_REGEX, 'Invalid order number'),
 })
 
 export const razorpayVerifySchema = z.object({
-  orderNumber: z.string().trim().min(4).max(40),
-  razorpay_order_id: z.string().trim().min(6).max(80),
-  razorpay_payment_id: z.string().trim().min(6).max(80),
-  razorpay_signature: z.string().trim().min(16).max(256),
+  orderNumber: z.string().trim().regex(ORDER_NUMBER_REGEX, 'Invalid order number'),
+  razorpay_order_id: z.string().trim().regex(/^[A-Za-z0-9_]{6,80}$/, 'Invalid Razorpay order id'),
+  razorpay_payment_id: z.string().trim().regex(/^[A-Za-z0-9_]{6,80}$/, 'Invalid Razorpay payment id'),
+  razorpay_signature: z.string().trim().regex(/^[a-fA-F0-9]{16,256}$/, 'Invalid Razorpay signature'),
 })
 
 export const refundRequestSchema = z.object({
@@ -158,8 +172,25 @@ export const customerAddressInputSchema = z.object({
   isDefault: z.boolean().optional().default(false),
 })
 
+export const customerAddressPatchSchema = z.object({
+  label: z.string().trim().min(1).max(40).optional(),
+  recipientName: z.string().trim().min(2).max(100).optional(),
+  recipientPhone: z
+    .string()
+    .trim()
+    .regex(/^(\+91)?[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number')
+    .optional()
+    .or(z.literal('')),
+  address: z.string().trim().min(5, 'Full delivery address is required').max(400).optional(),
+  landmark: z.string().trim().max(160).optional(),
+  city: z.string().trim().min(2, 'City is required').max(80).optional(),
+  state: z.string().trim().max(80).optional(),
+  pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode').optional(),
+  isDefault: z.boolean().optional(),
+})
+
 export const reviewCreateSchema = z.object({
-  productSlug: z.string().trim().min(1).max(120),
+  productSlug: z.string().trim().regex(SLUG_REGEX, 'Invalid product slug'),
   rating: z.coerce.number().int().min(1).max(5),
   title: z.string().trim().max(120).optional().default(''),
   comment: z.string().trim().min(5, 'Please share a few words about your order').max(1000),
@@ -169,8 +200,8 @@ export const reviewCreateSchema = z.object({
         .string()
         .trim()
         .refine(
-          (val) => val.startsWith('https://res.cloudinary.com/') || (val.startsWith('/') && !val.startsWith('//')),
-          'Only uploaded Cloudinary image URLs are accepted for reviews',
+          (val) => isAllowedReviewCloudinaryUrl(val),
+          'Only uploaded Cloudinary review image URLs are accepted for reviews',
         ),
     )
     .max(4)

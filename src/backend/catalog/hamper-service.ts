@@ -163,12 +163,16 @@ export async function validateAndPriceHamper(input: {
   if (baseProduct.inStock === false) {
     throw new AppError(`"${baseProduct.name}" is currently out of stock.`, 409, 'OUT_OF_STOCK')
   }
-  if (
-    config?.baseProductSlugs.length &&
-    !config.baseProductSlugs.includes(baseProduct.slug)
-  ) {
+  const baseEligible = config?.baseProductSlugs.length
+    ? config.baseProductSlugs.includes(baseProduct.slug)
+    : Boolean(baseProduct.isHamperBase) ||
+      baseProduct.categories.some((c) =>
+        ['hamper', 'best-seller', 'real', 'chocolate', 'wedding-nikah'].includes(c),
+      )
+
+  if (!baseEligible) {
     throw new AppError(
-      `"${baseProduct.name}" is not eligible as base for "${config.title}".`,
+      `"${baseProduct.name}" is not eligible as a hamper centerpiece base.`,
       400,
       'INELIGIBLE_BASE',
     )
@@ -197,12 +201,12 @@ export async function validateAndPriceHamper(input: {
     if (addon.inStock === false) {
       throw new AppError(`Add-on "${addon.name}" is currently out of stock.`, 409, 'OUT_OF_STOCK')
     }
-    if (
-      config?.allowedAddonSlugs.length &&
-      !config.allowedAddonSlugs.includes(addon.slug)
-    ) {
+    const addonAllowed = config?.allowedAddonSlugs.length
+      ? config.allowedAddonSlugs.includes(addon.slug)
+      : addon.isHamperAddon !== false
+    if (!addonAllowed) {
       throw new AppError(
-        `"${addon.name}" is not available as an add-on in "${config.title}".`,
+        `"${addon.name}" is not available as a hamper add-on.`,
         400,
         'INELIGIBLE_ADDON',
       )
@@ -231,7 +235,7 @@ export async function validateAndPriceHamper(input: {
   const packagingFee = config?.basePackagingFee ?? 0
   const grossUnit = basePrice + addonsSubtotal + packagingFee
   const bundleDiscount =
-    config && config.discountPercent > 0
+    config && config.discountPercent > 0 && totalAddonUnits >= 1
       ? Math.round((grossUnit * config.discountPercent) / 100)
       : 0
   const unitPrice = Math.max(1, grossUnit - bundleDiscount)

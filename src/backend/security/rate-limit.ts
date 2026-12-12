@@ -27,17 +27,22 @@ function sanitizeIpToken(raw: string | null | undefined, fromRight = false): str
 }
 
 export function getClientIp(reqHeaders: Headers): string {
-  // Only trust CF-Connecting-IP when traffic is strictly routed & verified via Cloudflare proxy.
+  // Trust forwarding headers only from explicitly configured proxy infrastructure.
   if (process.env.CLOUDFLARE_PROXY_ENABLED === 'true') {
     const cfIp = sanitizeIpToken(reqHeaders.get('cf-connecting-ip'))
     if (cfIp) return cfIp
   }
-  return (
-    sanitizeIpToken(reqHeaders.get('x-real-ip')) ||
-    sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
-    sanitizeIpToken(reqHeaders.get('x-forwarded-for'), true) ||
-    '127.0.0.1'
-  )
+  if (process.env.VERCEL === '1' || Boolean(process.env.VERCEL_ENV)) {
+    const vercelIp =
+      sanitizeIpToken(reqHeaders.get('x-vercel-forwarded-for')) ||
+      sanitizeIpToken(reqHeaders.get('x-real-ip'))
+    if (vercelIp) return vercelIp
+  }
+  if (process.env.TRUST_X_REAL_IP === 'true') {
+    const realIp = sanitizeIpToken(reqHeaders.get('x-real-ip'))
+    if (realIp) return realIp
+  }
+  return sanitizeIpToken(reqHeaders.get('x-forwarded-for'), true) || '127.0.0.1'
 }
 
 export function rateLimit(identifier: string, limit: number, windowMs: number): boolean {

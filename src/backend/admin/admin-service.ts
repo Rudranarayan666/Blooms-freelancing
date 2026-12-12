@@ -7,7 +7,9 @@ import { seedDatabase } from '@/backend/database/seed/seed-service'
 import { isSafeImageSource, orderFulfillmentSchema, orderStatusSchema } from '@/backend/validation/schemas'
 import { defaultSiteContent } from '@/backend/database/seed/catalog-data'
 import { extractOrderStockItems, releaseStockBatch } from '@/backend/catalog/inventory-service'
+import { incrementCouponUsage, releaseCouponUsage } from '@/backend/catalog/pricing-service'
 import { updateOrderStatusChecked } from '@/backend/orders/order-service'
+import { AppError } from '@/backend/http/api-response'
 import { logAdminAction } from '@/backend/admin/audit-service'
 import {
   approveOrderForDispatch,
@@ -67,36 +69,37 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
     const seoTitle = String(formData.get('seoTitle') || '').trim()
     const seoDescription = String(formData.get('seoDescription') || '').trim()
     const inStock = formData.get('inStock') === 'true'
-    const stockQuantity = Number(formData.get('stockQuantity') || 0)
+    const stockQuantity = Math.trunc(Number(formData.get('stockQuantity') || 0))
     const trackInventory = formData.get('trackInventory') === 'true'
-    const lowStockThreshold = Number(formData.get('lowStockThreshold') || 3)
+    const lowStockThreshold = Math.trunc(Number(formData.get('lowStockThreshold') || 3))
     const shippingTypeRaw = String(formData.get('shippingType') || 'pan-india')
     const shippingType = shippingTypeRaw === 'local-fresh' ? 'local-fresh' : 'pan-india'
-    const sku = String(formData.get('sku') || '').trim()
-    const weightGrams = Number(formData.get('weightGrams') || 500)
+    const sku = String(formData.get('sku') || '').trim().slice(0, 64)
+    const weightGrams = Math.trunc(Number(formData.get('weightGrams') || 500))
     const isHamperBase = formData.get('isHamperBase') === 'true'
     const isHamperAddon = formData.get('isHamperAddon') === 'true'
 
-    if (!name || !Number.isFinite(price) || price <= 0) {
+    if (!name || !Number.isFinite(price) || price <= 0 || price > 1_000_000) {
       return { ok: false, message: 'Valid product name and price are required.' }
     }
-    if (originalPrice !== undefined && (!Number.isFinite(originalPrice) || originalPrice < 0)) {
+    if (originalPrice !== undefined && (!Number.isFinite(originalPrice) || originalPrice < 0 || originalPrice > 1_000_000)) {
       return { ok: false, message: 'Original price must be a positive number.' }
     }
-    if (!Number.isFinite(stockQuantity) || stockQuantity < 0) {
-      return { ok: false, message: 'Stock quantity cannot be negative.' }
+    if (!Number.isFinite(stockQuantity) || stockQuantity < 0 || stockQuantity > 100_000) {
+      return { ok: false, message: 'Stock quantity must be between 0 and 100,000.' }
     }
     if (!Number.isFinite(lowStockThreshold) || lowStockThreshold < 0) {
       return { ok: false, message: 'Low stock threshold cannot be negative.' }
     }
-    if (!Number.isFinite(weightGrams) || weightGrams < 1) {
-      return { ok: false, message: 'Weight must be at least 1 gram.' }
+    if (!Number.isFinite(weightGrams) || weightGrams < 1 || weightGrams > 100_000) {
+      return { ok: false, message: 'Weight must be between 1g and 100,000g.' }
     }
 
     const rawImages = String(formData.get('images') || '')
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
+      .slice(0, 12)
 
     for (const img of rawImages) {
       if (!isSafeImageSource(img)) {
@@ -108,10 +111,11 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
     const imagePublicIds = images
-      .map(extractCloudinaryPublicId)
+      .map((u) => extractCloudinaryPublicId(u))
       .filter((id): id is string => Boolean(id))
 
-    const slug = originalSlug || (customSlugRaw ? slugify(customSlugRaw) : slugify(name))
+    const normalizedOriginalSlug = originalSlug ? slugify(originalSlug) : ''
+    const slug = normalizedOriginalSlug || (customSlugRaw ? slugify(customSlugRaw) : slugify(name))
     if (!slug) {
       return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
     }
@@ -179,15 +183,32 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
       .lean()
     await ProductModel.deleteOne({ slug })
     if (existing) {
-      const publicIds = [
-        ...(Array.isArray(existing.imagePublicIds) ? existing.imagePublicIds : []),
-        ...(Array.isArray(existing.images)
-          ? existing.images
-              .map(extractCloudinaryPublicId)
-              .filter((id): id is string => Boolean(id))
-          : []),
-      ]
-      await deleteCloudinaryAssets(publicIds)
+      const publicIds = Array.from(
+        new Set([
+          ...(Array.isArray(existing.imagePublicIds) ? existing.imagePublicIds : []),
+          ...(Array.isArray(existing.images)
+            ? existing.images
+                .map((u) => extractCloudinaryPublicId(u))
+                .filter((id): id is string => Boolean(id))
+            : []),
+        ]),
+      )
+      const unreferencedIds: string[] = []
+      for (const id of publicIds) {
+        const stillUsedByCloneOrSibling = await ProductModel.exists({
+          slug: { $ne: slug },
+          $or: [
+            { imagePublicIds: id },
+            ...(Array.isArray(existing.images) && existing.images.length
+              ? [{ images: { $in: existing.images.filter((u) => extractCloudinaryPublicId(u) === id) } }]
+              : []),
+          ],
+        })
+        if (!stillUsedByCloneOrSibling) {
+          unreferencedIds.push(id)
+        }
+      }
+      await deleteCloudinaryAssets(unreferencedIds)
     }
     await logAdminAction({
       action: 'product.delete',
@@ -219,7 +240,8 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
     if (!name) return { ok: false, message: 'Category name is required.' }
     if (!Number.isFinite(order)) return { ok: false, message: 'Display order must be a valid number.' }
 
-    const slug = originalSlug || slugify(name)
+    const normalizedOriginalSlug = originalSlug ? slugify(originalSlug) : ''
+    const slug = normalizedOriginalSlug || slugify(name)
     if (!slug) {
       return { ok: false, message: 'Category name must include letters or numbers to create a URL slug.' }
     }
@@ -274,6 +296,7 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean)
+      .slice(0, 12)
 
     for (const img of rawBanners) {
       if (!isSafeImageSource(img)) {
@@ -397,7 +420,7 @@ export async function setOrderStatus(orderNumber: string, status: string): Promi
     return { ok: true, message: 'Order status updated.' }
   } catch (error) {
     console.error('[admin] updateOrderStatus error:', error)
-    const msg = error instanceof Error ? error.message : 'Could not update the order.'
+    const msg = error instanceof AppError ? error.message : 'Could not update the order.'
     return { ok: false, message: msg }
   }
 }
@@ -522,12 +545,22 @@ export async function setOrderFulfillment(
     const unsetFields: Record<string, 1> = {}
 
     if (parsed.data.paymentStatus) {
+      if (order.paymentStatus === 'paid' && parsed.data.paymentStatus !== 'paid') {
+        return {
+          ok: false,
+          message: 'Paid order status cannot be downgraded manually; issue a refund instead.',
+        }
+      }
       setFields.paymentStatus = parsed.data.paymentStatus
       if (parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid') {
         setFields.paidAt = new Date()
         unsetFields.expiresAt = 1
         if (order.status === 'pending' || order.status === 'sent-via-whatsapp') {
           setFields.status = 'confirmed'
+        }
+        if (order.couponCode && !order.couponReserved) {
+          await incrementCouponUsage(order.couponCode).catch(() => null)
+          setFields.couponReserved = true
         }
       }
     }
@@ -599,10 +632,20 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
       order.status === 'pending' || order.status === 'sent-via-whatsapp'
         ? 'confirmed'
         : order.status
+    let claimedCoupon = false
+    if (order.couponCode && !order.couponReserved) {
+      await incrementCouponUsage(order.couponCode).catch(() => null)
+      claimedCoupon = true
+    }
     await OrderModel.updateOne(
       { orderNumber },
       {
-        $set: { paymentStatus: 'paid', paidAt: new Date(), status: nextStatus },
+        $set: {
+          paymentStatus: 'paid',
+          paidAt: new Date(),
+          status: nextStatus,
+          ...(claimedCoupon ? { couponReserved: true } : {}),
+        },
         $unset: { expiresAt: 1 },
         $push: {
           statusHistory: {
@@ -623,7 +666,7 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
     return { ok: true, message: `Order #${orderNumber} marked paid.` }
   } catch (error) {
     console.error('[admin] setOrderPaid error:', error)
-    const msg = error instanceof Error ? error.message : 'Could not mark order as paid.'
+    const msg = error instanceof AppError ? error.message : 'Could not mark order as paid.'
     return { ok: false, message: msg }
   }
 }
@@ -647,11 +690,20 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
       existing.inventoryReserved &&
       !['delivered', 'cancelled', 'refunded'].includes(existing.status ?? 'pending')
     ) {
-      const hasExact = Array.isArray(existing.reservedItems) && existing.reservedItems.length > 0
-      const releaseItems = hasExact
-        ? existing.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
-        : extractOrderStockItems(existing.items ?? [])
-      await releaseStockBatch(releaseItems, undefined, hasExact)
+      const claimed = await OrderModel.findOneAndUpdate(
+        { orderNumber, inventoryReserved: true },
+        { $set: { inventoryReserved: false } },
+      ).lean()
+      if (claimed) {
+        const hasExact = Array.isArray(existing.reservedItems) && existing.reservedItems.length > 0
+        const releaseItems = hasExact
+          ? existing.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+          : extractOrderStockItems(existing.items ?? [])
+        await releaseStockBatch(releaseItems, undefined, hasExact)
+      }
+    }
+    if (existing.couponCode && existing.couponReserved) {
+      await releaseCouponUsage(existing.couponCode).catch(() => null)
     }
     await Promise.all([
       OrderModel.deleteOne({ orderNumber }),
@@ -688,7 +740,7 @@ export async function pushOrderToShiprocketService(orderNumber: string): Promise
     console.error('[admin] pushOrderToShiprocketService error:', error)
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Could not push order to Shiprocket.',
+      message: error instanceof AppError ? error.message : 'Could not push order to Shiprocket.',
     }
   }
 }
@@ -705,7 +757,7 @@ export async function syncOrderShiprocketTrackingService(
     console.error('[admin] syncOrderShiprocketTrackingService error:', error)
     return {
       ok: false,
-      message: error instanceof Error ? error.message : 'Failed to sync Shiprocket tracking.',
+      message: error instanceof AppError ? error.message : 'Failed to sync Shiprocket tracking.',
     }
   }
 }

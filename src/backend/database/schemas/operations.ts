@@ -52,6 +52,7 @@ export const AdminAuditLogSchema = new Schema(
   { timestamps: true },
 )
 AdminAuditLogSchema.index({ createdAt: -1 })
+AdminAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 })
 
 /* --------------------------- Rate Limit ----------------------------- */
 
@@ -75,3 +76,16 @@ export const RevokedTokenSchema = new Schema(
   { timestamps: false },
 )
 RevokedTokenSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+
+/* ------------------------- Revoked Subjects ------------------------- */
+
+export const RevokedSubjectSchema = new Schema(
+  {
+    subject: { type: String, required: true, unique: true },
+    revokedBefore: { type: Date, required: true },
+    deleted: { type: Boolean, default: false },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: false },
+)
+RevokedSubjectSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })

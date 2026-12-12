@@ -4,7 +4,7 @@ import { MapPin, Phone, Mail } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-icons'
 import { NewsletterSubscribe } from '@/frontend/components/layout/newsletter-subscribe'
 import { CookiePreferencesButton } from '@/frontend/components/layout/cookie-preferences-button'
-import { site } from '@/shared/config/site'
+import { safeExternalHttpsUrl, site } from '@/shared/config/site'
 import { policies } from '@/shared/config/policies'
 import { getSiteContent } from '@/backend/catalog/catalog-service'
 
@@ -116,7 +116,7 @@ export async function Footer() {
             </p>
             <div className="mt-4 flex items-center gap-2.5">
               <a
-                href={content.instagramUrl || site.socials.instagram}
+                href={safeExternalHttpsUrl(content.instagramUrl, site.socials.instagram)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Instagram"
@@ -125,7 +125,7 @@ export async function Footer() {
                 <InstagramIcon className="h-4 w-4" />
               </a>
               <a
-                href={content.youtubeUrl || site.socials.youtube}
+                href={safeExternalHttpsUrl(content.youtubeUrl, site.socials.youtube)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="YouTube"
@@ -134,7 +134,7 @@ export async function Footer() {
                 <YoutubeIcon className="h-4 w-4" />
               </a>
               <a
-                href={content.mapsUrl || site.socials.maps}
+                href={safeExternalHttpsUrl(content.mapsUrl, site.socials.maps)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Google Maps"

@@ -17,7 +17,7 @@ import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/ca
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import type { Category, Product } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { site } from '@/shared/config/site'
+import { safeExternalHttpsUrl, site } from '@/shared/config/site'
 
 export const dynamic = 'force-dynamic'
 
@@ -397,7 +397,7 @@ export default async function HomePage() {
                   {content.contactAddress || site.address}
                 </p>
                 <a
-                  href={content.mapsUrl || site.mapsUrl}
+                  href={safeExternalHttpsUrl(content.mapsUrl, site.mapsUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-5 inline-flex min-h-[40px] items-center justify-center rounded-full bg-foreground px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-black/85"

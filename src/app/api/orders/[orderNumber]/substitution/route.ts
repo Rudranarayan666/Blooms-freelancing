@@ -40,7 +40,12 @@ export async function POST(
 
   try {
     const { orderNumber } = await context.params
-    const cleanOrderNumber = decodeURIComponent(orderNumber || '').trim()
+    let cleanOrderNumber = ''
+    try {
+      cleanOrderNumber = decodeURIComponent(orderNumber || '').trim()
+    } catch {
+      return apiError('Invalid order number', 400, 'INVALID_ORDER_NUMBER')
+    }
     if (!/^[A-Za-z0-9_-]{3,40}$/.test(cleanOrderNumber)) {
       return apiError('Invalid order number', 400, 'INVALID_ORDER_NUMBER')
     }

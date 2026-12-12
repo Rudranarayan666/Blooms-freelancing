@@ -2,7 +2,7 @@ import { getCustomerSession } from '@/backend/auth/customer-auth'
 import { AppError, apiError, apiSuccess } from '@/backend/http/api-response'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
-import { customerAddressInputSchema } from '@/backend/validation/schemas'
+import { customerAddressPatchSchema } from '@/backend/validation/schemas'
 import { deleteCustomerAddress, updateCustomerAddress } from '@/backend/customers/customer-service'
 
 export const dynamic = 'force-dynamic'
@@ -11,7 +11,7 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()
@@ -29,7 +29,7 @@ export async function PATCH(
     return apiError(bodyResult.error, bodyResult.status, 'INVALID_BODY')
   }
 
-  const parsed = customerAddressInputSchema.partial().safeParse(bodyResult.data)
+  const parsed = customerAddressPatchSchema.safeParse(bodyResult.data)
   if (!parsed.success) {
     return apiError(
       parsed.error.issues[0]?.message || 'Invalid address update',
@@ -55,7 +55,7 @@ export async function DELETE(
   req: Request,
   context: { params: Promise<{ id: string }> },
 ) {
-  if (!isAllowedOrigin(req)) {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
     return apiError('Forbidden', 403, 'FORBIDDEN')
   }
   const session = await getCustomerSession()

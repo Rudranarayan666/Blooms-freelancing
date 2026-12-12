@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { Mail, MapPin, Phone } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-icons'
-import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
+import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE, safeExternalHttpsUrl } from '@/shared/config/site'
 import { ContactForm } from '@/frontend/features/contact/components/contact-form'
 import { MapEmbed } from '@/frontend/components/shared/map-embed'
 import { PageHero } from '@/frontend/components/shared/page-hero'
@@ -40,7 +40,7 @@ export default async function ContactPage() {
       icon: MapPin,
       label: 'Thane boutique',
       value: content.contactAddress,
-      href: content.mapsUrl || site.mapsUrl,
+      href: safeExternalHttpsUrl(content.mapsUrl, site.mapsUrl),
     },
   ]
 
@@ -107,7 +107,7 @@ export default async function ContactPage() {
 
                 <div className="mt-5 flex items-center gap-2.5">
                   <Link
-                    href={content.instagramUrl || site.socials.instagram}
+                    href={safeExternalHttpsUrl(content.instagramUrl, site.socials.instagram)}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="Instagram"
@@ -116,7 +116,7 @@ export default async function ContactPage() {
                     <InstagramIcon className="h-4 w-4" />
                   </Link>
                   <Link
-                    href={content.youtubeUrl || site.socials.youtube}
+                    href={safeExternalHttpsUrl(content.youtubeUrl, site.socials.youtube)}
                     target="_blank"
                     rel="noreferrer"
                     aria-label="YouTube"

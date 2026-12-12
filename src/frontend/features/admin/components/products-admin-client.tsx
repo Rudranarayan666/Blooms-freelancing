@@ -6,7 +6,12 @@ import Link from 'next/link'
 import { Copy, Download, ExternalLink, Eye, EyeOff, Pencil, Search, Star } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Category, Product } from '@/shared/types/catalog'
-import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import {
+  escapeCsvCell,
+  formatPrice,
+  getDiscountInfo,
+  isUnoptimizedImageSrc,
+} from '@/frontend/lib/format'
 import { ProductForm } from '@/frontend/features/admin/components/product-form'
 import { DeleteButton } from '@/frontend/features/admin/components/delete-button'
 import { cloneProduct, deleteProduct, quickUpdateProduct } from '@/app/admin/dashboard/actions'
@@ -91,7 +96,7 @@ export function ProductsAdminClient({
       toast.error('No products in current filter to export.')
       return
     }
-    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const esc = (v: string | number | boolean | undefined | null) => escapeCsvCell(v)
     const header = ['Slug', 'Name', 'Price', 'Original Price', 'Availability', 'In Stock', 'Stock Qty', 'Best Seller', 'Visible', 'Categories']
     const rows = filtered.map((p) => [
       esc(p.slug),

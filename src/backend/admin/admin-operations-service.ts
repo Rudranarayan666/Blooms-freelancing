@@ -1,4 +1,5 @@
 import 'server-only'
+import mongoose from 'mongoose'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import {
@@ -501,14 +502,18 @@ export async function getAdminReviewsList(statusFilter?: string): Promise<Review
 
 export async function deleteReviewAdmin(reviewId: string, ip?: string) {
   requireDb()
+  if (!mongoose.isValidObjectId(reviewId)) {
+    throw new AppError('Invalid review ID.', 400, 'INVALID_REVIEW_ID')
+  }
   await connectToDatabase()
+  const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
   const removed = await ReviewModel.findByIdAndDelete(reviewId).lean()
   if (removed) {
     await recalculateProductRating(removed.productSlug).catch(() => null)
     const imgIds = Array.isArray(removed.images)
       ? removed.images
-          .map(extractCloudinaryPublicId)
-          .filter((id): id is string => Boolean(id))
+          .map((u) => extractCloudinaryPublicId(u, expectedCloud))
+          .filter((id): id is string => Boolean(id && id.startsWith('bloom-blossom/reviews/')))
       : []
     if (imgIds.length > 0) {
       await deleteCloudinaryAssets(imgIds).catch(() => null)

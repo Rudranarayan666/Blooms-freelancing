@@ -26,14 +26,14 @@ export type VerifiedUser = { uid: string; phone: string | null }
 export async function verifyIdToken(idToken: string): Promise<VerifiedUser | null> {
   const app = getAdminApp()
   if (!app) {
-    if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEMO_AUTH === 'true') {
+    if (process.env.NODE_ENV === 'development' && process.env.ALLOW_DEMO_AUTH === 'true') {
       return { uid: 'demo-user', phone: '+910000000000' }
     }
     console.error('[auth] Firebase Admin is not configured; rejecting token verification.')
     return null
   }
   try {
-    const decoded = await getAuth(app).verifyIdToken(idToken)
+    const decoded = await getAuth(app).verifyIdToken(idToken, true)
     return { uid: decoded.uid, phone: decoded.phone_number ?? null }
   } catch (error) {
     console.error('[auth] verifyIdToken failed:', error)

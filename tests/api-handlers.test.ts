@@ -48,7 +48,11 @@ test('public API route handlers work cleanly when DB is off and catalog is empty
     const calcRes = await hamperCalcPost(
       new Request('http://localhost/api/hampers/calculate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          host: 'localhost',
+          origin: 'http://localhost',
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           configSlug: 'signature-custom-hamper',
           baseSlug: 'nonexistent-base',
