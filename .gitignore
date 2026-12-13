@@ -18,5 +18,11 @@ node_modules
 .DS_Store
 tsconfig.tsbuildinfo
 
-# Sensitive keys
+# Sensitive keys & local secrets
 *-firebase-adminsdk-*.json
+firebase-adminsdk*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+.envrc

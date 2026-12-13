@@ -4,6 +4,7 @@ import { DEFAULT_SITE_SETTINGS } from '../src/shared/types/commerce'
 import {
   calculateShippingFee,
   detectShippingZone,
+  isLocalFreshProduct,
   validateDeliveryCompatibility,
 } from '../src/backend/catalog/pricing-service'
 import { validateAndPriceHamper } from '../src/backend/catalog/hamper-service'
@@ -39,6 +40,14 @@ test('shipping zone detection and delivery compatibility enforce Mumbai/Thane fr
     validateDeliveryCompatibility([hamperProduct], 'pan-india').compatible,
     true,
   )
+
+  // Explicit pan-india satin rose keepsake ships nationally even inside single-rose category
+  assert.equal(
+    isLocalFreshProduct({ shippingType: 'pan-india', categories: ['single-rose', 'artificial'] }),
+    false,
+  )
+  // Legacy products without explicit shippingType retain category-based fresh detection
+  assert.equal(isLocalFreshProduct({ categories: ['single-rose'] }), true)
 })
 
 test('shipping fee thresholds calculate accurately by zone', () => {

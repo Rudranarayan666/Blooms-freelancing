@@ -194,6 +194,87 @@ export async function uploadValidatedBuffer(
   }
 }
 
+export type UploadedAssetMetadata = {
+  secureUrl: string
+  publicId: string
+  format: string
+  width: number
+  height: number
+  bytes: number
+  reused: boolean
+}
+
+/**
+ * Deterministically uploads a validated image buffer using a stable public_id
+ * under the requested folder. Reuses existing Cloudinary assets with the same
+ * full public_id without overwriting production media.
+ */
+export async function uploadDeterministicAsset(
+  buffer: Buffer,
+  folder: string,
+  publicId: string,
+): Promise<UploadedAssetMetadata> {
+  const mime = detectImageMimeFromBuffer(buffer)
+  if (!mime) {
+    throw new AppError(
+      'Invalid or oversized image file (JPG, PNG, WebP up to 5MB only).',
+      400,
+      'INVALID_IMAGE_BYTES',
+    )
+  }
+  assertSafeImageDimensions(buffer, mime)
+
+  if (!ensureConfigured()) {
+    throw new AppError('Cloudinary image storage is not configured.', 503, 'CLOUDINARY_NOT_CONFIGURED')
+  }
+
+  const cleanFolder = folder.replace(/^\/+|\/+$/g, '')
+  const cleanId = publicId.replace(/^\/+|\/+$/g, '')
+  const fullPublicId = `${cleanFolder}/${cleanId}`
+
+  try {
+    const existing = await cloudinary.api.resource(fullPublicId, { resource_type: 'image' })
+    if (existing?.secure_url) {
+      return {
+        secureUrl: existing.secure_url,
+        publicId: existing.public_id,
+        format: String(existing.format || ''),
+        width: Number(existing.width || 0),
+        height: Number(existing.height || 0),
+        bytes: Number(existing.bytes || buffer.length),
+        reused: true,
+      }
+    }
+  } catch (err: unknown) {
+    const httpCode = (err as { error?: { http_code?: number }; http_code?: number } | null)?.error?.http_code
+      ?? (err as { http_code?: number } | null)?.http_code
+    if (httpCode && httpCode !== 404) {
+      throw err
+    }
+  }
+
+  const dataUri = `data:${mime};base64,${buffer.toString('base64')}`
+  const result = await cloudinary.uploader.upload(dataUri, {
+    folder: cleanFolder,
+    public_id: cleanId,
+    overwrite: false,
+    unique_filename: false,
+    use_filename: false,
+    resource_type: 'image',
+    allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+  })
+
+  return {
+    secureUrl: result.secure_url,
+    publicId: result.public_id,
+    format: String(result.format || ''),
+    width: Number(result.width || 0),
+    height: Number(result.height || 0),
+    bytes: Number(result.bytes || buffer.length),
+    reused: false,
+  }
+}
+
 /**
  * Validates and uploads a base64 data URL to Cloudinary.
  * Fails closed when live DB/production is active without Cloudinary credentials

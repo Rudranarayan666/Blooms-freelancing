@@ -16,6 +16,21 @@ import {
 
 export const dynamic = 'force-dynamic'
 
+const VIRTUAL_COLLECTIONS: Record<string, { name: string; blurb: string }> = {
+  'best-seller': {
+    name: 'Popular Picks',
+    blurb: 'Customer favourites, bestselling hampers, bouquets and keepsakes curated from Bloom Blossom.',
+  },
+  real: {
+    name: 'Fresh Flowers',
+    blurb: 'Handcrafted seasonal fresh flower bouquets available across Mumbai & Thane.',
+  },
+  artificial: {
+    name: 'Keepsake Flowers',
+    blurb: 'Long-lasting satin roses, handmade mini bouquets and floral gajras that stay vibrant.',
+  },
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -23,10 +38,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { category } = await params
   const cat = await getCategoryBySlug(category)
-  if (!cat) return { title: 'Collection — Bloom Blossom' }
+  const fallback = VIRTUAL_COLLECTIONS[category]
+  if (!cat && !fallback) return { title: 'Collection — Bloom Blossom' }
   return {
-    title: cat.seoTitle || `${cat.name} — Bloom Blossom`,
-    description: cat.seoDescription || cat.blurb,
+    title: cat?.seoTitle || `${cat?.name ?? fallback!.name} — Bloom Blossom`,
+    description: cat?.seoDescription || cat?.blurb || fallback!.blurb,
   }
 }
 
@@ -42,7 +58,19 @@ export default async function CategoryPage({
     getCategories(),
     getSiteContent(),
   ])
-  if (!cat) notFound()
+  const virtual = !cat ? VIRTUAL_COLLECTIONS[category] : undefined
+  if (!cat && !virtual) notFound()
+
+  const displayName = cat?.name ?? virtual!.name
+  const displayBlurb = cat?.blurb ?? virtual!.blurb
+  const resolvedProducts =
+    !cat && category === 'best-seller'
+      ? (() => {
+          const tagged = products.filter((p) => p.bestSeller || p.categories.includes('best-seller'))
+          return tagged.length > 0 ? tagged : products.filter((p) => p.inStock !== false)
+        })()
+      : products
+  const resolvedInitialCategory = !cat && category === 'best-seller' ? null : (cat?.slug ?? category)
 
   return (
     <>
@@ -50,22 +78,22 @@ export default async function CategoryPage({
       <main id="main-content">
         <PageHero
           eyebrow="COLLECTION"
-          title={cat.name}
-          description={cat.blurb}
+          title={displayName}
+          description={displayBlurb}
           crumbs={[
             { label: 'Home', href: '/' },
             { label: 'All Products', href: '/shop' },
-            { label: cat.name },
+            { label: displayName },
           ]}
         />
 
         <Suspense fallback={null}>
           <ShopCatalog
-            key={cat.slug}
-            products={products}
+            key={cat?.slug ?? category}
+            products={resolvedProducts}
             categories={categories}
             studioPhone={content.contactPhone}
-            initialCategory={cat.slug}
+            initialCategory={resolvedInitialCategory}
           />
         </Suspense>
 

@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "seed": "tsx --conditions=react-server scripts/seed-db.ts",
+    "catalog:preview": "tsx --conditions=react-server scripts/import-catalog.ts --dry-run",
+    "catalog:import": "tsx --conditions=react-server scripts/import-catalog.ts --commit",
     "test": "tsx --conditions=react-server --test tests/storefront.test.ts tests/security-core.test.ts tests/security-hardening.test.ts tests/api-handlers.test.ts tests/stage*.test.ts",
     "test:all": "tsx --conditions=react-server --test tests/*.test.ts"
   },

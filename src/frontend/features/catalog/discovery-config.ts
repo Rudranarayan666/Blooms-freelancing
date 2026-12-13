@@ -13,32 +13,32 @@ export const OCCASIONS: {
   {
     id: 'birthday',
     label: 'Birthday',
-    subtitle: 'Chocolates, cakes & vibrant hampers',
-    categorySlugs: ['cake', 'hamper', 'chocolate', 'trending', 'girls'],
+    subtitle: 'Chocolates, banners & vibrant hampers',
+    categorySlugs: ['cake', 'hamper', 'chocolate', 'trending', 'girls', 'personalised-party-banners', 'bangles-jhumka'],
   },
   {
     id: 'anniversary',
     label: 'Anniversary & Romance',
-    subtitle: 'Red roses, chocolate bouquets & keepsakes',
-    categorySlugs: ['real', 'chocolate', 'valentine-s-special', 'single-rose', 'best-seller'],
+    subtitle: 'Roses, chocolate bouquets & keepsakes',
+    categorySlugs: ['real', 'chocolate', 'valentine-s-special', 'single-rose', 'best-seller', 'bangles-jhumka', 'mini-bouquet-keychain'],
   },
   {
     id: 'wedding',
     label: 'Wedding & Nikah',
-    subtitle: 'Ivory bouquets, money bouquets & hampers',
-    categorySlugs: ['wedding-nikah', 'money-bouquet', 'artificial'],
+    subtitle: 'Ivory bouquets, bangles hampers & keepsakes',
+    categorySlugs: ['wedding-nikah', 'money-bouquet', 'artificial', 'bangles-jhumka'],
   },
   {
     id: 'celebration',
     label: 'Congratulations & Thank You',
     subtitle: 'Curated boxes & signature rose wraps',
-    categorySlugs: ['best-seller', 'hamper', 'money-bouquet', 'for-mans'],
+    categorySlugs: ['best-seller', 'hamper', 'money-bouquet', 'for-mans', 'bangles-jhumka'],
   },
   {
     id: 'just-because',
     label: 'Just Because',
-    subtitle: 'Single roses, mini hampers & crochet flowers',
-    categorySlugs: ['single-rose', 'crochet', 'girls', 'trending'],
+    subtitle: 'Single roses, mini bouquets & keepsakes',
+    categorySlugs: ['single-rose', 'crochet', 'girls', 'trending', 'mini-bouquet-keychain'],
   },
 ]
 
@@ -47,9 +47,9 @@ export const RECIPIENTS: {
   label: string
   categorySlugs: string[]
 }[] = [
-  { id: 'her', label: 'For Her', categorySlugs: ['girls', 'hamper', 'real', 'crochet', 'single-rose'] },
+  { id: 'her', label: 'For Her', categorySlugs: ['girls', 'hamper', 'real', 'crochet', 'single-rose', 'bangles-jhumka', 'mini-bouquet-keychain'] },
   { id: 'him', label: 'For Him', categorySlugs: ['for-mans', 'chocolate', 'money-bouquet', 'cake'] },
-  { id: 'couple', label: 'Couples & Weddings', categorySlugs: ['wedding-nikah', 'money-bouquet', 'hamper'] },
+  { id: 'couple', label: 'Couples & Weddings', categorySlugs: ['wedding-nikah', 'money-bouquet', 'hamper', 'bangles-jhumka'] },
   { id: 'anyone', label: 'Anyone Special', categorySlugs: [] },
 ]
 

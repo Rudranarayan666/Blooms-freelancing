@@ -1,0 +1,5 @@
+# Product images are served via Cloudinary CDN; keep raw studio assets out of Vercel build uploads
+Website-20261213T085647Z-1-001
+.env
+.env.*
+.env*.local

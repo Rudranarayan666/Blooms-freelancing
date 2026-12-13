@@ -86,9 +86,10 @@ export default async function ProductPage({
     product.stockQuantity > 0 &&
     product.stockQuantity <= 5
   const primaryImage = product.images[0] || DEFAULT_PRODUCT_IMAGE
-  const isFreshFlower = product.categories.some((c) =>
-    ['real', 'single-rose', 'cake'].includes(c),
-  )
+  const isFreshFlower =
+    product.shippingType === 'local-fresh' ||
+    (product.shippingType !== 'pan-india' &&
+      product.categories.some((c) => ['real', 'single-rose', 'cake'].includes(c)))
 
   return (
     <>

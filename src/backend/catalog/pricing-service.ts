@@ -69,6 +69,7 @@ export function detectShippingZone(
 
 export function isLocalFreshProduct(product: Pick<Product, 'shippingType' | 'categories'>): boolean {
   if (product.shippingType === 'local-fresh') return true
+  if (product.shippingType === 'pan-india') return false
   return product.categories.some((c) => ['real', 'single-rose', 'cake'].includes(c))
 }
 
