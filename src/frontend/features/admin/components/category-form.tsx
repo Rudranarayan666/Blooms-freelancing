@@ -16,11 +16,12 @@ import {
 import { Input } from '@/frontend/components/ui/input'
 import { Textarea } from '@/frontend/components/ui/textarea'
 import { Label } from '@/frontend/components/ui/label'
+import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import type { Category } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { saveCategory } from '@/app/admin/dashboard/actions'
-import { readValidatedImageFiles } from '@/frontend/features/admin/image-helpers'
+import { formatBytesCompact, readCompressedImageFiles } from '@/frontend/features/admin/image-helpers'
 
 export function CategoryForm({
   category,
@@ -33,17 +34,26 @@ export function CategoryForm({
   const [pending, startTransition] = useTransition()
   const [icon, setIcon] = useState<string>(category?.icon ?? '')
   const [iconUrlInput, setIconUrlInput] = useState('')
+  const [featured, setFeatured] = useState<boolean>(Boolean(category?.featured))
+  const [showOnHomepage, setShowOnHomepage] = useState<boolean>(category?.showOnHomepage ?? true)
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    const urls = await readValidatedImageFiles(files)
-    if (urls[0]) setIcon(urls[0])
+    const compressed = await readCompressedImageFiles(files)
+    if (compressed[0]) {
+      setIcon(compressed[0].dataUrl)
+      toast.success(
+        `Optimized thumbnail: ${formatBytesCompact(compressed[0].originalBytes)} → ${formatBytesCompact(compressed[0].compressedBytes)}`,
+      )
+    }
   }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     fd.set('icon', icon)
+    fd.set('featured', featured ? 'true' : 'false')
+    fd.set('showOnHomepage', showOnHomepage ? 'true' : 'false')
     if (category) fd.set('originalSlug', category.slug)
     startTransition(async () => {
       const res = await saveCategory(fd)
@@ -61,6 +71,8 @@ export function CategoryForm({
     if (next) {
       setIcon(category?.icon ?? '')
       setIconUrlInput('')
+      setFeatured(Boolean(category?.featured))
+      setShowOnHomepage(category?.showOnHomepage ?? true)
     }
   }
 
@@ -181,6 +193,28 @@ export function CategoryForm({
           <div className="flex flex-col gap-2">
             <Label htmlFor="cat-blurb">Short description</Label>
             <Textarea id="cat-blurb" name="blurb" rows={2} defaultValue={category?.blurb} />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="cat-parent">Parent Category Slug (Optional subcategory link)</Label>
+            <Input
+              id="cat-parent"
+              name="parentSlug"
+              defaultValue={category?.parentSlug}
+              placeholder="e.g. hamper (leave blank for top-level)"
+              className="text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex items-center justify-between rounded-md border border-border p-2.5">
+              <Label htmlFor="cat-featured" className="text-xs">Featured</Label>
+              <Switch id="cat-featured" checked={featured} onCheckedChange={setFeatured} />
+            </div>
+            <div className="flex items-center justify-between rounded-md border border-border p-2.5">
+              <Label htmlFor="cat-home" className="text-xs">Show on Home</Label>
+              <Switch id="cat-home" checked={showOnHomepage} onCheckedChange={setShowOnHomepage} />
+            </div>
           </div>
 
           <div className="flex flex-col gap-2 border-t pt-4">

@@ -26,3 +26,7 @@ firebase-adminsdk*.json
 *.key
 *.p12
 .envrc
+
+# Local client Drive reference assets (must never enter Git)
+client-reference/
+client-reference/bloom-blossom-drive/

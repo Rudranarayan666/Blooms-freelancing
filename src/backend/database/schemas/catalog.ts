@@ -11,6 +11,9 @@ export const CategorySchema = new Schema(
     icon: { type: String, default: '' },
     imagePublicId: { type: String, default: '' },
     blurb: { type: String, default: '' },
+    parentSlug: { type: String, default: '', trim: true },
+    featured: { type: Boolean, default: false },
+    showOnHomepage: { type: Boolean, default: true },
     order: { type: Number, default: 0 },
     active: { type: Boolean, default: true },
     seoTitle: { type: String, default: '' },
@@ -19,19 +22,50 @@ export const CategorySchema = new Schema(
   { timestamps: true },
 )
 CategorySchema.index({ active: 1, order: 1, createdAt: 1 })
+CategorySchema.index({ parentSlug: 1, featured: -1 })
 
 /* ----------------------------- Product ------------------------------ */
+
+const ProductVariantSchema = new Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    name: { type: String, required: true, trim: true },
+    sku: { type: String, default: '', trim: true },
+    colour: { type: String, default: '', trim: true },
+    price: { type: Number, min: 0 },
+    originalPrice: { type: Number, min: 0 },
+    inStock: { type: Boolean, default: true },
+    stockQuantity: { type: Number, min: 0 },
+  },
+  { _id: false },
+)
 
 export const ProductSchema = new Schema(
   {
     slug: { type: String, required: true, unique: true },
     sku: { type: String, sparse: true, unique: true, trim: true },
     name: { type: String, required: true, trim: true },
+    /** Internal wholesale/purchase cost — strictly restricted to admin/owner roles. */
+    costPrice: { type: Number, min: 0 },
     price: { type: Number, required: true, min: 0 },
     originalPrice: { type: Number, min: 0 },
+    discountAmount: { type: Number, min: 0 },
+    discountPercent: { type: Number, min: 0, max: 95 },
     images: { type: [String], default: [] },
     imagePublicIds: { type: [String], default: [] },
     categories: { type: [String], default: [], index: true },
+    subcategories: { type: [String], default: [] },
+    tags: { type: [String], default: [] },
+    variants: { type: [ProductVariantSchema], default: [] },
+    displayOrder: { type: Number, default: 0 },
+    status: {
+      type: String,
+      enum: ['published', 'draft', 'archived'],
+      default: 'published',
+      index: true,
+    },
+    partialPaymentEnabled: { type: Boolean, default: false },
+    minAdvancePercent: { type: Number, min: 10, max: 100, default: 50 },
     description: { type: String, default: '' },
     productDetails: { type: [String], default: [] },
     pleaseNote: { type: String, default: '' },
@@ -69,7 +103,9 @@ export const ProductSchema = new Schema(
 ProductSchema.index({ active: 1, createdAt: -1 })
 ProductSchema.index({ active: 1, inStock: 1, price: 1 })
 ProductSchema.index({ active: 1, bestSeller: 1 })
-ProductSchema.index({ name: 'text', description: 'text', categories: 'text' })
+ProductSchema.index({ status: 1, active: 1, displayOrder: 1 })
+ProductSchema.index({ tags: 1 })
+ProductSchema.index({ name: 'text', description: 'text', categories: 'text', tags: 'text' })
 
 /* -------------------------- Hamper Config --------------------------- */
 

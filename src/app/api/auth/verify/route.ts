@@ -135,7 +135,10 @@ export async function POST(req: Request) {
       tokenVersion,
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({
+      success: true,
+      needsOnboarding: !(profileName ?? '').trim(),
+    })
   } catch (err) {
     console.error('[auth] verify route error:', err)
     return NextResponse.json({ error: 'Server error' }, { status: 500 })

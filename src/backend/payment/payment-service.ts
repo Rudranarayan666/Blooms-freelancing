@@ -24,9 +24,10 @@ import {
   toOrder,
   upsertCustomerAddress,
 } from '@/backend/orders/order-service'
-import { incrementCouponUsage, releaseCouponUsage } from '@/backend/catalog/pricing-service'
+import { incrementCouponUsage, releaseCouponUsage, assertStoreAcceptsNewOrders, getLiveSiteSettings } from '@/backend/catalog/pricing-service'
+import { deriveLedgerStatus } from '@/backend/payment/partial-payment'
+import { offlineBalanceReceiptSchema, refundRequestSchema } from '@/backend/validation/schemas'
 import { logAdminAction } from '@/backend/admin/audit-service'
-import { refundRequestSchema } from '@/backend/validation/schemas'
 import {
   createRazorpayOrder,
   ensureRazorpayPaymentCaptured,
@@ -150,21 +151,27 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   customer: {
     name: string
     address: string
+    addressLine2?: string
     landmark?: string
     city: string
     state?: string
     pincode: string
+    deliveryInstructions?: string
     notes?: string
   }
   couponCode?: string
   idempotencyKey?: string
   personalisation?: OrderPersonalisation
   substitutionPreference?: SubstitutionPreference
+  requestedOnlineAmount?: number
   requestedPaymentMethod?: string
 }): Promise<CheckoutResult> {
   if (isProduction() && !isDbEnabled()) {
     throw new AppError('Order service unavailable', 503, 'DB_DISABLED')
   }
+
+  const liveSettings = await getLiveSiteSettings()
+  assertStoreAcceptsNewOrders(liveSettings)
 
   await assertCustomerNotBlocked(params.uid)
 
@@ -250,7 +257,11 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
     pincode: params.customer.pincode,
     couponCode: params.couponCode,
     uid: params.uid,
+    requestedOnlineAmount: params.requestedOnlineAmount,
   })
+  const onlinePayable = quote.partialPayment.eligible
+    ? quote.partialPayment.selectedOnlinePayable
+    : quote.totalAmount
 
   if (params.couponCode && quote.couponError) {
     throw new AppError(quote.couponError, 400, 'INVALID_COUPON')
@@ -316,7 +327,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       reservedStockSnapshot = reserved
       const doc = new OrderModel({
         orderNumber,
-        items: quote.items.map((it) => ({
+        items: quote.partialPayment.itemSnapshots.map((it) => ({
           slug: it.slug,
           name: it.name,
           price: it.price,
@@ -327,6 +338,10 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
           ...(it.hamperDetails ? { hamperDetails: it.hamperDetails } : {}),
           ...(it.personalisation ? { personalisation: it.personalisation } : {}),
           ...(it.substitutionPreference ? { substitutionPreference: it.substitutionPreference } : {}),
+          partialPaymentAllowed: Boolean(it.partialPaymentAllowed),
+          ...(typeof it.minAdvancePercent === 'number'
+            ? { minAdvancePercent: it.minAdvancePercent }
+            : {}),
         })),
         subtotal: quote.subtotal,
         discountAmount: quote.discountAmount,
@@ -342,6 +357,12 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
         },
         paymentMethod,
         paymentStatus: 'pending',
+        paymentLedgerStatus: 'UNPAID',
+        isPartialPaymentOrder: quote.partialPayment.eligible,
+        onlineAdvanceExpected: onlinePayable,
+        onlinePaidAmount: 0,
+        offlineCollectedAmount: 0,
+        outstandingBalance: quote.totalAmount,
         ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
         inventoryReserved: reserved.length > 0,
         reservedItems: reserved,
@@ -387,10 +408,12 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
 
   await upsertCustomerAddress(params.uid, params.phone, params.customer.name, {
     address: params.customer.address,
+    addressLine2: params.customer.addressLine2,
     landmark: params.customer.landmark,
     city: params.customer.city,
     state: params.customer.state,
     pincode: params.customer.pincode,
+    deliveryInstructions: params.customer.deliveryInstructions,
   })
 
   if (paymentMethod !== 'razorpay') {
@@ -398,7 +421,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
     return { orderNumber: createdOrder.orderNumber, order: createdOrder, razorpay: null }
   }
 
-  const amountPaise = Math.round(quote.totalAmount * 100)
+  const amountPaise = Math.round(onlinePayable * 100)
   try {
     const rzpOrder = await createRazorpayOrder({
       amountPaise,
@@ -420,7 +443,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
         uid: params.uid,
         provider: 'razorpay',
         razorpayOrderId: rzpOrder.id,
-        amount: quote.totalAmount,
+        amount: onlinePayable,
         amountPaise,
         currency: 'INR',
         status: 'created',
@@ -476,6 +499,15 @@ export async function createRazorpayOrderForExistingOrder(params: {
   uid: string
 }) {
   requireDbEnabled()
+  const liveSettings = await getLiveSiteSettings()
+  if (liveSettings.storeMode === 'MAINTENANCE_MODE') {
+    throw new AppError(
+      liveSettings.maintenanceMessage ||
+        'Bloom Blossom is under maintenance. Existing orders remain safe.',
+      503,
+      'STORE_MAINTENANCE',
+    )
+  }
   await assertCustomerNotBlocked(params.uid)
   await connectToDatabase()
 
@@ -501,7 +533,7 @@ export async function createRazorpayOrderForExistingOrder(params: {
     )
   }
 
-  const totalAmount = order.totalAmount ?? order.subtotal
+  const totalAmount = order.onlineAdvanceExpected ?? order.totalAmount ?? order.subtotal
   const amountPaise = Math.round(totalAmount * 100)
 
   if (order.razorpayOrderId) {
@@ -597,9 +629,15 @@ async function markOrderPaidIdempotently(params: {
   const previousStatus = (existing.status ?? 'pending') as OrderStatus
   const isAlreadyRefunded = previousStatus === 'refunded'
   const lateCapture = previousStatus === 'cancelled'
+  const orderTotalAmount = existing.totalAmount ?? existing.subtotal
+  const paidOnline = existing.onlineAdvanceExpected ?? orderTotalAmount
+  const existingOffline = existing.offlineCollectedAmount ?? 0
+  const isPartialOrder = Boolean(existing.isPartialPaymentOrder) && paidOnline < orderTotalAmount
+  const nextLedgerStatus = deriveLedgerStatus(orderTotalAmount, paidOnline + existingOffline)
+  const nextOutstanding = Math.max(0, orderTotalAmount - (paidOnline + existingOffline))
 
   let nextStatus: OrderStatus = previousStatus
-  if (previousStatus === 'pending' || previousStatus === 'sent-via-whatsapp') {
+  if (!isPartialOrder && (previousStatus === 'pending' || previousStatus === 'sent-via-whatsapp')) {
     nextStatus = 'confirmed'
   }
 
@@ -607,14 +645,16 @@ async function markOrderPaidIdempotently(params: {
   let refundRequired = Boolean(existing.refundRequired) || isAlreadyRefunded
   let historyNote = isAlreadyRefunded
     ? `Razorpay capture (${params.razorpayPaymentId}) arrived on refunded order — refund review required`
-    : `Razorpay payment captured (${params.razorpayPaymentId})`
+    : isPartialOrder
+      ? `Razorpay advance ₹${paidOnline} captured (${params.razorpayPaymentId}); remaining ₹${nextOutstanding} due direct to Bloom Blossom`
+      : `Razorpay payment captured (${params.razorpayPaymentId})`
 
   if (lateCapture) {
     // Stock was released when the order was cancelled. Try to take it back
     // before confirming; if it is gone, the payment must be refunded.
     try {
       recoveredItems = await reserveStockBatch(extractOrderStockItems(existing.items ?? []))
-      nextStatus = 'confirmed'
+      nextStatus = isPartialOrder ? 'pending' : 'confirmed'
       historyNote = `Late Razorpay capture (${params.razorpayPaymentId}) on ${previousStatus} order — stock re-reserved, order reopened`
     } catch (error) {
       if (!(error instanceof AppError)) throw error
@@ -628,6 +668,17 @@ async function markOrderPaidIdempotently(params: {
     }
   }
 
+  const collectionEntry = {
+    id: `rzp_${params.razorpayPaymentId}`,
+    source: 'razorpay' as const,
+    method: params.method || 'razorpay',
+    amount: paidOnline,
+    referenceNumber: params.razorpayPaymentId,
+    note: isPartialOrder ? 'Online partial advance' : 'Full prepaid payment',
+    collectedBy: params.actor,
+    collectedAt: new Date(),
+  }
+
   const updated = await OrderModel.findOneAndUpdate(
     {
       orderNumber: params.orderNumber,
@@ -637,6 +688,9 @@ async function markOrderPaidIdempotently(params: {
       $set: {
         paymentMethod: 'razorpay',
         paymentStatus: 'paid',
+        paymentLedgerStatus: nextLedgerStatus,
+        onlinePaidAmount: paidOnline,
+        outstandingBalance: nextOutstanding,
         razorpayOrderId: params.razorpayOrderId,
         razorpayPaymentId: params.razorpayPaymentId,
         paidAt: new Date(),
@@ -648,6 +702,7 @@ async function markOrderPaidIdempotently(params: {
       },
       $unset: { expiresAt: 1 },
       $push: {
+        collectionEntries: collectionEntry,
         statusHistory: {
           status: nextStatus,
           note: historyNote,
@@ -747,7 +802,9 @@ export async function verifyAndCaptureRazorpayPayment(params: {
   }
 
   const payment = await fetchRazorpayPayment(params.razorpayPaymentId)
-  const expectedPaise = Math.round((order.totalAmount ?? order.subtotal) * 100)
+  const expectedPaise = Math.round(
+    (order.onlineAdvanceExpected ?? order.totalAmount ?? order.subtotal) * 100,
+  )
   if (
     payment.order_id !== params.razorpayOrderId ||
     payment.amount !== expectedPaise ||
@@ -863,7 +920,9 @@ export async function processRazorpayWebhook(params: {
       }
 
       if (orderDoc && rzpOrderId && rzpPaymentId) {
-        const expectedPaise = Math.round((orderDoc.totalAmount ?? orderDoc.subtotal) * 100)
+        const expectedPaise = Math.round(
+          (orderDoc.onlineAdvanceExpected ?? orderDoc.totalAmount ?? orderDoc.subtotal) * 100,
+        )
         if (eventType === 'payment.authorized') {
           const livePayment = await fetchRazorpayPayment(rzpPaymentId)
           if (
@@ -1357,7 +1416,9 @@ export async function reconcileExpiredOrders() {
     if (order.paymentMethod === 'razorpay' && order.razorpayOrderId && isRazorpayEnabled()) {
       try {
         const res = await fetchRazorpayOrderPayments(order.razorpayOrderId)
-        const expectedPaise = Math.round((order.totalAmount ?? order.subtotal) * 100)
+        const expectedPaise = Math.round(
+          (order.onlineAdvanceExpected ?? order.totalAmount ?? order.subtotal) * 100,
+        )
         const matching = res.items.filter(
           (p) =>
             p.amount === expectedPaise &&
@@ -1409,4 +1470,143 @@ export async function reconcileExpiredOrders() {
   }
 
   return { scanned: staleOrders.length, reconciledPaid, expiredCancelled }
+}
+
+/**
+ * Privileged admin action (Owner/Admin only) for Change Request #1:
+ * Records an offline/direct handover collection against remaining order balance.
+ * Never over-collects and never auto-marks balance received upon delivery.
+ */
+export async function recordOfflineBalanceCollection(params: {
+  orderNumber: string
+  amount: number
+  method: 'cash-at-handover' | 'upi-direct' | 'bank-transfer'
+  referenceNumber?: string
+  note?: string
+  actorRole: string
+  actorId: string
+  ip?: string
+}): Promise<Order> {
+  requireDbEnabled()
+  const parsed = offlineBalanceReceiptSchema.safeParse({
+    orderNumber: params.orderNumber,
+    amount: params.amount,
+    method: params.method,
+    referenceNumber: params.referenceNumber,
+    note: params.note,
+  })
+  if (!parsed.success) {
+    throw new AppError(
+      parsed.error.issues[0]?.message || 'Invalid offline balance receipt',
+      400,
+      'VALIDATION_ERROR',
+    )
+  }
+
+  await connectToDatabase()
+  const collectAmount = Math.round(parsed.data.amount)
+
+  const existing = await OrderModel.findOne({ orderNumber: parsed.data.orderNumber }).lean()
+  if (!existing) {
+    throw new AppError('Order not found.', 404, 'ORDER_NOT_FOUND')
+  }
+  if (existing.status === 'cancelled' || existing.status === 'refunded') {
+    throw new AppError(
+      `Cannot collect balance on a ${existing.status} order.`,
+      409,
+      'INVALID_ORDER_STATE',
+    )
+  }
+
+  const totalAmount = existing.totalAmount ?? existing.subtotal
+  const prevOnline = existing.onlinePaidAmount ?? (existing.paymentStatus === 'paid' && !existing.isPartialPaymentOrder ? totalAmount : 0)
+  const prevOffline = existing.offlineCollectedAmount ?? 0
+  const remaining = Math.max(0, totalAmount - (prevOnline + prevOffline))
+
+  if (collectAmount > remaining) {
+    throw new AppError(
+      `Collection ₹${collectAmount} exceeds remaining balance ₹${remaining}.`,
+      409,
+      'EXCEEDS_BALANCE',
+    )
+  }
+
+  const newOffline = prevOffline + collectAmount
+  const newTotalCollected = prevOnline + newOffline
+  const newOutstanding = Math.max(0, totalAmount - newTotalCollected)
+  const newLedgerStatus = deriveLedgerStatus(totalAmount, newTotalCollected)
+
+  const entry = {
+    id: `off_${randomUUID().slice(0, 12)}`,
+    source: 'manual-offline' as const,
+    method: parsed.data.method,
+    amount: collectAmount,
+    referenceNumber: parsed.data.referenceNumber || '',
+    note: parsed.data.note || '',
+    collectedBy: params.actorId,
+    collectedAt: new Date(),
+  }
+
+  // Conditional atomic guard preventing concurrent over-collection beyond totalAmount
+  const updated = await OrderModel.findOneAndUpdate(
+    {
+      orderNumber: parsed.data.orderNumber,
+      status: { $nin: ['cancelled', 'refunded'] },
+      $expr: {
+        $lte: [
+          {
+            $add: [
+              { $ifNull: ['$onlinePaidAmount', 0] },
+              { $ifNull: ['$offlineCollectedAmount', 0] },
+              collectAmount,
+            ],
+          },
+          totalAmount,
+        ],
+      },
+    },
+    {
+      $set: {
+        offlineCollectedAmount: newOffline,
+        outstandingBalance: newOutstanding,
+        paymentLedgerStatus: newLedgerStatus,
+      },
+      $push: {
+        collectionEntries: entry,
+        statusHistory: {
+          status: existing.status,
+          note: `Direct balance received: ₹${collectAmount} via ${parsed.data.method}${parsed.data.referenceNumber ? ` (Ref: ${parsed.data.referenceNumber})` : ''}`,
+          updatedBy: params.actorId,
+          updatedAt: new Date(),
+        },
+      },
+    },
+    { returnDocument: 'after' },
+  )
+
+  if (!updated) {
+    throw new AppError(
+      'Balance changed concurrently; refresh and recheck remaining amount.',
+      409,
+      'CONCURRENT_BALANCE_UPDATE',
+    )
+  }
+
+  await logAdminAction({
+    action: 'order.balance_collected',
+    entityType: 'order',
+    entityId: parsed.data.orderNumber,
+    actorRole: params.actorRole,
+    actorId: params.actorId,
+    ip: params.ip,
+    metadata: {
+      amount: collectAmount,
+      method: parsed.data.method,
+      newLedgerStatus,
+      newOutstanding,
+    },
+    summary: `Recorded ₹${collectAmount} direct handover receipt for #${parsed.data.orderNumber} (Balance: ₹${newOutstanding})`,
+  })
+
+  return toOrder(updated.toObject() as unknown as Parameters<typeof toOrder>[0])
 }

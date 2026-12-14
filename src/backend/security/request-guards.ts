@@ -1,16 +1,31 @@
 import 'server-only'
+import { getConfiguredAllowedOrigins } from '@/backend/security/cors'
 
 /**
- * Defense-in-depth same-origin check for browser-facing mutation routes.
- * Rejects explicit cross-site fetch metadata and mismatched Origin / Referer hosts.
+ * Defense-in-depth origin check for browser-facing mutation routes.
+ * Enforces same-origin defaults while permitting explicitly allowlisted split origins
+ * configured via `ALLOWED_ORIGINS` (for Cloudflare Pages -> Render deployments).
  */
 export function isAllowedOrigin(
   req: Request,
   options?: { requireExplicitOrigin?: boolean },
 ): boolean {
+  const configuredOrigins = getConfiguredAllowedOrigins()
+  const origin = req.headers.get('origin')
+
   const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase().trim()
   if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return false
+    const normalizedOrigin = (() => {
+      if (!origin) return null
+      try {
+        return new URL(origin).origin.toLowerCase()
+      } catch {
+        return null
+      }
+    })()
+    if (!normalizedOrigin || !configuredOrigins.has(normalizedOrigin)) {
+      return false
+    }
   }
 
   const trustForwardedHost =
@@ -24,20 +39,13 @@ export function isAllowedOrigin(
   const host = rawHost?.split(',')[0]?.trim().toLowerCase()
   const allowedHosts = new Set<string>()
   if (host) allowedHosts.add(host)
-  for (const envUrl of [
-    process.env.NEXT_PUBLIC_APP_URL,
-    process.env.RENDER_EXTERNAL_URL,
-    process.env.CF_PAGES_URL,
-  ]) {
-    const trimmed = envUrl?.trim()
-    if (!trimmed) continue
+  for (const allowedOrigin of configuredOrigins) {
     try {
-      allowedHosts.add(new URL(trimmed).host.toLowerCase())
+      allowedHosts.add(new URL(allowedOrigin).host.toLowerCase())
     } catch {
       // ignore invalid URL
     }
   }
-  const origin = req.headers.get('origin')
 
   if (origin) {
     if (origin === 'null' || allowedHosts.size === 0) return false

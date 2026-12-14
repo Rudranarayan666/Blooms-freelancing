@@ -14,7 +14,18 @@ export function LoginForm() {
   return (
     <form action={formAction} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
-        <Label htmlFor="password">Enter Password</Label>
+        <Label htmlFor="username">Username (Optional for Studio Owner)</Label>
+        <Input
+          id="username"
+          name="username"
+          type="text"
+          autoComplete="username"
+          placeholder="Leave blank for Owner or enter staff ID"
+        />
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="password">Password</Label>
         <Input
           id="password"
           name="password"

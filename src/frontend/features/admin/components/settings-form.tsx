@@ -3,15 +3,17 @@
 import { useState, useTransition } from 'react'
 import { Loader2, Save } from 'lucide-react'
 import { toast } from 'sonner'
+import { Textarea } from '@/frontend/components/ui/textarea'
 import { Input } from '@/frontend/components/ui/input'
 import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import { saveSiteSettingsAction } from '@/app/admin/dashboard/actions'
-import type { SiteSettings } from '@/shared/types/commerce'
+import type { SiteSettings, StoreMode } from '@/shared/types/commerce'
 
 export function SettingsForm({ initial }: { initial: SiteSettings }) {
   const [pending, startTransition] = useTransition()
+  const [confirmModeSwitch, setConfirmModeSwitch] = useState(false)
   const [form, setForm] = useState({
     contactPhone: initial.contactPhone,
     contactEmail: initial.contactEmail,
@@ -27,10 +29,20 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
     customHamperEnabled: initial.customHamperEnabled,
     couponsEnabled: initial.couponsEnabled,
     reviewsRequireApproval: initial.reviewsRequireApproval,
+    storeMode: (initial.storeMode || 'NORMAL') as StoreMode,
+    maintenanceMessage: initial.maintenanceMessage || '',
+    storeModeReason: initial.storeModeReason || '',
+    partialPaymentEnabled: Boolean(initial.partialPaymentEnabled),
   })
+
+  const modeChanged = form.storeMode !== initial.storeMode
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (modeChanged && !confirmModeSwitch) {
+      toast.error('Please confirm website availability mode change before saving.')
+      return
+    }
     const prefixes = form.localPincodePrefixes
       .split(',')
       .map((s) => s.trim())
@@ -52,9 +64,18 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
         customHamperEnabled: form.customHamperEnabled,
         couponsEnabled: form.couponsEnabled,
         reviewsRequireApproval: form.reviewsRequireApproval,
+        storeMode: form.storeMode,
+        maintenanceMessage: form.maintenanceMessage,
+        storeModeReason: form.storeModeReason,
+        storeModeConfirm: confirmModeSwitch,
+        partialPaymentEnabled: form.partialPaymentEnabled,
       })
-      if (res.ok) toast.success(res.message)
-      else toast.error(res.message)
+      if (res.ok) {
+        setConfirmModeSwitch(false)
+        toast.success(res.message)
+      } else {
+        toast.error(res.message)
+      }
     })
   }
 
@@ -189,6 +210,12 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
               value: form.reviewsRequireApproval,
               onChange: (v: boolean) => setForm({ ...form, reviewsRequireApproval: v }),
             },
+            {
+              id: 'partialPaymentEnabled',
+              label: 'Enable Split/Partial Advance Payments [Change Request — Off Until Approved]',
+              value: form.partialPaymentEnabled,
+              onChange: (v: boolean) => setForm({ ...form, partialPaymentEnabled: v }),
+            },
           ].map((row) => (
             <div key={row.id} className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
               <Label htmlFor={row.id} className="cursor-pointer text-sm font-normal text-foreground">
@@ -197,6 +224,61 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
               <Switch id={row.id} checked={row.value} onCheckedChange={row.onChange} />
             </div>
           ))}
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">Website Availability &amp; Maintenance Controls</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Controls storefront checkout and customer availability without stopping admin access or Razorpay webhooks.
+        </p>
+        <div className="mt-4 space-y-4">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="storeMode">Active Storefront Mode</Label>
+            <select
+              id="storeMode"
+              value={form.storeMode}
+              onChange={(e) => {
+                setForm({ ...form, storeMode: e.target.value as StoreMode })
+                setConfirmModeSwitch(false)
+              }}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="NORMAL">NORMAL — Full Shopping &amp; Checkout Active</option>
+              <option value="PAUSE_NEW_ORDERS">PAUSE_NEW_ORDERS — Browsing Active, Checkout Blocked</option>
+              <option value="MAINTENANCE_MODE">MAINTENANCE_MODE — Storefront Maintenance Screen</option>
+            </select>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="storeModeReason">Operator Reason (Audit Log / Checkout Notice)</Label>
+            <Input
+              id="storeModeReason"
+              value={form.storeModeReason}
+              onChange={(e) => setForm({ ...form, storeModeReason: e.target.value })}
+              placeholder="e.g. Eid rush order cap reached until tomorrow"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="maintenanceMessage">Customer Maintenance Message</Label>
+            <Textarea
+              id="maintenanceMessage"
+              rows={2}
+              value={form.maintenanceMessage}
+              onChange={(e) => setForm({ ...form, maintenanceMessage: e.target.value })}
+            />
+          </div>
+          {modeChanged && (
+            <div className="flex items-center justify-between rounded-md border border-destructive/40 bg-destructive/5 p-3">
+              <Label htmlFor="confirm-mode-switch" className="text-xs font-medium text-foreground">
+                Confirm switching mode from {initial.storeMode} to {form.storeMode}
+              </Label>
+              <Switch
+                id="confirm-mode-switch"
+                checked={confirmModeSwitch}
+                onCheckedChange={setConfirmModeSwitch}
+              />
+            </div>
+          )}
         </div>
       </section>
 

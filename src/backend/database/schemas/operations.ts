@@ -34,6 +34,35 @@ export const SiteSettingsSchema = new Schema(
     customHamperEnabled: { type: Boolean, default: true },
     couponsEnabled: { type: Boolean, default: true },
     reviewsRequireApproval: { type: Boolean, default: true },
+    storeMode: {
+      type: String,
+      enum: ['NORMAL', 'PAUSE_NEW_ORDERS', 'MAINTENANCE_MODE'],
+      default: 'NORMAL',
+    },
+    maintenanceMessage: {
+      type: String,
+      default:
+        "We're preparing fresh studio updates. Existing orders and scheduled deliveries continue as normal.",
+    },
+    storeModeReason: { type: String, default: '' },
+    storeModeUpdatedBy: { type: String, default: '' },
+    storeModeUpdatedAt: { type: Date },
+    partialPaymentEnabled: { type: Boolean, default: false },
+  },
+  { timestamps: true },
+)
+
+/* --------------------------- Admin Users ---------------------------- */
+
+export const AdminUserSchema = new Schema(
+  {
+    username: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    displayName: { type: String, required: true, trim: true },
+    role: { type: String, enum: ['owner', 'admin', 'staff'], default: 'staff', index: true },
+    passwordHash: { type: String, required: true },
+    active: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 1, min: 1 },
+    lastLoginAt: { type: Date },
   },
   { timestamps: true },
 )
@@ -46,6 +75,8 @@ export const AdminAuditLogSchema = new Schema(
     entityType: { type: String, required: true, index: true },
     entityId: { type: String, required: true },
     summary: { type: String, required: true },
+    actorRole: { type: String, default: '' },
+    actorId: { type: String, default: '' },
     metadata: { type: Schema.Types.Mixed },
     ip: { type: String, default: '' },
   },

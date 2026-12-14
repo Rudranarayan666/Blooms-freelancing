@@ -1,6 +1,11 @@
 import 'server-only'
 import { Schema } from 'mongoose'
-import { ORDER_STATUSES, PAYMENT_STATUSES, SHIPMENT_STATUSES } from '@/shared/types/order'
+import {
+  ORDER_STATUSES,
+  PAYMENT_LEDGER_STATUSES,
+  PAYMENT_STATUSES,
+  SHIPMENT_STATUSES,
+} from '@/shared/types/order'
 
 /* ------------------------------ Order ------------------------------- */
 
@@ -41,6 +46,22 @@ const OrderItemSchema = new Schema(
       type: String,
       enum: ['confirm-whatsapp', 'artist-choice'],
     },
+    partialPaymentAllowed: { type: Boolean, default: false },
+    minAdvancePercent: { type: Number, min: 10, max: 100 },
+  },
+  { _id: false },
+)
+
+const CollectionEntrySchema = new Schema(
+  {
+    id: { type: String, required: true },
+    source: { type: String, enum: ['razorpay', 'manual-offline'], required: true },
+    method: { type: String, required: true },
+    amount: { type: Number, required: true, min: 0 },
+    referenceNumber: { type: String, default: '' },
+    note: { type: String, default: '' },
+    collectedBy: { type: String, required: true },
+    collectedAt: { type: Date, default: Date.now },
   },
   { _id: false },
 )
@@ -70,10 +91,12 @@ export const OrderSchema = new Schema(
       phone: { type: String, index: true },
       uid: { type: String, index: true },
       address: String,
+      addressLine2: String,
       landmark: String,
       city: String,
       state: String,
       pincode: String,
+      deliveryInstructions: String,
       notes: String,
     },
     paymentMethod: {
@@ -87,6 +110,18 @@ export const OrderSchema = new Schema(
       default: 'pending',
       index: true,
     },
+    paymentLedgerStatus: {
+      type: String,
+      enum: PAYMENT_LEDGER_STATUSES,
+      default: 'UNPAID',
+      index: true,
+    },
+    isPartialPaymentOrder: { type: Boolean, default: false },
+    onlineAdvanceExpected: { type: Number, min: 0 },
+    onlinePaidAmount: { type: Number, default: 0, min: 0 },
+    offlineCollectedAmount: { type: Number, default: 0, min: 0 },
+    outstandingBalance: { type: Number, default: 0, min: 0 },
+    collectionEntries: { type: [CollectionEntrySchema], default: [] },
     razorpayOrderId: { type: String, sparse: true, index: true },
     razorpayPaymentId: { type: String, sparse: true, index: true },
     paidAt: { type: Date },

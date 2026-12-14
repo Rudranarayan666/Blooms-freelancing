@@ -15,10 +15,12 @@ const legacyProfileAddressesSchema = z.object({
         recipientName: z.string().trim().max(100).optional(),
         recipientPhone: z.string().trim().max(20).optional(),
         address: z.string().trim().min(5, 'Address too short').max(400),
+        addressLine2: z.string().trim().max(200).optional(),
         landmark: z.string().trim().max(160).optional(),
         city: z.string().trim().min(2, 'City is required').max(80),
         state: z.string().trim().max(80).optional(),
         pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode'),
+        deliveryInstructions: z.string().trim().max(300).optional(),
         isDefault: z.boolean().optional(),
       }),
     )

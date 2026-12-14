@@ -77,7 +77,14 @@ export function AccountClient({
   const [addresses, setAddresses] = useState<SavedAddress[]>(initialAddresses)
   const [savingProfile, setSavingProfile] = useState(false)
   const [addingAddr, setAddingAddr] = useState(false)
-  const [newAddr, setNewAddr] = useState({ label: 'Home', address: '', city: 'Thane', pincode: '' })
+  const [newAddr, setNewAddr] = useState({
+    label: 'Home',
+    address: '',
+    addressLine2: '',
+    city: 'Thane',
+    pincode: '',
+    deliveryInstructions: '',
+  })
   const [confirmDeleteData, setConfirmDeleteData] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
   const [trackingByOrder, setTrackingByOrder] = useState<
@@ -359,7 +366,14 @@ export function AccountClient({
     if (ok) {
       setAddresses(next)
       setAddingAddr(false)
-      setNewAddr({ label: 'Home', address: '', city: 'Thane', pincode: '' })
+      setNewAddr({
+        label: 'Home',
+        address: '',
+        addressLine2: '',
+        city: 'Thane',
+        pincode: '',
+        deliveryInstructions: '',
+      })
     }
   }
 
@@ -790,11 +804,39 @@ export function AccountClient({
                             (incl. {formatPrice(order.shippingFee!)} shipping)
                           </span>
                         )}
+                        {order.isPartialPaymentOrder && (
+                          <div className="mt-1 space-y-0.5 text-xs text-foreground">
+                            <p>
+                              Online advance paid via Razorpay:{' '}
+                              <strong>{formatPrice(order.onlinePaidAmount ?? 0)}</strong>
+                              {(order.offlineCollectedAmount ?? 0) > 0 && (
+                                <span className="ml-2 text-emerald-700">
+                                  · Direct balance received:{' '}
+                                  {formatPrice(order.offlineCollectedAmount ?? 0)}
+                                </span>
+                              )}
+                            </p>
+                            <p className="text-plum">
+                              {(order.outstandingBalance ?? 0) > 0 ? (
+                                <>
+                                  Remaining balance to pay directly to Bloom Blossom:{' '}
+                                  <strong>{formatPrice(order.outstandingBalance ?? 0)}</strong>
+                                </>
+                              ) : (
+                                <span className="font-semibold text-emerald-700">
+                                  Balance Settled in Full
+                                </span>
+                              )}
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-2">
                         {order.paymentMethod === 'razorpay' &&
                           order.paymentStatus !== 'paid' &&
+                          order.paymentLedgerStatus !== 'PARTIALLY_PAID' &&
+                          order.paymentLedgerStatus !== 'PAID' &&
                           order.status === 'pending' && (
                             <button
                               type="button"
@@ -889,6 +931,14 @@ export function AccountClient({
                 placeholder="Street, building, landmark *"
                 className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
               />
+              <input
+                type="text"
+                aria-label="Apartment or wing"
+                value={newAddr.addressLine2}
+                onChange={(e) => setNewAddr({ ...newAddr, addressLine2: e.target.value })}
+                placeholder="Apartment / Floor / Wing (optional)"
+                className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+              />
               <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
@@ -913,6 +963,14 @@ export function AccountClient({
                   className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
                 />
               </div>
+              <input
+                type="text"
+                aria-label="Delivery instructions"
+                value={newAddr.deliveryInstructions}
+                onChange={(e) => setNewAddr({ ...newAddr, deliveryInstructions: e.target.value })}
+                placeholder="Delivery instructions (optional)"
+                className="h-9 w-full border border-border px-2.5 text-xs outline-none focus:border-foreground"
+              />
               <button
                 type="submit"
                 disabled={savingProfile}
@@ -939,9 +997,15 @@ export function AccountClient({
                     <div className="text-xs leading-relaxed text-foreground/85">
                       <p className="font-bold text-foreground">{addr.label || 'Delivery Address'}</p>
                       <p className="mt-1">{addr.address}</p>
+                      {addr.addressLine2 && <p>{addr.addressLine2}</p>}
                       <p>
                         {addr.city} — {addr.pincode}
                       </p>
+                      {addr.deliveryInstructions && (
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          Note: {addr.deliveryInstructions}
+                        </p>
+                      )}
                     </div>
                   </div>
                   <button

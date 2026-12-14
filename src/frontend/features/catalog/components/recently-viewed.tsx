@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { Product } from '@/shared/types/catalog'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { ProductCard } from './product-card'
 
 const STORAGE_KEY = 'bloom-blossom-recent'
@@ -11,7 +12,7 @@ const EMPTY_LIST: Product[] = []
 let cachedRaw: string | null = null
 let cachedItems: Product[] = EMPTY_LIST
 
-function readRecent(): Product[] {
+export function readRecentProductsSnapshot(): Product[] {
   if (typeof window === 'undefined') return EMPTY_LIST
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -29,7 +30,7 @@ function readRecent(): Product[] {
   }
 }
 
-function subscribeRecent(cb: () => void) {
+export function subscribeRecentProducts(cb: () => void) {
   window.addEventListener('storage', cb)
   window.addEventListener(EVENT_NAME, cb)
   return () => {
@@ -40,7 +41,7 @@ function subscribeRecent(cb: () => void) {
 
 export function RecordRecentlyViewed({ product }: { product: Product }) {
   useEffect(() => {
-    const prev = readRecent().filter((p) => p.slug !== product.slug)
+    const prev = readRecentProductsSnapshot().filter((p) => p.slug !== product.slug)
     const minimal: Product = {
       slug: product.slug,
       name: product.name,
@@ -52,8 +53,10 @@ export function RecordRecentlyViewed({ product }: { product: Product }) {
       availability: product.availability,
       bestSeller: product.bestSeller,
       inStock: product.inStock,
+      isFastSelling: product.isFastSelling,
+      tags: product.tags,
     }
-    const next = [minimal, ...prev].slice(0, 6)
+    const next = [minimal, ...prev].slice(0, 8)
     try {
       const raw = JSON.stringify(next)
       cachedRaw = raw
@@ -63,13 +66,27 @@ export function RecordRecentlyViewed({ product }: { product: Product }) {
     } catch {
       // ignore storage quota errors
     }
+
+    // Best-effort isolated server preference sync when customer session cookie exists.
+    void apiFetch('/api/customer/personalisation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        slug: product.slug,
+        category: product.categories[0] || '',
+      }),
+    }).catch(() => null)
   }, [product])
 
   return null
 }
 
 export function RecentlyViewedSection({ excludeSlug }: { excludeSlug?: string }) {
-  const items = useSyncExternalStore(subscribeRecent, readRecent, () => EMPTY_LIST)
+  const items = useSyncExternalStore(
+    subscribeRecentProducts,
+    readRecentProductsSnapshot,
+    () => EMPTY_LIST,
+  )
   const visible = excludeSlug ? items.filter((p) => p.slug !== excludeSlug) : items
 
   if (visible.length === 0) return null

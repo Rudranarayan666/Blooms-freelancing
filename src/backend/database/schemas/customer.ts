@@ -9,13 +9,24 @@ const AddressSchema = new Schema(
     recipientName: { type: String, default: '', trim: true },
     recipientPhone: { type: String, default: '', trim: true },
     address: { type: String, required: true, trim: true },
+    addressLine2: { type: String, default: '', trim: true },
     landmark: { type: String, default: '', trim: true },
     city: { type: String, required: true, trim: true },
     state: { type: String, default: '', trim: true },
     pincode: { type: String, required: true, trim: true },
+    deliveryInstructions: { type: String, default: '', trim: true },
     isDefault: { type: Boolean, default: false },
   },
   { _id: true },
+)
+
+const BrowsingHistoryItemSchema = new Schema(
+  {
+    slug: { type: String, required: true, trim: true },
+    category: { type: String, default: '', trim: true },
+    viewedAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
 )
 
 export const UserSchema = new Schema(
@@ -23,8 +34,11 @@ export const UserSchema = new Schema(
     uid: { type: String, required: true, unique: true },
     phone: { type: String, sparse: true, unique: true },
     name: { type: String, default: '', trim: true },
+    firstName: { type: String, default: '', trim: true },
+    lastName: { type: String, default: '', trim: true },
     email: { type: String, default: '', trim: true },
     addresses: { type: [AddressSchema], default: [] },
+    browsingHistory: { type: [BrowsingHistoryItemSchema], default: [] },
     isBlocked: { type: Boolean, default: false },
     tokenVersion: { type: Number, default: 1, min: 1 },
     lastLoginAt: { type: Date },

@@ -1,5 +1,12 @@
 /** @type {import('next').NextConfig} */
 const isProd = process.env.NODE_ENV === 'production'
+const apiOrigin = (() => {
+  try {
+    return process.env.NEXT_PUBLIC_API_BASE_URL ? new URL(process.env.NEXT_PUBLIC_API_BASE_URL).origin : ''
+  } catch {
+    return ''
+  }
+})()
 
 const cspDirectives = [
   "default-src 'self'",
@@ -7,7 +14,7 @@ const cspDirectives = [
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob: https://res.cloudinary.com https://*.googleapis.com https://*.gstatic.com",
   "font-src 'self' data: https://fonts.gstatic.com",
-  "connect-src 'self' https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com https://api.razorpay.com https://lumberjack.razorpay.com https://res.cloudinary.com https://cloudflareinsights.com https://challenges.cloudflare.com",
+  "connect-src 'self'" + (apiOrigin ? ` ${apiOrigin}` : '') + " https://*.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google.com https://api.razorpay.com https://lumberjack.razorpay.com https://res.cloudinary.com https://cloudflareinsights.com https://challenges.cloudflare.com",
   "frame-src 'self' https://*.firebaseapp.com https://www.google.com https://maps.google.com https://api.razorpay.com https://checkout.razorpay.com https://challenges.cloudflare.com",
   "object-src 'none'",
   "base-uri 'self'",

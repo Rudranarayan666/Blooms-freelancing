@@ -1,42 +1,41 @@
-# Bloom Blossom — Architecture Overview
+# Bloom Blossom — System Architecture & Cloudflare/Render Compatibility
 
-Bloom Blossom uses a **Next.js 16 App Router Modular Monolith** inside `src/`, keeping a single deployable Node.js application while strictly separating UI, feature modules, shared config/types, and server-only backend code.
-
-## Directory Layout
+## 1. Modular Monolith Layout
 
 ```text
 src/
-├── proxy.ts               # Next.js 16 proxy guard redirecting unauthenticated /admin/dashboard/* requests
-├── app/                   # App Router entrypoints: (storefront)/ pages, admin/ dashboard, api/ REST handlers
-│   ├── (storefront)/      # Customer-facing storefront pages (Route Group — URLs unchanged)
-│   ├── admin/             # Admin login, thin Server Actions, and Admin Dashboard pages
-│   └── api/               # REST & Webhook Route Handlers (/api/*)
-├── frontend/              # Client-side UI modules (components, feature flows, client utilities)
-│   ├── components/        # Reusable layout (`layout/`), shared UI (`shared/`), shadcn primitives (`ui/`)
-│   ├── features/          # Domain UI (`account`, `admin`, `auth`, `cart`, `catalog`, `checkout`, `contact`, `wishlist`)
-│   └── lib/               # UI utilities (`cn`, `formatPrice`)
-├── backend/               # Server-only backend domains (`import 'server-only'`)
-│   ├── admin/             # Admin metrics, operational updates, and admin audit trail
-│   ├── auth/              # Admin & customer session verification (`admin-auth`, `customer-auth`, `firebase-admin`)
-│   ├── catalog/           # Catalog queries, atomic inventory reservation, pricing/coupons, custom hamper engine
-│   ├── config/            # Server environment/feature flags (`env.ts`)
-│   ├── customers/         # Customer profile/address services and reviews/newsletter/contact engagement
-│   ├── database/          # Mongoose connection (`mongodb.ts`), `models.ts`, `schemas/*`, and `seed/*`
-│   ├── http/              # Uniform API JSON responses & `AppError` helpers (`api-response.ts`)
-│   ├── media/             # Cloudinary signed uploads, magic-byte validation, asset cleanup (`cloudinary.ts`)
-│   ├── orders/            # Persistent cart/wishlist, order creation, reorder & status transitions
-│   ├── payment/           # Razorpay client, prepaid checkout, signature verification, webhooks, refunds (`razorpay.ts`, `payment-service.ts`)
-│   ├── security/          # Distributed/memory rate limiter, origin/body guards, HMAC token signing (`hmac-token.ts`)
-│   ├── shipping/          # Shiprocket client, manual dispatch, AWB generation, tracking & webhooks (`shiprocket.ts`, `shipment-service.ts`)
-│   └── validation/        # Zod request & media validation schemas
-└── shared/                # Isomorphic config & TypeScript contracts shared across frontend and backend
-    ├── config/            # Public site settings (`site.ts`) & legal policies (`policies.ts`)
-    └── types/             # Pure TypeScript domain contracts (`auth`, `catalog`, `commerce`, `order`, `site`)
+├── app/                   # Next.js 16 App Router pages, Admin Server Actions & /api/* Route Handlers
+├── frontend/              # UI components, providers, Tailwind CSS, client API utilities
+├── backend/               # 'server-only' business logic, MongoDB models, Auth/RBAC, Razorpay, Shiprocket, Cloudinary
+└── shared/                # Pure TypeScript domain types, constants, formatting & pricing helpers
 ```
 
-## Key Architectural Rules
+---
 
-1. **Strict Client/Server Boundary:** All files under `src/backend/` (except `auth/admin-token.ts` and `security/hmac-token.ts` imported by `proxy.ts`) and `src/backend/config/env.ts` import `'server-only'`.
-2. **Authoritative Server Pricing & Atomic Stock:** All prices, coupons, shipping fees, hamper bundles, and inventory deductions are recomputed and atomically enforced on the server.
-3. **Controlled Prepaid & Dispatch Workflows:** Zero COD anywhere; Razorpay payment verification & webhook deduplication confirm payment before admin manually approves Shiprocket dispatch.
-4. **API Coordination:** External and storefront JSON contracts are documented in [docs/API_CONTRACTS.md](./API_CONTRACTS.md).
+## 2. Cloudflare Pages + Render Deployment Assessment (Honest Technical Reality)
+
+The existing application is built on **Next.js 16 App Router** with `force-dynamic` Server Components, Next.js Server Actions (`src/app/admin/actions.ts`, `src/app/admin/dashboard/actions.ts`), `next/headers` cookie sessions, Mongoose (`MongoDB Atlas`), `firebase-admin`, Razorpay, Shiprocket, and Cloudinary.
+
+| Deployment Option | Monthly Infra Cost Target | Compatibility with Current Codebase | Pros & Trade-Offs |
+|---|---:|---|---|
+| **Option A — Split Static Frontend (Cloudflare Pages Free) + API Backend (Render Starter)** | `$0` + `$7` (`~$7/mo` before Atlas Flex) | **Requires explicit SSR & Server Action -> REST migration** before enabling `output: 'export'` | Keeps static HTML/JS on Cloudflare Edge. However: (1) all `force-dynamic` SSR pages (`/`, `/shop`, `/product/[slug]`, `/account`, `/admin/dashboard/*`) must switch to client-side API fetching or webhook-triggered rebuilds; (2) all Server Actions in `src/app/admin/*actions.ts` must migrate to authenticated REST routes on Render; (3) cross-site `SameSite=None; Secure` cookies or Bearer tokens require custom domain sibling origins (e.g. `bloomblossom.in` + `api.bloomblossom.in`) to avoid third-party cookie blocking on iOS Safari. |
+| **Option B — Unified Next.js 16 Node Runtime (Render Starter) behind Cloudflare Free Proxy/CDN** | `$7` (`~$7/mo` before Atlas Flex) | **100% Native Zero-Rewrite** | Preserves SSR SEO metadata/sitemaps, Server Actions, same-origin `HttpOnly; SameSite=Lax` cookies, zero split-cookie pitfalls, while Cloudflare proxies DNS, TLS, edge static asset caching (`_next/static/*`), WAF/Bot mitigation, and Turnstile. |
+
+> **Never blindly set `output: 'export'` on this repository** — doing so would fail compilation on Server Actions and `force-dynamic` routes unless the migration steps above are completed first.
+
+---
+
+## 3. Split-Origin Readiness Added to This Codebase
+
+To make **Option A** clean and non-fragile without disrupting **Option B**:
+1. **Strict Allowlisted CORS (`src/backend/security/cors.ts` + `src/proxy.ts`):**
+   - Reads comma-separated origins from `ALLOWED_ORIGINS` (plus `NEXT_PUBLIC_APP_URL`, `RENDER_EXTERNAL_URL`, `CF_PAGES_URL`).
+   - Enforces `Access-Control-Allow-Origin: <matched-origin>` + `Access-Control-Allow-Credentials: true` + `Vary: Origin`. Never uses wildcard `*` with credentials.
+   - Handles `OPTIONS` preflight cleanly via `handleCorsPreflight()` and rejects unlisted origins with `403`.
+2. **Origin Validation (`src/backend/security/request-guards.ts`):**
+   - Permits `sec-fetch-site: cross-site` / `same-site` **only** when the `Origin` header explicitly matches `ALLOWED_ORIGINS`.
+3. **Configurable Client Fetch Layer (`src/frontend/lib/api-client.ts`):**
+   - Supports `NEXT_PUBLIC_API_BASE_URL` (defaults cleanly to same-origin relative URLs when unset), and `next.config.mjs` includes `NEXT_PUBLIC_API_BASE_URL` in CSP `connect-src`.
+4. **Remaining Migration Inventory (Required Only If Choosing Pure Static Export Option A):**
+   - Replace `src/app/admin/actions.ts` + `src/app/admin/dashboard/actions.ts` with REST routes under `/api/admin/*`.
+   - Convert dynamic pages (`/`, `/shop`, `/shop/[category]`, `/product/[slug]`, `/account`, `/build-hamper`, `/gift-finder`, `/admin/dashboard/*`) to static shell + CSR fetches against Render REST endpoints, OR build-time SSG (`generateStaticParams`) + webhook rebuilds for SEO product pages.

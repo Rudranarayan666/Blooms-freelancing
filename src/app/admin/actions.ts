@@ -2,7 +2,12 @@
 
 import { redirect } from "next/navigation"
 import { headers } from "next/headers"
-import { checkPassword, createSession, destroySession } from "@/backend/auth/admin-auth"
+import {
+  authenticateAdminCredentials,
+  createSession,
+  destroySession,
+  getAdminSession,
+} from "@/backend/auth/admin-auth"
 import { distributedRateLimit, getClientIp } from "@/backend/security/rate-limit"
 import { isDbEnabled } from "@/backend/config/env"
 import { logAdminAction } from "@/backend/admin/audit-service"
@@ -24,27 +29,36 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
     return { error: `Too many login attempts. Please try again in ${wait} seconds.` }
   }
 
+  const username = String(formData.get("username") ?? "").trim()
   const password = String(formData.get("password") ?? "")
 
-  if (!checkPassword(password)) {
+  const authResult = await authenticateAdminCredentials(username, password)
+  if (!authResult.ok) {
     if (isDbEnabled()) {
       await logAdminAction({
         action: "auth.login_failed",
         entityType: "admin_auth",
-        entityId: ip,
+        entityId: username || ip,
         summary: "Failed admin login attempt",
         ip,
       }).catch(() => null)
     }
     return { error: "Invalid credentials. Please try again." }
   }
-  await createSession()
+
+  await createSession({
+    adminRole: authResult.adminRole,
+    adminId: authResult.adminId,
+  })
+
   if (isDbEnabled()) {
     await logAdminAction({
       action: "auth.login_success",
       entityType: "admin_auth",
-      entityId: ip,
-      summary: "Admin signed in",
+      entityId: authResult.adminId,
+      actorRole: authResult.adminRole,
+      actorId: authResult.adminId,
+      summary: `${authResult.displayName} (${authResult.adminRole}) signed in`,
       ip,
     }).catch(() => null)
   }
@@ -54,13 +68,16 @@ export async function login(_prev: LoginState, formData: FormData): Promise<Logi
 export async function logout() {
   const reqHeaders = await headers()
   const ip = getClientIp(reqHeaders)
+  const session = await getAdminSession().catch(() => null)
   await destroySession()
   if (isDbEnabled()) {
     await logAdminAction({
       action: "auth.logout",
       entityType: "admin_auth",
-      entityId: ip,
-      summary: "Admin signed out",
+      entityId: session?.adminId || ip,
+      actorRole: session?.adminRole,
+      actorId: session?.adminId,
+      summary: `Admin signed out${session ? ` (${session.adminRole})` : ""}`,
       ip,
     }).catch(() => null)
   }

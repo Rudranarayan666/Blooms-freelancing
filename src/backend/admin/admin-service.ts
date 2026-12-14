@@ -39,25 +39,50 @@ function slugify(input: string) {
     .replace(/^-+|-+$/g, '')
 }
 
-export async function upsertProductFromForm(formData: FormData): Promise<ActionResult> {
+export async function upsertProductFromForm(
+  formData: FormData,
+  actor?: { adminRole?: string; adminId?: string; ip?: string },
+): Promise<ActionResult> {
   const disabled = requireDb()
   if (disabled) return disabled
 
   try {
     await connectToDatabase()
+    const canManageCostAndPricing = actor?.adminRole !== 'staff'
     const originalSlug = String(formData.get('originalSlug') || '')
     const name = String(formData.get('name') || '').trim()
     const price = Number(formData.get('price') || 0)
+    const costPriceRaw = formData.get('costPrice')
+    const costPriceStr = costPriceRaw === null ? '' : String(costPriceRaw).trim()
+    const costPrice = costPriceStr ? Number(costPriceStr) : undefined
     const description = String(formData.get('description') || '').trim()
     const pleaseNote = String(formData.get('pleaseNote') || '').trim()
     const availability = String(formData.get('availability') || 'in-stock')
     const bestSeller = formData.get('bestSeller') === 'on' || formData.get('bestSeller') === 'true'
-    const active = formData.get('active') !== 'false'
+    const rawStatus = String(formData.get('status') || '').trim().toLowerCase()
+    const status =
+      rawStatus === 'draft' || rawStatus === 'archived' || rawStatus === 'published'
+        ? rawStatus
+        : formData.get('active') === 'false'
+          ? 'archived'
+          : 'published'
+    const active = status === 'published' && formData.get('active') !== 'false'
     const customSlugRaw = String(formData.get('customSlug') || '').trim()
     const categories = String(formData.get('categories') || '')
       .split(',')
       .map((c) => c.trim())
       .filter(Boolean)
+    const subcategories = String(formData.get('subcategories') || '')
+      .split(',')
+      .map((c) => c.trim().toLowerCase())
+      .filter(Boolean)
+    const tags = String(formData.get('tags') || '')
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean)
+      .slice(0, 15)
+    const displayOrderRaw = Number(formData.get('displayOrder') || 0)
+    const displayOrder = Number.isFinite(displayOrderRaw) ? Math.trunc(displayOrderRaw) : 0
     const productDetails = String(formData.get('productDetails') || '')
       .split('\n')
       .map((d) => d.trim())
@@ -78,9 +103,64 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
     const weightGrams = Math.trunc(Number(formData.get('weightGrams') || 500))
     const isHamperBase = formData.get('isHamperBase') === 'true'
     const isHamperAddon = formData.get('isHamperAddon') === 'true'
+    const partialPaymentEnabled = formData.get('partialPaymentEnabled') === 'true'
+    const minAdvanceRaw = Number(formData.get('minAdvancePercent') || 50)
+    const minAdvancePercent =
+      Number.isFinite(minAdvanceRaw) && minAdvanceRaw >= 10 && minAdvanceRaw <= 100
+        ? Math.trunc(minAdvanceRaw)
+        : 50
+
+    let variants: Array<{
+      id: string
+      name: string
+      sku?: string
+      colour?: string
+      price?: number
+      originalPrice?: number
+      inStock?: boolean
+      stockQuantity?: number
+    }> = []
+    const variantsJson = String(formData.get('variantsJson') || '').trim()
+    if (variantsJson) {
+      try {
+        const parsed = JSON.parse(variantsJson)
+        if (Array.isArray(parsed)) {
+          variants = parsed
+            .filter((v) => v && typeof v === 'object' && typeof v.name === 'string' && v.name.trim())
+            .slice(0, 20)
+            .map((v, idx) => ({
+              id: String(v.id || `v-${idx + 1}`).trim().slice(0, 60),
+              name: String(v.name).trim().slice(0, 100),
+              ...(typeof v.sku === 'string' && v.sku.trim() ? { sku: v.sku.trim().slice(0, 64) } : {}),
+              ...(typeof v.colour === 'string' && v.colour.trim()
+                ? { colour: v.colour.trim().slice(0, 60) }
+                : {}),
+              ...(Number.isFinite(Number(v.price)) && Number(v.price) > 0
+                ? { price: Number(v.price) }
+                : {}),
+              ...(Number.isFinite(Number(v.originalPrice)) && Number(v.originalPrice) > 0
+                ? { originalPrice: Number(v.originalPrice) }
+                : {}),
+              inStock: v.inStock !== false,
+              ...(Number.isFinite(Number(v.stockQuantity)) && Number(v.stockQuantity) >= 0
+                ? { stockQuantity: Math.trunc(Number(v.stockQuantity)) }
+                : {}),
+            }))
+        }
+      } catch {
+        return { ok: false, message: 'Invalid variants JSON format.' }
+      }
+    }
 
     if (!name || !Number.isFinite(price) || price <= 0 || price > 1_000_000) {
       return { ok: false, message: 'Valid product name and price are required.' }
+    }
+    if (
+      canManageCostAndPricing &&
+      costPrice !== undefined &&
+      (!Number.isFinite(costPrice) || costPrice < 0 || costPrice > 1_000_000)
+    ) {
+      return { ok: false, message: 'Internal cost price must be a non-negative number.' }
     }
     if (originalPrice !== undefined && (!Number.isFinite(originalPrice) || originalPrice < 0 || originalPrice > 1_000_000)) {
       return { ok: false, message: 'Original price must be a positive number.' }
@@ -94,6 +174,15 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
     if (!Number.isFinite(weightGrams) || weightGrams < 1 || weightGrams > 100_000) {
       return { ok: false, message: 'Weight must be between 1g and 100,000g.' }
     }
+
+    const discountAmount =
+      originalPrice !== undefined && originalPrice > price
+        ? Math.round((originalPrice - price) * 100) / 100
+        : undefined
+    const discountPercent =
+      originalPrice !== undefined && originalPrice > price && discountAmount !== undefined
+        ? Math.min(95, Math.round((discountAmount / originalPrice) * 100))
+        : undefined
 
     const rawImages = String(formData.get('images') || '')
       .split('\n')
@@ -120,10 +209,19 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       return { ok: false, message: 'Product name must include letters or numbers to create a URL slug.' }
     }
 
+    const existingBeforeSave = await ProductModel.findOne({ slug })
+      .select('price originalPrice stockQuantity costPrice status')
+      .lean<{
+        price?: number
+        originalPrice?: number
+        stockQuantity?: number
+        costPrice?: number
+        status?: string
+      }>()
+
     const setFields: Record<string, unknown> = {
       slug,
       name,
-      price,
       description,
       productDetails,
       pleaseNote,
@@ -138,16 +236,38 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       isHamperAddon,
       bestSeller,
       categories,
+      subcategories,
+      tags,
+      displayOrder,
+      status,
+      variants,
       seoTitle,
       seoDescription,
       ...(images.length ? { images, imagePublicIds } : {}),
       active,
     }
-    if (originalPrice !== undefined) setFields.originalPrice = originalPrice
+    if (canManageCostAndPricing) {
+      setFields.price = price
+      setFields.partialPaymentEnabled = partialPaymentEnabled
+      setFields.minAdvancePercent = minAdvancePercent
+      if (originalPrice !== undefined) setFields.originalPrice = originalPrice
+      if (costPrice !== undefined) setFields.costPrice = costPrice
+      if (discountAmount !== undefined) setFields.discountAmount = discountAmount
+      if (discountPercent !== undefined) setFields.discountPercent = discountPercent
+    } else if (!existingBeforeSave) {
+      setFields.price = price
+    }
     if (sku) setFields.sku = sku
 
     const unsetFields: Record<string, 1> = {}
-    if (originalPrice === undefined) unsetFields.originalPrice = 1
+    if (canManageCostAndPricing && originalPrice === undefined) {
+      unsetFields.originalPrice = 1
+      unsetFields.discountAmount = 1
+      unsetFields.discountPercent = 1
+    }
+    if (canManageCostAndPricing && costPrice === undefined && costPriceRaw !== null) {
+      unsetFields.costPrice = 1
+    }
     if (!sku) unsetFields.sku = 1
 
     await ProductModel.updateOne(
@@ -163,7 +283,17 @@ export async function upsertProductFromForm(formData: FormData): Promise<ActionR
       action: originalSlug ? 'product.update' : 'product.create',
       entityType: 'product',
       entityId: slug,
-      summary: `${originalSlug ? 'Updated' : 'Created'} product "${name}" (₹${price})`,
+      actorRole: actor?.adminRole,
+      actorId: actor?.adminId,
+      ip: actor?.ip,
+      metadata: {
+        prevPrice: existingBeforeSave?.price,
+        nextPrice: canManageCostAndPricing ? price : existingBeforeSave?.price,
+        prevStock: existingBeforeSave?.stockQuantity,
+        nextStock: stockQuantity,
+        status,
+      },
+      summary: `${originalSlug ? 'Updated' : 'Created'} product "${name}" (${status}, stock ${stockQuantity})`,
     })
 
     return { ok: true, message: originalSlug ? 'Product updated.' : 'Product added.', slug }
@@ -233,6 +363,9 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
     const rawIcon = String(formData.get('icon') || '').trim()
     const rawLabel = String(formData.get('label') || '').trim()
     const blurb = String(formData.get('blurb') || '').trim()
+    const parentSlug = String(formData.get('parentSlug') || '').trim().toLowerCase()
+    const featured = formData.get('featured') === 'true'
+    const showOnHomepage = formData.get('showOnHomepage') !== 'false'
     const order = Number(formData.get('order') || 0)
     const seoTitle = String(formData.get('seoTitle') || '').trim()
     const seoDescription = String(formData.get('seoDescription') || '').trim()
@@ -255,7 +388,21 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
 
     await CategoryModel.updateOne(
       { slug },
-      { $set: { slug, name, icon, label, blurb, order, seoTitle, seoDescription } },
+      {
+        $set: {
+          slug,
+          name,
+          icon,
+          label,
+          blurb,
+          parentSlug,
+          featured,
+          showOnHomepage,
+          order,
+          seoTitle,
+          seoDescription,
+        },
+      },
       { upsert: true },
     )
     return { ok: true, message: originalSlug ? 'Category updated.' : 'Category added.' }

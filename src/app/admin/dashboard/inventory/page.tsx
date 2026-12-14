@@ -6,8 +6,8 @@ import { InventoryRowEditor } from '@/frontend/features/admin/components/invento
 export const dynamic = 'force-dynamic'
 
 export default async function InventoryAdminPage() {
-  await requireAdminSession()
-  const products = await getAllProductsForAdmin()
+  const session = await requireAdminSession()
+  const products = await getAllProductsForAdmin(session.adminRole !== 'staff')
 
   return (
     <div className="space-y-6">

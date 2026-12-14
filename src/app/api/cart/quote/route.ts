@@ -39,6 +39,7 @@ export async function POST(req: Request) {
       pincode: parsed.data.pincode,
       couponCode: parsed.data.couponCode,
       uid: session?.uid,
+      requestedOnlineAmount: parsed.data.requestedOnlineAmount,
     })
     return apiSuccess({ quote, ...quote })
   } catch (error) {

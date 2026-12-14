@@ -7,19 +7,25 @@ import { OrdersAdminClient } from '@/frontend/features/admin/components/orders-a
 export const dynamic = 'force-dynamic'
 
 export default async function OrdersAdminPage() {
-  await requireAdminSession()
+  const session = await requireAdminSession()
   const orders = await getOrders()
   const dbOn = isDbEnabled()
   const shiprocketOn = isShiprocketEnabled()
+  const canCollectBalance = session.adminRole !== 'staff'
 
   return (
     <div>
       <PageHeader
         title="Orders"
-        description="Search orders, approve dispatches, print packing slips, verify prepaid payments, push shipments to Shiprocket, and update courier tracking."
+        description="Search orders, approve dispatches, print packing slips, verify prepaid payments, record direct balance receipts, and update courier tracking."
       />
 
-      <OrdersAdminClient orders={orders} dbOn={dbOn} shiprocketOn={shiprocketOn} />
+      <OrdersAdminClient
+        orders={orders}
+        dbOn={dbOn}
+        shiprocketOn={shiprocketOn}
+        canCollectBalance={canCollectBalance}
+      />
     </div>
   )
 }

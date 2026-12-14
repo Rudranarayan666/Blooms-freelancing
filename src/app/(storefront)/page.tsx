@@ -8,6 +8,7 @@ import { MapEmbed } from '@/frontend/components/shared/map-embed'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { BannerSlider } from '@/frontend/features/catalog/components/banner-slider'
 import { ProductShelf } from '@/frontend/features/catalog/components/product-shelf'
+import { PersonalizedHomepageShelves } from '@/frontend/features/catalog/components/personalized-shelves'
 import {
   CollectionsShowcase,
   type CollectionTile,
@@ -70,10 +71,12 @@ export default async function HomePage() {
     p.categories.some((c) => ['wedding-nikah', 'money-bouquet'].includes(c)),
   )
 
-  const collectionTiles: CollectionTile[] = categories.map((category) => ({
-    category,
-    image: pickCategoryImage(category, allProducts),
-  }))
+  const collectionTiles: CollectionTile[] = categories
+    .filter((category) => category.showOnHomepage !== false)
+    .map((category) => ({
+      category,
+      image: pickCategoryImage(category, allProducts),
+    }))
 
   const activeBanners = (content.banners ?? []).filter(Boolean)
 
@@ -323,6 +326,9 @@ export default async function HomePage() {
             </div>
           </section>
         )}
+
+        {/* 6b. Privacy-Conscious Personalisation (only shown when customer/guest history exists) */}
+        <PersonalizedHomepageShelves products={allProducts} categories={categories} />
 
         {/* 7. Soft Pink Brand Story Panel ("Our Promise to You ♡") */}
         <section className="bg-blush pb-10 pt-2 md:pb-14">

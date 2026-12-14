@@ -6,7 +6,7 @@ import { OrderModel, ProductModel, UserModel } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
 import { toProduct } from '@/backend/catalog/catalog-service'
 import { getOrderByNumberForCustomer, getOrdersByCustomer, getSavedAddresses } from '@/backend/orders/order-service'
-import type { CustomerProfile, SavedAddress } from '@/shared/types/commerce'
+import type { BrowsingHistoryEntry, CustomerProfile, SavedAddress } from '@/shared/types/commerce'
 
 function requireDb() {
   if (!isDbEnabled()) {
@@ -37,12 +37,27 @@ export async function getCustomerProfile(
     }
   }
   const addresses = await getSavedAddresses(uid)
+  const historyCutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
+  const browsingHistory: BrowsingHistoryEntry[] = Array.isArray(doc.browsingHistory)
+    ? doc.browsingHistory
+        .filter((h) => h.slug && (!h.viewedAt || new Date(h.viewedAt).getTime() >= historyCutoff))
+        .slice(0, 16)
+        .map((h) => ({
+          slug: h.slug,
+          ...(h.category ? { category: h.category } : {}),
+          viewedAt: h.viewedAt ? new Date(h.viewedAt).toISOString() : new Date().toISOString(),
+        }))
+    : []
+  const resolvedFirst = doc.firstName || (doc.name ? doc.name.split(/\s+/)[0] : '')
   return {
     uid: doc.uid,
     phone: doc.phone ?? phone,
     name: doc.name ?? '',
+    ...(resolvedFirst ? { firstName: resolvedFirst } : {}),
+    ...(doc.lastName ? { lastName: doc.lastName } : {}),
     email: doc.email ?? '',
     addresses,
+    browsingHistory,
     isBlocked: Boolean(doc.isBlocked),
     ...(doc.createdAt ? { createdAt: new Date(doc.createdAt).toISOString() } : {}),
   }
@@ -51,17 +66,24 @@ export async function getCustomerProfile(
 export async function updateCustomerProfile(
   uid: string,
   phone: string | null,
-  input: { name: string; email?: string },
+  input: { firstName?: string; lastName?: string; name?: string; email?: string },
 ): Promise<CustomerProfile> {
   requireDb()
   await connectToDatabase()
+
+  const first = input.firstName?.trim() || ''
+  const last = input.lastName?.trim() || ''
+  const fullName =
+    input.name?.trim() || [first, last].filter(Boolean).join(' ').trim()
 
   const updated = await UserModel.findOneAndUpdate(
     { uid },
     {
       $set: {
-        name: input.name.trim(),
-        email: input.email?.trim() ?? '',
+        name: fullName,
+        ...(first ? { firstName: first } : {}),
+        ...(input.lastName !== undefined ? { lastName: last } : {}),
+        ...(input.email !== undefined ? { email: input.email.trim() } : {}),
       },
     },
   )
@@ -70,6 +92,32 @@ export async function updateCustomerProfile(
   }
 
   return getCustomerProfile(uid, phone)
+}
+
+export async function recordCustomerBrowsingView(
+  uid: string,
+  slug: string,
+  category?: string,
+): Promise<BrowsingHistoryEntry[]> {
+  if (!isDbEnabled()) return []
+  await connectToDatabase()
+  const user = await UserModel.findOne({ uid }).select('browsingHistory')
+  if (!user) return []
+  const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
+  const existing = (user.browsingHistory ?? []).filter(
+    (h) => h.slug !== slug && (!h.viewedAt || new Date(h.viewedAt).getTime() >= cutoff),
+  )
+  const next = [
+    { slug, category: category?.trim() || '', viewedAt: new Date() },
+    ...existing,
+  ].slice(0, 16)
+  user.set('browsingHistory', next)
+  await user.save()
+  return next.map((h) => ({
+    slug: h.slug,
+    ...(h.category ? { category: h.category } : {}),
+    viewedAt: new Date(h.viewedAt).toISOString(),
+  }))
 }
 
 export async function addCustomerAddress(
@@ -90,10 +138,12 @@ export async function addCustomerAddress(
     recipientName: input.recipientName?.trim() || user.name || '',
     recipientPhone: input.recipientPhone?.trim() || phone || '',
     address: input.address.trim(),
+    addressLine2: input.addressLine2?.trim() || '',
     landmark: input.landmark?.trim() || '',
     city: input.city.trim(),
     state: input.state?.trim() || '',
     pincode: input.pincode.trim(),
+    deliveryInstructions: input.deliveryInstructions?.trim() || '',
     isDefault: Boolean(input.isDefault) || user.addresses.length === 0,
   }
 
@@ -138,10 +188,14 @@ export async function updateCustomerAddress(
   if (input.recipientName !== undefined) target.recipientName = input.recipientName
   if (input.recipientPhone !== undefined) target.recipientPhone = input.recipientPhone
   if (input.address !== undefined) target.address = input.address
+  if (input.addressLine2 !== undefined) target.addressLine2 = input.addressLine2
   if (input.landmark !== undefined) target.landmark = input.landmark
   if (input.city !== undefined) target.city = input.city
   if (input.state !== undefined) target.state = input.state
   if (input.pincode !== undefined) target.pincode = input.pincode
+  if (input.deliveryInstructions !== undefined) {
+    target.deliveryInstructions = input.deliveryInstructions
+  }
 
   await user.save()
   return getSavedAddresses(uid)
@@ -190,7 +244,7 @@ export async function buildReorderCartPayload(
     slug: { $in: slugs },
     active: { $ne: false },
   })
-    .select('-__v')
+    .select('-__v -costPrice')
     .lean()
   const bySlug = new Map(rawProducts.map((d) => [d.slug, toProduct(d)]))
 

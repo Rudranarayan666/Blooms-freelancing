@@ -6,8 +6,11 @@ import { ArrowLeft, X, Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { getFirebaseAuth } from '@/frontend/features/auth/firebase-client'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
+
+const OTP_RESEND_COOLDOWN_SECONDS = 60
 
 declare global {
   interface Window {
@@ -26,8 +29,11 @@ export function AuthModal({
 }) {
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
+  const [firstName, setFirstName] = useState('')
+  const [lastName, setLastName] = useState('')
+  const [email, setEmail] = useState('')
   const [agreedPolicy, setAgreedPolicy] = useState(false)
-  const [step, setStep] = useState<'phone' | 'otp'>('phone')
+  const [step, setStep] = useState<'phone' | 'otp' | 'profile'>('phone')
   const [loading, setLoading] = useState(false)
   const [cooldown, setCooldown] = useState(0)
   const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null)
@@ -89,6 +95,23 @@ export function AuthModal({
     const formattedPhone = `+91${cleanPhone}`
     setLoading(true)
     try {
+      const preRes = await apiFetch('/api/auth/otp-preflight', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanPhone }),
+      })
+      const preBody = (await preRes.json().catch(() => null)) as {
+        error?: string
+        retryAfterSeconds?: number
+      } | null
+      if (!preRes.ok) {
+        if (typeof preBody?.retryAfterSeconds === 'number' && preBody.retryAfterSeconds > 0) {
+          setCooldown(preBody.retryAfterSeconds)
+        }
+        toast.error(preBody?.error || 'Please wait before requesting another OTP.')
+        return
+      }
+
       if (!window.recaptchaVerifier) {
         window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
           size: 'invisible',
@@ -101,7 +124,7 @@ export function AuthModal({
       )
       setConfirmationResult(confirmation)
       setStep('otp')
-      setCooldown(30)
+      setCooldown(OTP_RESEND_COOLDOWN_SECONDS)
       toast.success('OTP sent!')
     } catch (error) {
       console.error('Firebase Auth Error (Send OTP):', error)
@@ -136,18 +159,24 @@ export function AuthModal({
       const result = await confirmationResult.confirm(otp)
       const idToken = await result.user.getIdToken()
 
-      const res = await fetch('/api/auth/verify', {
+      const res = await apiFetch('/api/auth/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
       })
 
       if (res.ok) {
-        toast.success('Successfully logged in!')
+        const body = (await res.json().catch(() => null)) as { needsOnboarding?: boolean } | null
         window.dispatchEvent(new Event('bb-auth-change'))
-        onClose()
-        if (onSuccess) onSuccess()
-        router.refresh()
+        if (body?.needsOnboarding) {
+          setStep('profile')
+          toast.success('Mobile verified! Add your name to complete your profile.')
+        } else {
+          toast.success('Successfully logged in!')
+          onClose()
+          if (onSuccess) onSuccess()
+          router.refresh()
+        }
       } else {
         const errBody = (await res.json().catch(() => null)) as { error?: string } | null
         toast.error(errBody?.error || 'Failed to create session')
@@ -155,6 +184,37 @@ export function AuthModal({
     } catch (error) {
       console.error('Firebase Auth Error (Verify OTP):', error)
       toast.error('Incorrect OTP, please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleCompleteOnboarding = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!firstName.trim()) {
+      toast.error('First name is required.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await apiFetch('/api/customer/profile', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: email.trim(),
+        }),
+      })
+      if (!res.ok) {
+        const err = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(err?.error || 'Could not save profile.')
+        return
+      }
+      toast.success('Welcome to Bloom Blossom!')
+      onClose()
+      if (onSuccess) onSuccess()
+      router.refresh()
     } finally {
       setLoading(false)
     }
@@ -178,12 +238,18 @@ export function AuthModal({
         </button>
 
         <h2 id="auth-modal-title" className="mb-1.5 text-xl font-bold text-foreground">
-          {step === 'phone' ? 'Login or Sign Up' : 'Enter OTP'}
+          {step === 'phone'
+            ? 'Login or Sign Up'
+            : step === 'otp'
+              ? 'Enter OTP'
+              : 'Complete Your Profile'}
         </h2>
         <p className="mb-5 text-sm text-muted-foreground">
           {step === 'phone'
             ? 'Enter your 10-digit Indian mobile number to verify.'
-            : `We sent a 6-digit code to +91 ${phone}`}
+            : step === 'otp'
+              ? `We sent a 6-digit code to +91 ${phone}`
+              : 'First name is required. Address is only requested later at checkout.'}
         </p>
 
         {!firebaseAvailable && (
@@ -233,7 +299,7 @@ export function AuthModal({
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Continue'}
             </button>
           </form>
-        ) : (
+        ) : step === 'otp' ? (
           <form onSubmit={handleVerifyOtp} className="flex flex-col gap-4">
             <div>
               <label htmlFor="otp" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
@@ -281,6 +347,67 @@ export function AuthModal({
                 {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
               </button>
             </div>
+          </form>
+        ) : (
+          <form onSubmit={handleCompleteOnboarding} className="flex flex-col gap-3.5">
+            <div>
+              <label htmlFor="onb-first" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                First Name *
+              </label>
+              <input
+                id="onb-first"
+                type="text"
+                required
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                placeholder="Your first name"
+                className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+              />
+            </div>
+            <div>
+              <label htmlFor="onb-last" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                Last Name (Optional)
+              </label>
+              <input
+                id="onb-last"
+                type="text"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                placeholder="Last name"
+                className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+              />
+            </div>
+            <div>
+              <label htmlFor="onb-email" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                Email (Optional)
+              </label>
+              <input
+                id="onb-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Order receipts email (optional)"
+                className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !firstName.trim()}
+              className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
+            >
+              {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Save & Continue'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                if (onSuccess) onSuccess()
+                router.refresh()
+              }}
+              className="text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Skip for now
+            </button>
           </form>
         )}
 

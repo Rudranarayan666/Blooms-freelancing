@@ -18,19 +18,24 @@ import { Textarea } from '@/frontend/components/ui/textarea'
 import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
-import type { Product, Category } from '@/shared/types/catalog'
+import type { AdminProduct, Category, ProductStatus } from '@/shared/types/catalog'
 import { getDiscountInfo, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { saveProduct } from '@/app/admin/dashboard/actions'
-import { readValidatedImageFiles } from '@/frontend/features/admin/image-helpers'
+import {
+  formatBytesCompact,
+  readCompressedImageFiles,
+} from '@/frontend/features/admin/image-helpers'
 
 export function ProductForm({
   product,
   categories,
   trigger,
+  canManageCost = true,
 }: {
-  product?: Product
+  product?: AdminProduct
   categories: Category[]
   trigger?: React.ReactElement
+  canManageCost?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
@@ -41,21 +46,35 @@ export function ProductForm({
   const [availability, setAvailability] = useState(product?.availability ?? 'in-stock')
   const [inStock, setInStock] = useState(product?.inStock ?? true)
   const [activeOnStore, setActiveOnStore] = useState(product?.active ?? true)
+  const [status, setStatus] = useState<ProductStatus>(
+    product?.status ?? (product?.active === false ? 'archived' : 'published'),
+  )
   const [trackInventory, setTrackInventory] = useState(Boolean(product?.trackInventory))
   const [shippingType, setShippingType] = useState<'local-fresh' | 'pan-india'>(
     product?.shippingType ?? 'pan-india',
   )
   const [isHamperBase, setIsHamperBase] = useState(Boolean(product?.isHamperBase))
   const [isHamperAddon, setIsHamperAddon] = useState(product?.isHamperAddon ?? true)
+  const [partialPaymentEnabled, setPartialPaymentEnabled] = useState(
+    Boolean(product?.partialPaymentEnabled),
+  )
   const [pricePreview, setPricePreview] = useState<string>(product ? String(product.price) : '')
   const [mrpPreview, setMrpPreview] = useState<string>(
     product?.originalPrice ? String(product.originalPrice) : '',
   )
+  const [compressionNote, setCompressionNote] = useState<string>('')
   const fileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    const urls = await readValidatedImageFiles(files)
-    if (urls.length) setImages((prev) => [...prev, ...urls])
+    const compressed = await readCompressedImageFiles(files)
+    if (!compressed.length) return
+    setImages((prev) => [...prev, ...compressed.map((c) => c.dataUrl)])
+    const totalOrig = compressed.reduce((s, c) => s + c.originalBytes, 0)
+    const totalOpt = compressed.reduce((s, c) => s + c.compressedBytes, 0)
+    const pct = totalOrig > 0 ? Math.max(0, Math.round(((totalOrig - totalOpt) / totalOrig) * 100)) : 0
+    const summary = `Compressed ${compressed.length} photo(s): ${formatBytesCompact(totalOrig)} → ${formatBytesCompact(totalOpt)} (-${pct}%)`
+    setCompressionNote(summary)
+    toast.success(summary)
   }
 
   function toggleCat(slug: string) {
@@ -105,10 +124,12 @@ export function ProductForm({
     fd.set('availability', availability)
     fd.set('inStock', inStock ? 'true' : 'false')
     fd.set('active', activeOnStore ? 'true' : 'false')
+    fd.set('status', status)
     fd.set('trackInventory', trackInventory ? 'true' : 'false')
     fd.set('shippingType', shippingType)
     fd.set('isHamperBase', isHamperBase ? 'true' : 'false')
     fd.set('isHamperAddon', isHamperAddon ? 'true' : 'false')
+    fd.set('partialPaymentEnabled', partialPaymentEnabled ? 'true' : 'false')
     if (product) fd.set('originalSlug', product.slug)
 
     startTransition(async () => {
@@ -132,12 +153,15 @@ export function ProductForm({
       setAvailability(product?.availability ?? 'in-stock')
       setInStock(product?.inStock ?? true)
       setActiveOnStore(product?.active ?? true)
+      setStatus(product?.status ?? (product?.active === false ? 'archived' : 'published'))
       setTrackInventory(Boolean(product?.trackInventory))
       setShippingType(product?.shippingType ?? 'pan-india')
       setIsHamperBase(Boolean(product?.isHamperBase))
       setIsHamperAddon(product?.isHamperAddon ?? true)
+      setPartialPaymentEnabled(Boolean(product?.partialPaymentEnabled))
       setPricePreview(product ? String(product.price) : '')
       setMrpPreview(product?.originalPrice ? String(product.originalPrice) : '')
+      setCompressionNote('')
     }
   }
 
@@ -210,6 +234,32 @@ export function ProductForm({
             </div>
           </div>
 
+          {canManageCost && (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="costPrice">Internal Cost Price (₹ — Owner/Admin Only)</Label>
+                <Input
+                  id="costPrice"
+                  name="costPrice"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  defaultValue={product?.costPrice ?? ''}
+                  placeholder="Never exposed to storefront"
+                />
+              </div>
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="displayOrder">Homepage Display Order</Label>
+                <Input
+                  id="displayOrder"
+                  name="displayOrder"
+                  type="number"
+                  defaultValue={product?.displayOrder ?? 0}
+                />
+              </div>
+            </div>
+          )}
+
           {discountPreview.hasDiscount && (
             <p className="rounded-md bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
               Live discount preview: <strong>{discountPreview.percent}% OFF</strong> (Customer saves{' '}
@@ -233,7 +283,14 @@ export function ProductForm({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label>Images (First = Cover, Second = Hover photo)</Label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label>Images (First = Cover, Second = Hover photo · Auto-compressed WebP)</Label>
+              {compressionNote && (
+                <span className="rounded bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
+                  {compressionNote}
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               {images.map((img, i) => (
                 <span key={`${img}-${i}`} className="group relative h-24 w-24 overflow-hidden rounded-md border border-border bg-muted/40">
@@ -456,6 +513,66 @@ export function ProductForm({
               <p className="text-xs text-muted-foreground">Turn off to archive/hide without deleting.</p>
             </div>
             <Switch id="active-toggle" checked={activeOnStore} onCheckedChange={setActiveOnStore} />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="product-status">Publish Status</Label>
+              <select
+                id="product-status"
+                value={status}
+                onChange={(e) => {
+                  const next = e.target.value as ProductStatus
+                  setStatus(next)
+                  setActiveOnStore(next === 'published')
+                }}
+                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              >
+                <option value="published">Published (Live)</option>
+                <option value="draft">Draft (Hidden)</option>
+                <option value="archived">Archived (Hidden)</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="tags">Discovery Tags (comma-separated)</Label>
+              <Input
+                id="tags"
+                name="tags"
+                defaultValue={product?.tags?.join(', ')}
+                placeholder="popular, bestseller, featured, sale"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="subcategories">Subcategories (comma-separated)</Label>
+              <Input
+                id="subcategories"
+                name="subcategories"
+                defaultValue={product?.subcategories?.join(', ')}
+                placeholder="e.g. eid-special, two-row"
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="minAdvancePercent">Partial Payment Min % (CR)</Label>
+              <div className="flex items-center gap-2">
+                <Switch
+                  id="partial-pay-toggle"
+                  checked={partialPaymentEnabled}
+                  onCheckedChange={setPartialPaymentEnabled}
+                />
+                <Input
+                  id="minAdvancePercent"
+                  name="minAdvancePercent"
+                  type="number"
+                  min={10}
+                  max={100}
+                  defaultValue={product?.minAdvancePercent ?? 50}
+                  disabled={!partialPaymentEnabled}
+                />
+              </div>
+            </div>
           </div>
           
           <div className="flex flex-col gap-2 border-t pt-4">

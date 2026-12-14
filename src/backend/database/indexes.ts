@@ -1,6 +1,7 @@
 import 'server-only'
 import {
   AdminAuditLogModel,
+  AdminUserModel,
   CartModel,
   CategoryModel,
   ContactInquiryModel,
@@ -71,6 +72,7 @@ const ALL_MODELS: IndexableModel[] = [
   ShipmentModel,
   SiteContentModel,
   SiteSettingsModel,
+  AdminUserModel,
   AdminAuditLogModel,
   RateLimitModel,
   RevokedTokenModel,

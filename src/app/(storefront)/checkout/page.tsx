@@ -53,6 +53,9 @@ export default async function CheckoutPage() {
             freeDeliveryAbove={content.freeDeliveryAbove ?? settings.freeShippingThresholdLocal ?? 999}
             couponsEnabled={settings.couponsEnabled !== false}
             razorpayEnabled={isRazorpayEnabled()}
+            storeMode={settings.storeMode}
+            storeModeReason={settings.storeModeReason}
+            partialPaymentEnabled={Boolean(settings.partialPaymentEnabled)}
             liveCatalog={liveCatalog}
           />
         </div>

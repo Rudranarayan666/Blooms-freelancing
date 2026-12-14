@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Download,
   FileText,
+  IndianRupee,
   MessageCircle,
   PackageOpen,
   Phone,
@@ -14,8 +15,16 @@ import {
 import { toast } from 'sonner'
 import { escapeCsvCell, formatPrice } from '@/frontend/lib/format'
 import { whatsappLink } from '@/shared/config/site'
-import { ORDER_STATUSES, type Order } from '@/shared/types/order'
-import { deleteOrder, markOrderPaid } from '@/app/admin/dashboard/actions'
+import {
+  ORDER_STATUSES,
+  type OfflineCollectionMethod,
+  type Order,
+} from '@/shared/types/order'
+import {
+  deleteOrder,
+  markOrderPaid,
+  recordOfflineBalanceAction,
+} from '@/app/admin/dashboard/actions'
 import { StatusSelect } from '@/frontend/features/admin/components/status-select'
 import { OrderFulfillmentPopover } from '@/frontend/features/admin/components/order-fulfillment-popover'
 import { ApproveDispatchButton } from '@/frontend/features/admin/components/order-ops-controls'
@@ -30,6 +39,7 @@ import {
   DialogTitle,
 } from '@/frontend/components/ui/dialog'
 import { Input } from '@/frontend/components/ui/input'
+import { Label } from '@/frontend/components/ui/label'
 import { cn } from '@/frontend/lib/utils'
 
 const STATUS_LABELS: Record<string, string> = {
@@ -51,18 +61,25 @@ export function OrdersAdminClient({
   orders,
   dbOn,
   shiprocketOn = false,
+  canCollectBalance = true,
 }: {
   orders: Order[]
   dbOn: boolean
   shiprocketOn?: boolean
+  canCollectBalance?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [paymentFilter, setPaymentFilter] = useState<string>('all')
   const [page, setPage] = useState(1)
   const [slipOrder, setSlipOrder] = useState<Order | null>(null)
+  const [balanceModalOrder, setBalanceModalOrder] = useState<Order | null>(null)
+  const [balanceAmount, setBalanceAmount] = useState('')
+  const [balanceMethod, setBalanceMethod] = useState<OfflineCollectionMethod>('cash-at-handover')
+  const [balanceRef, setBalanceRef] = useState('')
+  const [balanceNote, setBalanceNote] = useState('')
   const [busyOrder, setBusyOrder] = useState<string | null>(null)
-  const [, startTransition] = useTransition()
+  const [pending, startTransition] = useTransition()
 
   const metrics = useMemo(() => {
     const paid = orders.filter((o) => o.paymentStatus === 'paid')
@@ -108,6 +125,34 @@ export function OrdersAdminClient({
         else toast.error(res.message)
       } finally {
         setBusyOrder(null)
+      }
+    })
+  }
+
+  function handleRecordOfflineBalance(e: React.FormEvent) {
+    e.preventDefault()
+    if (!balanceModalOrder) return
+    const num = Number(balanceAmount)
+    if (!Number.isFinite(num) || num <= 0) {
+      toast.error('Enter a valid collected amount.')
+      return
+    }
+    startTransition(async () => {
+      const res = await recordOfflineBalanceAction({
+        orderNumber: balanceModalOrder.orderNumber,
+        amount: num,
+        method: balanceMethod,
+        referenceNumber: balanceRef.trim(),
+        note: balanceNote.trim(),
+      })
+      if (res.ok) {
+        toast.success(res.message)
+        setBalanceModalOrder(null)
+        setBalanceAmount('')
+        setBalanceRef('')
+        setBalanceNote('')
+      } else {
+        toast.error(res.message)
       }
     })
   }
@@ -369,7 +414,34 @@ export function OrdersAdminClient({
                           </Badge>
                         )}
                       </div>
-                      {!isPaid && (
+                      {(o.isPartialPaymentOrder || (o.outstandingBalance ?? 0) > 0) && (
+                        <div className="mt-1.5 rounded bg-blush-soft px-2 py-1 text-[11px] text-plum">
+                          <p>
+                            Paid: {formatPrice((o.onlinePaidAmount ?? 0) + (o.offlineCollectedAmount ?? 0))} ·{' '}
+                            <strong>Due: {formatPrice(o.outstandingBalance ?? 0)}</strong>
+                          </p>
+                          <p className="text-[10px] uppercase">
+                            Ledger: {o.paymentLedgerStatus || 'UNPAID'}
+                          </p>
+                        </div>
+                      )}
+                      {canCollectBalance && (o.outstandingBalance ?? 0) > 0 && o.status !== 'cancelled' && o.status !== 'refunded' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBalanceModalOrder(o)
+                            setBalanceAmount(String(o.outstandingBalance ?? 0))
+                            setBalanceMethod('cash-at-handover')
+                            setBalanceRef('')
+                            setBalanceNote('')
+                          }}
+                          className="mt-1.5 inline-flex items-center gap-1 rounded border border-plum/40 bg-white px-2 py-0.5 text-[11px] font-semibold text-plum hover:bg-blush-soft"
+                        >
+                          <IndianRupee className="h-3 w-3" />
+                          Mark Balance Received
+                        </button>
+                      )}
+                      {!isPaid && !o.isPartialPaymentOrder && canCollectBalance && (
                         <button
                           type="button"
                           disabled={isBusy}
@@ -560,6 +632,83 @@ export function OrdersAdminClient({
                   </Button>
                 </div>
               </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Mark Balance Received Modal (CR #1 Offline Handover Receipt) */}
+      <Dialog
+        open={Boolean(balanceModalOrder)}
+        onOpenChange={(open) => !open && setBalanceModalOrder(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          {balanceModalOrder && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Record Direct Balance Receipt — #{balanceModalOrder.orderNumber}</DialogTitle>
+                <DialogDescription>
+                  Total: {formatPrice(balanceModalOrder.totalAmount ?? balanceModalOrder.subtotal)} ·
+                  Outstanding: {formatPrice(balanceModalOrder.outstandingBalance ?? 0)}
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={handleRecordOfflineBalance} className="space-y-3 text-sm">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bal-amt">Amount Received (₹)</Label>
+                  <Input
+                    id="bal-amt"
+                    type="number"
+                    min={1}
+                    max={balanceModalOrder.outstandingBalance ?? undefined}
+                    value={balanceAmount}
+                    onChange={(e) => setBalanceAmount(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bal-method">Collection Method</Label>
+                  <select
+                    id="bal-method"
+                    value={balanceMethod}
+                    onChange={(e) => setBalanceMethod(e.target.value as OfflineCollectionMethod)}
+                    className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value="cash-at-handover">Cash Direct to Bloom Blossom</option>
+                    <option value="upi-direct">UPI Direct to Studio</option>
+                    <option value="bank-transfer">Bank Transfer / IMPS / NEFT</option>
+                  </select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bal-ref">Transaction / Receipt Ref (Optional)</Label>
+                  <Input
+                    id="bal-ref"
+                    value={balanceRef}
+                    onChange={(e) => setBalanceRef(e.target.value)}
+                    placeholder="UPI UTR or slip number"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="bal-note">Audit Note (Optional)</Label>
+                  <Input
+                    id="bal-note"
+                    value={balanceNote}
+                    onChange={(e) => setBalanceNote(e.target.value)}
+                    placeholder="Handover receipt verified by..."
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setBalanceModalOrder(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={pending}>
+                    {pending ? 'Recording...' : 'Confirm Balance Received'}
+                  </Button>
+                </div>
+              </form>
             </>
           )}
         </DialogContent>

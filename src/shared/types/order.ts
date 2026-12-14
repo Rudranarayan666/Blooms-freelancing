@@ -1,6 +1,20 @@
 export type SubstitutionPreference = 'confirm-whatsapp' | 'artist-choice'
 export type PaymentMethod = 'razorpay' | 'prepaid-whatsapp'
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded' | 'partially-refunded'
+export type PaymentLedgerStatus = 'UNPAID' | 'PARTIALLY_PAID' | 'PAID'
+export type OfflineCollectionMethod = 'cash-at-handover' | 'upi-direct' | 'bank-transfer'
+
+export type OrderCollectionEntry = {
+  id: string
+  source: 'razorpay' | 'manual-offline'
+  method: string
+  amount: number
+  referenceNumber?: string
+  note?: string
+  collectedBy: string
+  collectedAt: string
+}
+
 export type ShipmentStatus =
   | 'not-created'
   | 'pending-approval'
@@ -42,6 +56,8 @@ export type OrderItem = {
   hamperDetails?: HamperOrderDetails
   personalisation?: OrderPersonalisation
   substitutionPreference?: SubstitutionPreference
+  partialPaymentAllowed?: boolean
+  minAdvancePercent?: number
 }
 
 export type OrderStatus =
@@ -76,14 +92,23 @@ export type Order = {
     phone?: string
     uid?: string
     address?: string
+    addressLine2?: string
     landmark?: string
     city?: string
     state?: string
     pincode?: string
+    deliveryInstructions?: string
     notes?: string
   }
   paymentMethod: PaymentMethod
   paymentStatus?: PaymentStatus
+  paymentLedgerStatus?: PaymentLedgerStatus
+  isPartialPaymentOrder?: boolean
+  onlineAdvanceExpected?: number
+  onlinePaidAmount?: number
+  offlineCollectedAmount?: number
+  outstandingBalance?: number
+  collectionEntries?: OrderCollectionEntry[]
   razorpayOrderId?: string
   razorpayPaymentId?: string
   paidAt?: string
@@ -127,6 +152,12 @@ export const PAYMENT_STATUSES: PaymentStatus[] = [
   'failed',
   'refunded',
   'partially-refunded',
+]
+
+export const PAYMENT_LEDGER_STATUSES: PaymentLedgerStatus[] = [
+  'UNPAID',
+  'PARTIALLY_PAID',
+  'PAID',
 ]
 
 export const SHIPMENT_STATUSES: ShipmentStatus[] = [

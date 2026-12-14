@@ -42,10 +42,16 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 
 ## 2. Customer Authentication
 
+### `POST /api/auth/otp-preflight`
+- **Auth:** Public (Rate limit: IP + phone-number cooldown `60s`)
+- **Request:** `{ "phone": "9876543210", "turnstileToken": "..." }`
+- **Response `200`:** `{ "ok": true, "provider": "firebase" | "indian-sms-fallback", "cooldownSeconds": 60 }`
+- **Errors:** `400 INVALID_PHONE`, `403 ORIGIN_DENIED` / Turnstile failure, `429` cooldown/rate-limit with `Retry-After`.
+
 ### `POST /api/auth/verify`
 - **Auth:** Public (Rate limit: `15 / 5m` per IP)
-- **Request:** `{ "idToken": "<Firebase Phone OTP ID token (10..4096 chars)>" }`
-- **Response `200`:** `{ "success": true }` + sets `bb_customer` `httpOnly` cookie (`30d`). Also upserts `UserModel` when phone exists.
+- **Request:** `{ "idToken": "<Firebase Phone OTP ID token (10..4096 chars)>", "firstName"?: string, "lastName"?: string, "email"?: string }`
+- **Response `200`:** `{ "success": true, "needsOnboarding": boolean }` + sets `bb_customer` `httpOnly` cookie (`30d`). First-time users are not forced to enter a delivery address on signup.
 - **Errors:** `400` invalid body, `401` invalid Firebase token, `403` origin mismatch, `429` rate limit.
 
 ### `POST /api/auth/logout`
@@ -54,7 +60,11 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 
 ---
 
-## 3. Catalog & Search
+## 3. Catalog, Store Availability & Discovery
+
+### `GET /api/store-status`
+- **Auth:** Public (`Cache-Control: no-store`)
+- **Response `200`:** `{ "ok": true, "storeMode": "NORMAL" | "PAUSE_NEW_ORDERS" | "MAINTENANCE_MODE", "maintenanceMessage": string, "storeModeReason": string, "partialPaymentEnabled": boolean }`
 
 ### `GET /api/catalog`
 - **Auth:** Public
@@ -63,7 +73,10 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
   - `category` (category slug)
   - `occasion`: `birthday` | `anniversary` | `wedding` | `celebration` | `just-because`
   - `budget`: `under-899` | `900-1499` | `1500-plus` | `any` (default `any`)
-  - `sort`: `featured` | `newest` | `price-asc` | `price-desc` (default `featured`)
+  - `minPrice` / `maxPrice` (numeric INR bounds)
+  - `age`: `all` | `new` | `older` (`new` = 30-day arrivals or `new-arrival`/`new` tag)
+  - `trending`: `true` | `false` (live fast-selling velocity `>= 3` units / 14d or `'trending'` tag/category)
+  - `sort`: `featured` | `trending` | `newest` | `oldest` | `price-asc` | `price-desc` (default `featured`)
   - `inStockOnly`: `true` | `false`
   - `shippingType`: `local-fresh` | `pan-india`
   - `page` (int >= 1, default `1`), `limit` (1..50, default `20`)
@@ -71,7 +84,7 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
   ```json
   {
     "ok": true,
-    "products": [/* Product[] */],
+    "products": [/* Product[] (costPrice stripped) */],
     "categories": [/* Category[] */],
     "pagination": { "total": 18, "page": 1, "limit": 20, "totalPages": 1 }
   }
@@ -82,6 +95,10 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 - **Auth:** Public
 - **Response `200`:** `{ "ok": true, "product": Product, "related": Product[], "reviews": ApprovedReview[] }`
 - **Errors:** `404 PRODUCT_NOT_FOUND`
+
+### `GET / POST /api/customer/personalisation`
+- **Auth:** Customer session (`bb_customer`) required (`GET` returns stored `browsingHistory` capped at 16 recent items / 30d; unauthenticated requests receive `200 { ok: true, history: [] }`).
+- **`POST` Request:** `{ "slug": "<product-slug>", "category": "<optional-category-slug>" }`
 
 ---
 
@@ -174,11 +191,20 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
       "deliveryCompatible": true,
       "incompatibleProducts": [],
       "totalAmount": 1257,
+      "partialPayment": {
+        "featureEnabled": false,
+        "eligible": false,
+        "totalAmount": 1257,
+        "minOnlinePayable": 1257,
+        "maxOnlinePayable": 1257,
+        "selectedOnlinePayable": 1257,
+        "remainingBalance": 0
+      },
       "currency": "INR"
     }
   }
   ```
-- **Business Rules:** Fresh flower items (`real`, `single-rose`, `cake` / `shippingType: local-fresh`) return `deliveryCompatible: false` when `pincode` is outside Mumbai/Thane prefixes (`400`, `401`, `421`).
+- **Business Rules:** Fresh flower items (`real`, `single-rose`, `cake` / `shippingType: local-fresh`) return `deliveryCompatible: false` when `pincode` is outside Mumbai/Thane prefixes (`400`, `401`, `421`). Partial payment stays strictly inactive (`eligible: false`) unless `SiteSettings.partialPaymentEnabled === true`.
 
 ### `GET /api/wishlist` | `PUT /api/wishlist` | `POST /api/wishlist/toggle`
 - **Auth:** Customer session required (`401`)
@@ -192,6 +218,7 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 
 ### `POST /api/checkout`
 - **Auth:** Customer session required (`401`), Rate limit `10 / 5m` per `uid+ip`
+- **Store Mode Guard:** Returns `503 STORE_ORDERS_PAUSED` / `STORE_MAINTENANCE` when `SiteSettings.storeMode !== 'NORMAL'`.
 - **Request:**
   ```json
   {
@@ -199,17 +226,20 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
     "customer": {
       "name": "Ayesha Khan",
       "address": "104 Halima Apt, Kismat Colony",
+      "addressLine2": "2nd Floor",
       "landmark": "Near Gazi Tower",
       "city": "Thane",
       "state": "Maharashtra",
       "pincode": "400612",
+      "deliveryInstructions": "Call on arrival",
       "notes": "Evening delivery"
     },
     "couponCode": "BLOOM10",
     "idempotencyKey": "chk_uuid_here",
     "personalisation": { "giftNote": "Happy Birthday!", "recipientName": "Ayesha", "senderName": "Rohan" },
     "substitutionPreference": "confirm-whatsapp",
-    "paymentMethod": "razorpay"
+    "paymentMethod": "razorpay",
+    "requestedOnlineAmount": 1099
   }
   ```
 - **Response `200`:**
@@ -235,7 +265,7 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
   - `400 DELIVERY_ZONE_INCOMPATIBLE` if fresh flowers ordered for non-Mumbai/Thane pincode
   - `400 INVALID_COUPON`
   - `409 OUT_OF_STOCK` / `INSUFFICIENT_STOCK` (atomic conditional decrement)
-  - `503` if production DB disconnected
+  - `503` if production DB disconnected OR `storeMode` is paused/maintenance
 
 ### `POST /api/payments/razorpay/order`
 - **Auth:** Customer session required (`401`)

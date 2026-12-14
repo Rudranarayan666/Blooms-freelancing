@@ -7,6 +7,10 @@ import { products as seedProducts } from '@/backend/database/seed/catalog-data'
 import { toProduct } from '@/backend/catalog/catalog-service'
 import { validateAndPriceHamper } from '@/backend/catalog/hamper-service'
 import {
+  calculateMixedCartPartialPayment,
+  type PartialPaymentQuote,
+} from '@/backend/payment/partial-payment'
+import {
   calculateShippingFee,
   detectShippingZone,
   evaluateCouponForCustomer,
@@ -39,6 +43,7 @@ export type CartQuoteSummary = {
   incompatibleProducts: string[]
   totalAmount: number
   currency: 'INR'
+  partialPayment: PartialPaymentQuote
 }
 
 export async function priceCartItems(params: {
@@ -46,6 +51,7 @@ export async function priceCartItems(params: {
   pincode?: string
   couponCode?: string
   uid?: string
+  requestedOnlineAmount?: number
 }): Promise<CartQuoteSummary> {
   const settings = await getLiveSiteSettings()
   const standardQtyBySlug = new Map<string, CartSyncItem>()
@@ -76,7 +82,7 @@ export async function priceCartItems(params: {
         slug: { $in: standardSlugs },
         active: { $ne: false },
       })
-        .select('-__v')
+        .select('-__v -costPrice')
         .lean()
       productDocs = raw.map((d) => toProduct(d))
     }
@@ -180,6 +186,16 @@ export async function priceCartItems(params: {
   const compat = validateDeliveryCompatibility(involvedProducts, shippingZone)
   const shippingFee = calculateShippingFee(discountedSubtotal, shippingZone, settings)
   const totalAmount = Math.max(0, discountedSubtotal + shippingFee)
+  const partialPayment = calculateMixedCartPartialPayment({
+    items: lines,
+    subtotal,
+    discountAmount,
+    shippingFee,
+    totalAmount,
+    catalogBySlug: bySlug,
+    settings,
+    requestedOnlineAmount: params.requestedOnlineAmount,
+  })
 
   return {
     items: lines,
@@ -197,6 +213,7 @@ export async function priceCartItems(params: {
     incompatibleProducts: compat.incompatibleNames,
     totalAmount,
     currency: 'INR',
+    partialPayment,
   }
 }
 

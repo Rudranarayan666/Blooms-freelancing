@@ -44,6 +44,22 @@ type RawOrderDoc = {
   customer?: Order['customer']
   paymentMethod?: string
   paymentStatus?: Order['paymentStatus']
+  paymentLedgerStatus?: Order['paymentLedgerStatus']
+  isPartialPaymentOrder?: boolean
+  onlineAdvanceExpected?: number
+  onlinePaidAmount?: number
+  offlineCollectedAmount?: number
+  outstandingBalance?: number
+  collectionEntries?: Array<{
+    id: string
+    source: 'razorpay' | 'manual-offline'
+    method: string
+    amount: number
+    referenceNumber?: string
+    note?: string
+    collectedBy: string
+    collectedAt?: Date | string
+  }>
   razorpayOrderId?: string
   razorpayPaymentId?: string
   paidAt?: Date | string
@@ -80,6 +96,29 @@ export function toOrder(doc: RawOrderDoc): Order {
       ? doc.totalAmount
       : Math.max(0, doc.subtotal - (doc.discountAmount ?? 0) + (doc.shippingFee ?? 0))
 
+  const onlinePaidAmount =
+    typeof doc.onlinePaidAmount === 'number'
+      ? doc.onlinePaidAmount
+      : doc.paymentStatus === 'paid' && !doc.isPartialPaymentOrder
+        ? totalAmount
+        : 0
+  const offlineCollectedAmount =
+    typeof doc.offlineCollectedAmount === 'number' ? doc.offlineCollectedAmount : 0
+  const totalCollected = onlinePaidAmount + offlineCollectedAmount
+  const outstandingBalance =
+    typeof doc.outstandingBalance === 'number'
+      ? doc.outstandingBalance
+      : Math.max(0, totalAmount - totalCollected)
+  const paymentLedgerStatus =
+    doc.paymentLedgerStatus ??
+    (doc.paymentStatus === 'paid' && !doc.isPartialPaymentOrder
+      ? 'PAID'
+      : totalCollected >= totalAmount && totalAmount > 0
+        ? 'PAID'
+        : totalCollected > 0
+          ? 'PARTIALLY_PAID'
+          : 'UNPAID')
+
   return {
     orderNumber: doc.orderNumber,
     items: (doc.items ?? []).map((it) => ({
@@ -93,6 +132,12 @@ export function toOrder(doc: RawOrderDoc): Order {
       ...(it.hamperDetails ? { hamperDetails: it.hamperDetails } : {}),
       ...(it.personalisation ? { personalisation: it.personalisation } : {}),
       ...(it.substitutionPreference ? { substitutionPreference: it.substitutionPreference } : {}),
+      ...(typeof it.partialPaymentAllowed === 'boolean'
+        ? { partialPaymentAllowed: it.partialPaymentAllowed }
+        : {}),
+      ...(typeof it.minAdvancePercent === 'number'
+        ? { minAdvancePercent: it.minAdvancePercent }
+        : {}),
     })),
     subtotal: doc.subtotal,
     discountAmount: doc.discountAmount ?? 0,
@@ -103,6 +148,31 @@ export function toOrder(doc: RawOrderDoc): Order {
     customer: doc.customer ?? {},
     paymentMethod: doc.paymentMethod === 'razorpay' ? 'razorpay' : 'prepaid-whatsapp',
     paymentStatus: doc.paymentStatus ?? 'pending',
+    paymentLedgerStatus,
+    isPartialPaymentOrder: Boolean(doc.isPartialPaymentOrder),
+    ...(typeof doc.onlineAdvanceExpected === 'number'
+      ? { onlineAdvanceExpected: doc.onlineAdvanceExpected }
+      : {}),
+    onlinePaidAmount,
+    offlineCollectedAmount,
+    outstandingBalance,
+    ...(doc.collectionEntries?.length
+      ? {
+          collectionEntries: doc.collectionEntries.map((entry) => ({
+            id: entry.id,
+            source: entry.source,
+            method: entry.method,
+            amount: entry.amount,
+            ...(entry.referenceNumber ? { referenceNumber: entry.referenceNumber } : {}),
+            ...(entry.note ? { note: entry.note } : {}),
+            collectedBy: entry.collectedBy,
+            collectedAt: (entry.collectedAt
+              ? new Date(entry.collectedAt)
+              : new Date()
+            ).toISOString(),
+          })),
+        }
+      : {}),
     ...(doc.razorpayOrderId ? { razorpayOrderId: doc.razorpayOrderId } : {}),
     ...(doc.razorpayPaymentId ? { razorpayPaymentId: doc.razorpayPaymentId } : {}),
     ...(doc.paidAt ? { paidAt: new Date(doc.paidAt).toISOString() } : {}),
@@ -161,10 +231,12 @@ export async function getSavedAddresses(uid: string): Promise<SavedAddress[]> {
       recipientName?: string | null
       recipientPhone?: string | null
       address?: string | null
+      addressLine2?: string | null
       landmark?: string | null
       city?: string | null
       state?: string | null
       pincode?: string | null
+      deliveryInstructions?: string | null
       isDefault?: boolean | null
     }>
     return raw
@@ -175,10 +247,12 @@ export async function getSavedAddresses(uid: string): Promise<SavedAddress[]> {
         ...(a.recipientName ? { recipientName: a.recipientName } : {}),
         ...(a.recipientPhone ? { recipientPhone: a.recipientPhone } : {}),
         address: String(a.address),
+        ...(a.addressLine2 ? { addressLine2: a.addressLine2 } : {}),
         ...(a.landmark ? { landmark: a.landmark } : {}),
         city: String(a.city),
         ...(a.state ? { state: a.state } : {}),
         pincode: String(a.pincode),
+        ...(a.deliveryInstructions ? { deliveryInstructions: a.deliveryInstructions } : {}),
         isDefault: Boolean(a.isDefault),
       }))
   } catch (error) {
@@ -202,10 +276,12 @@ export async function upsertCustomerAddress(
       recipientName: addr.recipientName?.trim() || name.trim(),
       recipientPhone: addr.recipientPhone?.trim() || phone || '',
       address: addr.address.trim(),
+      addressLine2: addr.addressLine2?.trim() || '',
       landmark: addr.landmark?.trim() || '',
       city: addr.city.trim(),
       state: addr.state?.trim() || '',
       pincode: addr.pincode.trim(),
+      deliveryInstructions: addr.deliveryInstructions?.trim() || '',
       isDefault: Boolean(addr.isDefault),
     }
     if (!existing) {

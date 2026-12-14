@@ -1,25 +1,32 @@
 # Bloom Blossom — Production Deployment & Operations Checklist (`docs/PRODUCTION_DEPLOYMENT_CHECKLIST.md`)
 
-**Primary Deployment Target:** Vercel (Next.js 16.4.6 App Router) + MongoDB Atlas + Cloudinary + Firebase Phone Auth + Razorpay + Shiprocket.
+**Supported Deployment Targets:**
+1. **Unified Next.js Node Runtime on Render Starter (`$7/mo`) + Cloudflare Free CDN/Proxy** — Zero-rewrite compatible with Server Components, Server Actions, and same-origin `HttpOnly` cookies.
+2. **Vercel (Existing Deployment)** — Current Next.js 16.4.6 App Router setup.
+3. **Split Cloudflare Pages Static + Render Backend** — See [architecture.md](./architecture.md) for required Server Action -> REST migration before enabling static export.
+
+**Planned Infrastructure Budget Target ($20–$25/mo):**
+- Render Starter (`~$7/mo`) + Cloudflare Free (`$0`) + MongoDB Atlas Flex (scaling from M0 dev/test, target within overall `$20–$25/mo` cap) + Cloudinary Free Tier (monitor monthly credits/transformations) + Cloudflare Turnstile Free (`$0`).
 
 ---
 
-## 1. Environment Variables & Secrets Setup (Vercel Project Settings)
+## 1. Environment Variables & Secrets Setup (Render / Vercel — Do Not Rely on Local `.env.local`)
 
-Configure separately per environment (**Production** vs **Preview**). Never share production database or payment keys with Preview deployments, and never commit `.env*` files.
+> Updating `.env.local` locally does **NOT** configure Render or Vercel. Copy/rotate every production secret inside Render/Vercel Environment settings separately per environment (**Production** vs **Preview/Staging**). Never commit `.env*` files.
 
 ### Required in Production
-- **Database:** `MONGODB_URI` (dedicated least-privilege Atlas user scoped to Bloom Blossom database with `readWrite` role only — never Atlas org/project admin; Atlas M10+ replica set recommended for full multi-document transactions).
+- **Database:** `MONGODB_URI` (dedicated least-privilege Atlas user scoped to Bloom Blossom database with `readWrite` role only — never Atlas org/project admin; prepare MongoDB Atlas Flex for production capacity rather than M0 dev tier).
 - **Session & Auth Secrets (Rotate before launch):**
-  - `SESSION_SECRET` — **32+ random bytes** (`openssl rand -hex 32`). *(Current dev `.env.local` uses a 23-char value — generate a fresh 32+ byte secret for Vercel Production!)*
+  - `SESSION_SECRET` — **32+ random bytes** (`openssl rand -hex 32`).
   - `CUSTOMER_SESSION_SECRET` — Distinct **32+ random bytes** for `bb_customer` signing.
   - `ADMIN_PASSWORD_HASH` — Generated locally via `node hash-password.js "<StrongUniquePassphrase>"`.
   - `CRON_SECRET` — **32+ random bytes** authenticating `/api/internal/reconcile-payments`.
-- **Canonical URL & Proxy Flags:**
-  - `NEXT_PUBLIC_APP_URL=https://bloomblossom.vercel.app` (or custom domain)
-  - `VERCEL=1` (injected automatically by Vercel)
-  - Leave `CLOUDFLARE_PROXY_ENABLED=false`, `TRUST_X_REAL_IP=false`, `TRUST_X_FORWARDED_HOST=false` unless strictly fronted by Cloudflare with Authenticated Origin Pulls.
-- **Firebase Auth:** `NEXT_PUBLIC_FIREBASE_*`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`
+- **Canonical URL, CORS & Proxy Flags:**
+  - `NEXT_PUBLIC_APP_URL=https://bloomblossom.in` (or deployed origin)
+  - `ALLOWED_ORIGINS` — Comma-separated strict origin allowlist when frontend and backend use distinct origins (e.g. Cloudflare Pages domain + custom domain). Never `*` with credentials.
+  - `NEXT_PUBLIC_API_BASE_URL` — Optional frontend API base URL when running split frontend/backend origins; leave empty for same-origin deployments.
+  - `CLOUDFLARE_PROXY_ENABLED=true` (when traffic proxies through Cloudflare orange-cloud to trust `cf-connecting-ip`), otherwise `false`. Leave `TRUST_X_REAL_IP=false`, `TRUST_X_FORWARDED_HOST=false` unless strictly required by verified Render/Cloudflare proxy setup.
+- **Firebase Auth & OTP Adapter:** `NEXT_PUBLIC_FIREBASE_*`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, optional `OTP_PROVIDER=firebase` (`indian-sms-fallback` reserved for future approved Indian SMS gateway migration).
 - **Cloudinary:** `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 - **Razorpay:** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`
 - **Shiprocket:** `SHIPROCKET_EMAIL`, `SHIPROCKET_PASSWORD`, `SHIPROCKET_PICKUP_LOCATION`, `SHIPROCKET_PICKUP_PINCODE`, `SHIPROCKET_WEBHOOK_TOKEN`
@@ -28,7 +35,7 @@ Configure separately per environment (**Production** vs **Preview**). Never shar
   - `ALLOW_WHATSAPP_PREPAID=false` (enforces online prepaid checkout once Razorpay keys are set)
   - `PREPAID_ORDER_EXPIRY_HOURS=24`
   - `CSP_REPORT_ONLY=false` (temporarily set `true` when debugging third-party CSP additions before enforcing)
-- **Bot Protection (Recommended):** `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `TURNSTILE_REQUIRED=true` (on `/api/contact` & `/api/newsletter`).
+- **Bot Protection (Recommended):** `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `TURNSTILE_REQUIRED=true` (protects contact, newsletter, and optional external OTP preflight endpoints).
 
 ---
 

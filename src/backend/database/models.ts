@@ -22,6 +22,7 @@ import {
 } from './schemas/commerce'
 import {
   AdminAuditLogSchema,
+  AdminUserSchema,
   RateLimitSchema,
   RevokedSubjectSchema,
   RevokedTokenSchema,
@@ -48,6 +49,7 @@ export type ShipmentDoc = InferSchemaType<typeof ShipmentSchema>
 
 export type SiteContentDoc = InferSchemaType<typeof SiteContentSchema>
 export type SiteSettingsDoc = InferSchemaType<typeof SiteSettingsSchema>
+export type AdminUserDoc = InferSchemaType<typeof AdminUserSchema>
 export type AdminAuditLogDoc = InferSchemaType<typeof AdminAuditLogSchema>
 export type RateLimitDoc = InferSchemaType<typeof RateLimitSchema>
 export type RevokedTokenDoc = InferSchemaType<typeof RevokedTokenSchema>
@@ -101,6 +103,9 @@ export const SiteContentModel: Model<SiteContentDoc> =
 
 export const SiteSettingsModel: Model<SiteSettingsDoc> =
   mongoose.models.SiteSettings || mongoose.model('SiteSettings', SiteSettingsSchema)
+
+export const AdminUserModel: Model<AdminUserDoc> =
+  mongoose.models.AdminUser || mongoose.model('AdminUser', AdminUserSchema)
 
 export const AdminAuditLogModel: Model<AdminAuditLogDoc> =
   mongoose.models.AdminAuditLog || mongoose.model('AdminAuditLog', AdminAuditLogSchema)

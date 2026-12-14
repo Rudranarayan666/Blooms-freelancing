@@ -5,7 +5,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Copy, Download, ExternalLink, Eye, EyeOff, Pencil, Search, Star } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Category, Product } from '@/shared/types/catalog'
+import type { AdminProduct, Category } from '@/shared/types/catalog'
 import {
   escapeCsvCell,
   formatPrice,
@@ -24,9 +24,11 @@ type StatusFilter = 'all' | 'in-stock' | 'out-of-stock' | 'best-seller' | 'on-sa
 export function ProductsAdminClient({
   products,
   categories,
+  canManageCost = true,
 }: {
-  products: Product[]
+  products: AdminProduct[]
   categories: Category[]
+  canManageCost?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -227,6 +229,11 @@ export function ProductsAdminClient({
                     <td className="px-4 py-3 text-foreground">
                       <div className="flex flex-col">
                         <span className="font-medium tabular-nums">{formatPrice(p.price)}</span>
+                        {canManageCost && typeof p.costPrice === 'number' && (
+                          <span className="text-[11px] text-muted-foreground">
+                            Cost: {formatPrice(p.costPrice)}
+                          </span>
+                        )}
                         {hasDiscount && (
                           <span className="text-[11px] text-muted-foreground">
                             <span className="line-through">{formatPrice(p.originalPrice!)}</span> ·{' '}
@@ -321,6 +328,7 @@ export function ProductsAdminClient({
                         <ProductForm
                           product={p}
                           categories={categories}
+                          canManageCost={canManageCost}
                           trigger={
                             <button
                               type="button"

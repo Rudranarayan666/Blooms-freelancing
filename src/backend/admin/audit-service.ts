@@ -9,6 +9,8 @@ export async function logAdminAction(entry: {
   entityType: string
   entityId: string
   summary: string
+  actorRole?: string
+  actorId?: string
   metadata?: Record<string, unknown>
   ip?: string
 }) {

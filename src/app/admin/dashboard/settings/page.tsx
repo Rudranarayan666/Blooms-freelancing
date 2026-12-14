@@ -1,23 +1,40 @@
 import { requireAdminSession } from '@/backend/auth/admin-auth'
 import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
 import { getRecentAuditLogs } from '@/backend/admin/audit-service'
+import { listAdminUsersAdmin } from '@/backend/admin/admin-operations-service'
 import { PageHeader } from '@/frontend/features/admin/components/page-header'
 import { SettingsForm } from '@/frontend/features/admin/components/settings-form'
+import { AdminUsersPanel } from '@/frontend/features/admin/components/admin-users-panel'
 
 export const dynamic = 'force-dynamic'
 
 export default async function SettingsAdminPage() {
-  await requireAdminSession()
-  const [settings, logs] = await Promise.all([getLiveSiteSettings(), getRecentAuditLogs(15)])
+  const session = await requireAdminSession()
+  const isOwner = session.adminRole === 'owner'
+  const isPrivileged = session.adminRole === 'owner' || session.adminRole === 'admin'
+
+  const [settings, logs, adminUsers] = await Promise.all([
+    getLiveSiteSettings(),
+    getRecentAuditLogs(20),
+    isOwner ? listAdminUsersAdmin() : Promise.resolve([]),
+  ])
 
   return (
     <div className="max-w-3xl space-y-8">
       <PageHeader
         title="Business Settings"
-        description="Persisted contact info, shipping zone pricing, free-delivery thresholds, and storefront controls."
+        description={`Signed in as ${session.adminId} (${session.adminRole}). Persisted store availability, shipping rules, feature controls, and audit log.`}
       />
 
-      <SettingsForm initial={settings} />
+      {isPrivileged ? (
+        <SettingsForm initial={settings} />
+      ) : (
+        <div className="rounded-lg border border-border bg-card p-5 text-sm text-muted-foreground">
+          Only Owner or Admin accounts can modify business settings, store availability modes, or feature flags.
+        </div>
+      )}
+
+      {isOwner && <AdminUsersPanel users={adminUsers} />}
 
       <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="text-sm font-semibold text-foreground">Admin Audit Log</h2>

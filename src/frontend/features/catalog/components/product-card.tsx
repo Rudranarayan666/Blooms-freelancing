@@ -3,10 +3,11 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Check, Eye, Gift, Heart } from 'lucide-react'
+import { Check, Eye, Flame, Gift, Heart } from 'lucide-react'
 import { toast } from 'sonner'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
+import { isProductTrending } from '@/frontend/features/catalog/discovery-config'
 import type { Product } from '@/shared/types/catalog'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
@@ -29,6 +30,7 @@ export function ProductCard({
   const secondaryImage = product.images[1]
   const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false
+  const isTrending = !isOutOfStock && isProductTrending(product)
   const isWishlisted = has(product.slug)
   const lowStock =
     !isOutOfStock &&
@@ -88,47 +90,70 @@ export function ProductCard({
             )}
           </Link>
 
-          {/* Top-left circular wishlist toggle */}
-          <button
-            type="button"
-            onClick={() => {
-              const wasSaved = isWishlisted
-              toggle({
-                slug: product.slug,
-                name: product.name,
-                price: product.price,
-                originalPrice: product.originalPrice,
-                image: primaryImage,
-              })
-              toast.success(
-                wasSaved
-                  ? `Removed ${product.name} from wishlist`
-                  : `Saved ${product.name} to wishlist`,
-              )
-            }}
-            aria-label={
-              isWishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`
-            }
-            className="absolute left-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm transition-transform duration-150 hover:scale-105 active:scale-90"
-          >
-            <Heart
-              className={cn(
-                'h-4 w-4 transition-colors duration-150',
-                isWishlisted ? 'fill-sale text-sale' : 'text-sale',
-              )}
-              strokeWidth={1.75}
-            />
-          </button>
+          {/* Upper-left Trending pill when selling fast, or standard Wishlist button */}
+          {isTrending ? (
+            <span className="pointer-events-none absolute left-2.5 top-2.5 z-10 inline-flex items-center gap-1 rounded-full bg-sale px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white shadow-sm">
+              <Flame className="h-3 w-3 fill-current" aria-hidden="true" />
+              Trending
+            </span>
+          ) : null}
 
-          {/* Top-right Quick View button */}
-          <button
-            type="button"
-            onClick={() => setQuickViewOpen(true)}
-            aria-label={`Quick view ${product.name}`}
-            className="absolute right-2.5 top-2.5 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-foreground shadow-sm transition-all duration-150 hover:scale-105 active:scale-90 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100"
+          <div
+            className={cn(
+              'z-10 flex',
+              isTrending
+                ? 'absolute right-2.5 top-2.5 flex-col gap-1.5'
+                : 'contents',
+            )}
           >
-            <Eye className="h-4 w-4" strokeWidth={1.6} />
-          </button>
+            {/* Wishlist toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const wasSaved = isWishlisted
+                toggle({
+                  slug: product.slug,
+                  name: product.name,
+                  price: product.price,
+                  originalPrice: product.originalPrice,
+                  image: primaryImage,
+                })
+                toast.success(
+                  wasSaved
+                    ? `Removed ${product.name} from wishlist`
+                    : `Saved ${product.name} to wishlist`,
+                )
+              }}
+              aria-label={
+                isWishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`
+              }
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-full bg-white/95 shadow-sm transition-transform duration-150 hover:scale-105 active:scale-90',
+                !isTrending && 'absolute left-2.5 top-2.5 z-10',
+              )}
+            >
+              <Heart
+                className={cn(
+                  'h-4 w-4 transition-colors duration-150',
+                  isWishlisted ? 'fill-sale text-sale' : 'text-sale',
+                )}
+                strokeWidth={1.75}
+              />
+            </button>
+
+            {/* Quick View button */}
+            <button
+              type="button"
+              onClick={() => setQuickViewOpen(true)}
+              aria-label={`Quick view ${product.name}`}
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-foreground shadow-sm transition-all duration-150 hover:scale-105 active:scale-90 lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100',
+                !isTrending && 'absolute right-2.5 top-2.5 z-10',
+              )}
+            >
+              <Eye className="h-4 w-4" strokeWidth={1.6} />
+            </button>
+          </div>
 
           {/* Bottom-right status pill — exact discount % shown clearly */}
           {isOutOfStock ? (

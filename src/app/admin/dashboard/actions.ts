@@ -4,7 +4,8 @@ import { revalidatePath, updateTag } from 'next/cache'
 import { headers } from 'next/headers'
 import { AppError } from '@/backend/http/api-response'
 import { refundRequestSchema } from '@/backend/validation/schemas'
-import { isAuthenticated } from '@/backend/auth/admin-auth'
+import { getAdminSession, isRoleAllowed, type AdminSession } from '@/backend/auth/admin-auth'
+import type { AdminRole } from '@/shared/types/commerce'
 import { getClientIp } from '@/backend/security/rate-limit'
 import { CATALOG_CACHE_TAGS } from '@/backend/catalog/catalog-service'
 import { SETTINGS_CACHE_TAG } from '@/backend/catalog/pricing-service'
@@ -33,13 +34,16 @@ import {
   quickUpdateProductInventoryAndPricing,
   saveSiteSettingsAdmin,
   setCustomerBlockedAdmin,
+  toggleAdminUserActiveAdmin,
   toggleCouponActiveAdmin,
+  upsertAdminUserAdmin,
   upsertCouponAdmin,
   upsertHamperConfigAdmin,
 } from '@/backend/admin/admin-operations-service'
 import {
   issueOrderRefund,
   reconcileExpiredOrders,
+  recordOfflineBalanceCollection,
 } from '@/backend/payment/payment-service'
 import {
   approveOrderForDispatch,
@@ -51,10 +55,29 @@ import { moderateReview } from '@/backend/customers/engagement-service'
 import type { ReviewStatus } from '@/shared/types/commerce'
 
 async function requireAuthorizedAdmin(): Promise<ActionResult | null> {
-  if (!(await isAuthenticated())) {
+  if (!(await getAdminSession())) {
     return { ok: false, message: 'Unauthorized. Please log in again.' }
   }
   return null
+}
+
+async function requireAuthorizedAdminRole(
+  allowedRoles: readonly AdminRole[],
+): Promise<{ session: AdminSession; error: null } | { session: null; error: ActionResult }> {
+  const session = await getAdminSession()
+  if (!session) {
+    return { session: null, error: { ok: false, message: 'Unauthorized. Please log in again.' } }
+  }
+  if (!isRoleAllowed(session.adminRole, allowedRoles)) {
+    return {
+      session: null,
+      error: {
+        ok: false,
+        message: `Forbidden: requires ${allowedRoles.join(' or ')} role (signed in as ${session.adminRole}).`,
+      },
+    }
+  }
+  return { session, error: null }
 }
 
 async function getAdminIp(): Promise<string> {
@@ -80,9 +103,13 @@ function errMsg(error: unknown, fallback: string): string {
 }
 
 export async function saveProduct(formData: FormData): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
-  const res = await upsertProductFromForm(formData)
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin', 'staff'])
+  if (auth.error) return auth.error
+  const res = await upsertProductFromForm(formData, {
+    adminRole: auth.session.adminRole,
+    adminId: auth.session.adminId,
+    ip: await getAdminIp(),
+  })
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.products)
     revalidateStore()
@@ -92,8 +119,8 @@ export async function saveProduct(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteProduct(slug: string): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   const res = await removeProductBySlug(slug)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.products)
@@ -115,8 +142,8 @@ export async function saveCategory(formData: FormData): Promise<ActionResult> {
 }
 
 export async function deleteCategory(slug: string): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   const res = await removeCategoryBySlug(slug)
   if (res.ok) {
     updateTag(CATALOG_CACHE_TAGS.categories)
@@ -206,8 +233,8 @@ export async function reorderCategories(orderedSlugs: string[]): Promise<ActionR
 }
 
 export async function markOrderPaid(orderNumber: string): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   const res = await setOrderPaid(orderNumber)
   if (res.ok) {
     revalidatePath('/admin/dashboard/orders')
@@ -218,8 +245,8 @@ export async function markOrderPaid(orderNumber: string): Promise<ActionResult> 
 }
 
 export async function deleteOrder(orderNumber: string): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   const res = await removeOrderByNumber(orderNumber)
   if (res.ok) {
     revalidatePath('/admin/dashboard/orders')
@@ -366,8 +393,8 @@ export async function issueRefundAction(
   amountInr?: number,
   reason?: string,
 ): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   const parsed = refundRequestSchema.safeParse({
     ...(amountInr !== undefined ? { amountInr } : {}),
     ...(reason !== undefined ? { reason } : {}),
@@ -435,8 +462,8 @@ export async function deleteHamperConfigAction(slug: string): Promise<ActionResu
 }
 
 export async function saveCouponAction(input: unknown): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   try {
     await upsertCouponAdmin(input, await getAdminIp())
     revalidatePath('/admin/dashboard/coupons')
@@ -447,8 +474,8 @@ export async function saveCouponAction(input: unknown): Promise<ActionResult> {
 }
 
 export async function toggleCouponAction(code: string, active: boolean): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   try {
     await toggleCouponActiveAdmin(code, active, await getAdminIp())
     revalidatePath('/admin/dashboard/coupons')
@@ -459,8 +486,8 @@ export async function toggleCouponAction(code: string, active: boolean): Promise
 }
 
 export async function deleteCouponAction(code: string): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   try {
     await deleteCouponAdmin(code, await getAdminIp())
     revalidatePath('/admin/dashboard/coupons')
@@ -520,10 +547,13 @@ export async function toggleCustomerBlockAction(
 }
 
 export async function saveSiteSettingsAction(input: unknown): Promise<ActionResult> {
-  const unauth = await requireAuthorizedAdmin()
-  if (unauth) return unauth
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
   try {
-    await saveSiteSettingsAdmin(input, await getAdminIp())
+    await saveSiteSettingsAdmin(input, await getAdminIp(), {
+      adminRole: auth.session.adminRole,
+      adminId: auth.session.adminId,
+    })
     updateTag(SETTINGS_CACHE_TAG)
     revalidateStore()
     revalidatePath('/admin/dashboard/settings')
@@ -532,5 +562,73 @@ export async function saveSiteSettingsAction(input: unknown): Promise<ActionResu
     return { ok: true, message: 'Business settings saved to database.' }
   } catch (error) {
     return { ok: false, message: errMsg(error, 'Failed to save settings.') }
+  }
+}
+
+export async function saveAdminUserAction(input: unknown): Promise<ActionResult> {
+  const auth = await requireAuthorizedAdminRole(['owner'])
+  if (auth.error) return auth.error
+  try {
+    await upsertAdminUserAdmin(input, {
+      adminRole: auth.session.adminRole,
+      adminId: auth.session.adminId,
+      ip: await getAdminIp(),
+    })
+    revalidatePath('/admin/dashboard/settings')
+    return { ok: true, message: 'Admin user saved.' }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to save admin user.') }
+  }
+}
+
+export async function toggleAdminUserAction(
+  username: string,
+  active: boolean,
+): Promise<ActionResult> {
+  const auth = await requireAuthorizedAdminRole(['owner'])
+  if (auth.error) return auth.error
+  try {
+    await toggleAdminUserActiveAdmin(username, active, {
+      adminRole: auth.session.adminRole,
+      adminId: auth.session.adminId,
+      ip: await getAdminIp(),
+    })
+    revalidatePath('/admin/dashboard/settings')
+    return { ok: true, message: `User ${username} ${active ? 'enabled' : 'disabled'}.` }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to update admin user status.') }
+  }
+}
+
+export async function recordOfflineBalanceAction(input: {
+  orderNumber: string
+  amount: number
+  method: 'cash-at-handover' | 'upi-direct' | 'bank-transfer'
+  referenceNumber?: string
+  note?: string
+}): Promise<ActionResult> {
+  const auth = await requireAuthorizedAdminRole(['owner', 'admin'])
+  if (auth.error) return auth.error
+  try {
+    const updated = await recordOfflineBalanceCollection({
+      orderNumber: input.orderNumber,
+      amount: input.amount,
+      method: input.method,
+      referenceNumber: input.referenceNumber,
+      note: input.note,
+      actorRole: auth.session.adminRole,
+      actorId: auth.session.adminId,
+      ip: await getAdminIp(),
+    })
+    revalidatePath('/admin/dashboard/orders')
+    revalidatePath('/admin/dashboard/payments')
+    revalidatePath('/admin/dashboard')
+    revalidatePath('/account')
+    return {
+      ok: true,
+      message: `Recorded ₹${input.amount} for #${updated.orderNumber}. Outstanding: ₹${updated.outstandingBalance ?? 0}.`,
+    }
+  } catch (error) {
+    return { ok: false, message: errMsg(error, 'Failed to record balance receipt.') }
   }
 }

@@ -9,7 +9,8 @@ import { getCartLineId, toCartSyncItems, useCart } from '@/frontend/features/car
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import type { CustomerSession } from '@/shared/types/auth'
-import type { SavedAddress } from '@/shared/types/commerce'
+import type { SavedAddress, StoreMode } from '@/shared/types/commerce'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, MapPin, ShieldCheck, Smartphone, Tag } from 'lucide-react'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
@@ -28,6 +29,9 @@ export function CheckoutClient({
   freeDeliveryAbove = 999,
   couponsEnabled = false,
   razorpayEnabled = false,
+  storeMode: initialStoreMode = 'NORMAL',
+  storeModeReason: initialStoreModeReason = '',
+  partialPaymentEnabled = false,
   liveCatalog = {},
 }: {
   session: CustomerSession | null
@@ -37,11 +41,25 @@ export function CheckoutClient({
   freeDeliveryAbove?: number
   couponsEnabled?: boolean
   razorpayEnabled?: boolean
+  storeMode?: StoreMode
+  storeModeReason?: string
+  partialPaymentEnabled?: boolean
   liveCatalog?: Record<string, { price: number; inStock: boolean; stockQuantity: number }>
 }) {
   const { items, clear, removeItem, giftNote, substitutionPreference } = useCart()
   const router = useRouter()
 
+  const [storeMode, setStoreMode] = useState<StoreMode>(initialStoreMode)
+  const [storeModeReason, setStoreModeReason] = useState(initialStoreModeReason)
+  const [crPartialEnabled, setCrPartialEnabled] = useState(partialPaymentEnabled)
+  const [partialQuote, setPartialQuote] = useState<{
+    eligible: boolean
+    minOnlinePayable: number
+    maxOnlinePayable: number
+    selectedOnlinePayable: number
+    remainingBalance: number
+  } | null>(null)
+  const [requestedOnlineAmount, setRequestedOnlineAmount] = useState<string>('')
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
   const [isVerified, setIsVerified] = useState(Boolean(session))
@@ -63,10 +81,34 @@ export function CheckoutClient({
   const [formData, setFormData] = useState({
     name: savedName || session?.name || '',
     address: defaultAddr?.address || '',
+    addressLine2: defaultAddr?.addressLine2 || '',
     city: defaultAddr?.city || 'Thane',
     pincode: defaultAddr?.pincode || '',
+    deliveryInstructions: defaultAddr?.deliveryInstructions || '',
     notes: giftNote || '',
   })
+
+  useEffect(() => {
+    let active = true
+    apiFetch('/api/store-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: {
+        storeMode?: StoreMode
+        storeModeReason?: string
+        partialPaymentEnabled?: boolean
+      } | null) => {
+        if (!active || !data) return
+        if (data.storeMode) setStoreMode(data.storeMode)
+        if (typeof data.storeModeReason === 'string') setStoreModeReason(data.storeModeReason)
+        if (typeof data.partialPaymentEnabled === 'boolean') {
+          setCrPartialEnabled(data.partialPaymentEnabled)
+        }
+      })
+      .catch(() => null)
+    return () => {
+      active = false
+    }
+  }, [])
 
   const syncItems = toCartSyncItems(items)
   const itemsSignature = JSON.stringify(syncItems)
@@ -80,13 +122,16 @@ export function CheckoutClient({
     let cancelled = false
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/cart/quote', {
+        const res = await apiFetch('/api/cart/quote', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             items: toCartSyncItems(items),
             ...(/^\d{6}$/.test(cleanPin) ? { pincode: cleanPin } : {}),
             ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
+            ...(crPartialEnabled && requestedOnlineAmount
+              ? { requestedOnlineAmount: Number(requestedOnlineAmount) }
+              : {}),
           }),
         })
         const raw = (await res.json().catch(() => null)) as {
@@ -99,6 +144,13 @@ export function CheckoutClient({
             discountAmount?: number
             couponCode?: string
             couponError?: string
+            partialPayment?: {
+              eligible: boolean
+              minOnlinePayable: number
+              maxOnlinePayable: number
+              selectedOnlinePayable: number
+              remainingBalance: number
+            }
           }
           subtotal?: number
           shippingFee?: number
@@ -108,6 +160,13 @@ export function CheckoutClient({
           discountAmount?: number
           couponCode?: string
           couponError?: string
+          partialPayment?: {
+            eligible: boolean
+            minOnlinePayable: number
+            maxOnlinePayable: number
+            selectedOnlinePayable: number
+            remainingBalance: number
+          }
         } | null
         const data = raw?.quote ?? raw
         if (cancelled || !res.ok || !data) return
@@ -116,6 +175,9 @@ export function CheckoutClient({
         }
         if (/^\d{6}$/.test(cleanPin) && typeof data.shippingFee === 'number') {
           setQuotedShipping(data.shippingFee)
+        }
+        if (data.partialPayment) {
+          setPartialQuote(data.partialPayment)
         }
         setShippingZoneLabel(
           data.shippingZone === 'local-mumbai-thane'
@@ -142,7 +204,7 @@ export function CheckoutClient({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [formData.pincode, items, itemsSignature, appliedCoupon])
+  }, [formData.pincode, items, itemsSignature, appliedCoupon, crPartialEnabled, requestedOnlineAmount])
 
   const hasValidPin = /^\d{6}$/.test(formData.pincode.trim()) && items.length > 0
   const effectiveZoneLabel = hasValidPin ? shippingZoneLabel : ''
@@ -235,12 +297,18 @@ export function CheckoutClient({
     setFormData((prev) => ({
       ...prev,
       address: addr.address,
+      addressLine2: addr.addressLine2 || '',
       city: addr.city,
       pincode: addr.pincode,
+      deliveryInstructions: addr.deliveryInstructions || prev.deliveryInstructions,
     }))
   }
 
   const handlePlaceOrder = async (bypassAuthCheck = false) => {
+    if (storeMode !== 'NORMAL') {
+      toast.error(storeModeReason || 'New orders are temporarily paused.')
+      return
+    }
     if (items.length === 0) {
       toast.error('Your cart is empty')
       return
@@ -283,8 +351,10 @@ export function CheckoutClient({
     const customerPayload = {
       name: formData.name.trim(),
       address: formData.address.trim(),
+      addressLine2: formData.addressLine2.trim(),
       city: formData.city.trim(),
       pincode: formData.pincode.trim(),
+      deliveryInstructions: formData.deliveryInstructions.trim(),
       notes: combinedNotes,
     }
 
@@ -303,7 +373,7 @@ export function CheckoutClient({
           ? `chk_${crypto.randomUUID()}`
           : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
 
-      const res = await fetch('/api/checkout', {
+      const res = await apiFetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -312,6 +382,9 @@ export function CheckoutClient({
           ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
           substitutionPreference,
           personalisation: formData.notes.trim() ? { giftNote: formData.notes.trim().slice(0, 250) } : undefined,
+          ...(crPartialEnabled && requestedOnlineAmount
+            ? { requestedOnlineAmount: Number(requestedOnlineAmount) }
+            : {}),
           paymentMethod: razorpayEnabled ? 'razorpay' : 'prepaid-whatsapp',
           idempotencyKey,
         }),
@@ -506,6 +579,35 @@ export function CheckoutClient({
                   placeholder="House/Flat no., building, street, landmark"
                   className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
                 />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="checkout-address2" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                    Apartment / Floor / Wing (Optional)
+                  </label>
+                  <input
+                    id="checkout-address2"
+                    type="text"
+                    autoComplete="address-line2"
+                    value={formData.addressLine2}
+                    onChange={(e) => setFormData({ ...formData, addressLine2: e.target.value })}
+                    placeholder="Tower, floor, society gate"
+                    className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="checkout-instructions" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-foreground">
+                    Delivery Instructions (Optional)
+                  </label>
+                  <input
+                    id="checkout-instructions"
+                    type="text"
+                    value={formData.deliveryInstructions}
+                    onChange={(e) => setFormData({ ...formData, deliveryInstructions: e.target.value })}
+                    placeholder="Call on arrival / leave with security"
+                    className="h-11 w-full border border-border bg-white px-3.5 text-sm text-foreground outline-none focus:border-foreground"
+                  />
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
@@ -710,9 +812,50 @@ export function CheckoutClient({
             </div>
 
             <div className="my-4 flex items-baseline justify-between text-base font-bold text-foreground">
-              <span>Total Payable</span>
+              <span>Total Order Value</span>
               <span className="text-lg text-sale">{formatPrice(orderTotal)}</span>
             </div>
+
+            {crPartialEnabled && partialQuote?.eligible && (
+              <div className="mb-4 rounded-lg border border-plum/30 bg-white p-3.5 text-xs">
+                <p className="font-bold text-plum">Partial Advance Payment Available</p>
+                <p className="mt-1 text-muted-foreground">
+                  Pay minimum online advance{' '}
+                  <strong className="text-foreground">
+                    {formatPrice(partialQuote.minOnlinePayable)}
+                  </strong>{' '}
+                  via Razorpay and pay the remaining balance directly to Bloom Blossom at handover.
+                </p>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <label htmlFor="online-advance-amt" className="font-semibold text-foreground">
+                    Pay Online Now (₹):
+                  </label>
+                  <input
+                    id="online-advance-amt"
+                    type="number"
+                    min={partialQuote.minOnlinePayable}
+                    max={orderTotal}
+                    value={requestedOnlineAmount || String(partialQuote.selectedOnlinePayable)}
+                    onChange={(e) => setRequestedOnlineAmount(e.target.value)}
+                    className="h-8 w-28 border border-border px-2 text-xs font-semibold outline-none focus:border-foreground"
+                  />
+                </div>
+                <p className="mt-1.5 text-[11px] font-medium text-foreground">
+                  Remaining direct handover balance:{' '}
+                  <strong>{formatPrice(partialQuote.remainingBalance)}</strong>
+                </p>
+              </div>
+            )}
+
+            {storeMode !== 'NORMAL' && (
+              <div className="mb-4 rounded-lg border border-destructive/40 bg-destructive/5 p-3.5 text-xs text-destructive">
+                <p className="font-bold">New Orders Temporarily Paused</p>
+                <p className="mt-1">
+                  {storeModeReason ||
+                    'Our studio has temporarily paused new bookings. Existing orders continue as scheduled.'}
+                </p>
+              </div>
+            )}
 
             <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
@@ -746,13 +889,21 @@ export function CheckoutClient({
             <button
               type="button"
               onClick={() => void handlePlaceOrder()}
-              disabled={loading || hasUnavailableItem || effectiveIncompatibleItems.length > 0 || !agreedTerms}
+              disabled={
+                storeMode !== 'NORMAL' ||
+                loading ||
+                hasUnavailableItem ||
+                effectiveIncompatibleItems.length > 0 ||
+                !agreedTerms
+              }
               className="flex h-12 w-full items-center justify-center rounded-full bg-foreground px-6 text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >
-              {loading ? (
+              {storeMode !== 'NORMAL' ? (
+                'Checkout Temporarily Paused'
+              ) : loading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : razorpayEnabled ? (
-                `Pay ${formatPrice(orderTotal)} Now`
+                `Pay ${formatPrice(crPartialEnabled && partialQuote?.eligible ? partialQuote.selectedOnlinePayable : orderTotal)} Now`
               ) : (
                 'Confirm Prepaid Order'
               )}

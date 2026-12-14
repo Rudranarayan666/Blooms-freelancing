@@ -16,18 +16,53 @@ const fetchCachedSettings = unstable_cache(
     const doc = await SiteSettingsModel.findOne({ key: 'default' })
       .select('-_id -__v -key -createdAt -updatedAt')
       .lean<Partial<SiteSettings>>()
-    if (!doc) return DEFAULT_SITE_SETTINGS
-    return {
-      ...DEFAULT_SITE_SETTINGS,
-      ...doc,
-      localPincodePrefixes: doc.localPincodePrefixes?.length
-        ? doc.localPincodePrefixes
-        : DEFAULT_SITE_SETTINGS.localPincodePrefixes,
-    }
+    return normalizeSiteSettings(doc)
   },
-  ['site-settings-v1'],
-  { tags: [SETTINGS_CACHE_TAG], revalidate: 300 },
+  ['site-settings-v2'],
+  { tags: [SETTINGS_CACHE_TAG], revalidate: 60 },
 )
+
+function normalizeSiteSettings(doc?: Partial<SiteSettings> | null): SiteSettings {
+  if (!doc) return DEFAULT_SITE_SETTINGS
+  const storeMode =
+    doc.storeMode === 'PAUSE_NEW_ORDERS' || doc.storeMode === 'MAINTENANCE_MODE'
+      ? doc.storeMode
+      : 'NORMAL'
+  return {
+    ...DEFAULT_SITE_SETTINGS,
+    ...doc,
+    storeMode,
+    maintenanceMessage:
+      doc.maintenanceMessage?.trim() || DEFAULT_SITE_SETTINGS.maintenanceMessage,
+    storeModeReason: doc.storeModeReason ?? '',
+    ...(doc.storeModeUpdatedAt
+      ? { storeModeUpdatedAt: new Date(doc.storeModeUpdatedAt).toISOString() }
+      : {}),
+    partialPaymentEnabled: Boolean(doc.partialPaymentEnabled),
+    localPincodePrefixes: doc.localPincodePrefixes?.length
+      ? doc.localPincodePrefixes
+      : DEFAULT_SITE_SETTINGS.localPincodePrefixes,
+  }
+}
+
+export function assertStoreAcceptsNewOrders(settings: SiteSettings) {
+  if (settings.storeMode === 'MAINTENANCE_MODE') {
+    throw new AppError(
+      settings.maintenanceMessage ||
+        'Bloom Blossom is currently under maintenance. Please check back shortly.',
+      503,
+      'STORE_MAINTENANCE',
+    )
+  }
+  if (settings.storeMode === 'PAUSE_NEW_ORDERS') {
+    throw new AppError(
+      settings.storeModeReason?.trim() ||
+        'New orders are temporarily paused while our studio catches up on handcrafted bookings. Existing orders remain unaffected.',
+      503,
+      'STORE_ORDERS_PAUSED',
+    )
+  }
+}
 
 export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
   if (!isDbEnabled()) return DEFAULT_SITE_SETTINGS
@@ -41,17 +76,15 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
 
 export async function getLiveSiteSettings(): Promise<SiteSettings> {
   if (!isDbEnabled()) return DEFAULT_SITE_SETTINGS
-  await connectToDatabase()
-  const doc = await SiteSettingsModel.findOne({ key: 'default' })
-    .select('-_id -__v -key -createdAt -updatedAt')
-    .lean<Partial<SiteSettings>>()
-  if (!doc) return DEFAULT_SITE_SETTINGS
-  return {
-    ...DEFAULT_SITE_SETTINGS,
-    ...doc,
-    localPincodePrefixes: doc.localPincodePrefixes?.length
-      ? doc.localPincodePrefixes
-      : DEFAULT_SITE_SETTINGS.localPincodePrefixes,
+  try {
+    await connectToDatabase()
+    const doc = await SiteSettingsModel.findOne({ key: 'default' })
+      .select('-_id -__v -key -createdAt -updatedAt')
+      .lean<Partial<SiteSettings>>()
+    return normalizeSiteSettings(doc)
+  } catch (error) {
+    console.warn('[settings] getLiveSiteSettings fallback to defaults:', error)
+    return DEFAULT_SITE_SETTINGS
   }
 }
 

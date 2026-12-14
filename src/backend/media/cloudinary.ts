@@ -162,7 +162,7 @@ export function validateDataUrlImage(dataUrl: string): { mime: SupportedImageMim
 export async function uploadValidatedBuffer(
   buffer: Buffer,
   folder = 'bloom-blossom',
-): Promise<{ secureUrl: string; publicId: string }> {
+): Promise<{ secureUrl: string; publicId: string; bytes?: number; format?: string }> {
   const mime = detectImageMimeFromBuffer(buffer)
   if (!mime) {
     throw new AppError(
@@ -184,13 +184,15 @@ export async function uploadValidatedBuffer(
     allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
     transformation: [
       { width: 1400, height: 1400, crop: 'limit' },
-      { quality: 'auto', fetch_format: 'auto' },
+      { quality: 'auto:good', fetch_format: 'webp' },
     ],
   })
 
   return {
     secureUrl: result.secure_url,
     publicId: result.public_id,
+    ...(typeof result.bytes === 'number' ? { bytes: result.bytes } : {}),
+    ...(result.format ? { format: String(result.format) } : {}),
   }
 }
 
@@ -301,7 +303,7 @@ export async function uploadImage(dataUrl: string, folder = 'bloom-blossom'): Pr
     allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
     transformation: [
       { width: 1400, height: 1400, crop: 'limit' },
-      { quality: 'auto', fetch_format: 'auto' },
+      { quality: 'auto:good', fetch_format: 'webp' },
     ],
   })
   return result.secure_url

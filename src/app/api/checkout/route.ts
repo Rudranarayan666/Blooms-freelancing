@@ -51,6 +51,7 @@ export async function POST(req: Request) {
       idempotencyKey: parsed.data.idempotencyKey,
       personalisation: parsed.data.personalisation,
       substitutionPreference: parsed.data.substitutionPreference,
+      requestedOnlineAmount: parsed.data.requestedOnlineAmount,
       requestedPaymentMethod: parsed.data.paymentMethod,
     })
 
@@ -62,6 +63,10 @@ export async function POST(req: Request) {
       shippingFee: result.order.shippingFee ?? 0,
       totalAmount: result.order.totalAmount ?? result.order.subtotal,
       paymentMethod: result.order.paymentMethod,
+      paymentLedgerStatus: result.order.paymentLedgerStatus ?? 'UNPAID',
+      isPartialPaymentOrder: Boolean(result.order.isPartialPaymentOrder),
+      onlineAdvanceExpected: result.order.onlineAdvanceExpected,
+      outstandingBalance: result.order.outstandingBalance ?? 0,
       razorpay: result.razorpay,
     })
   } catch (err) {

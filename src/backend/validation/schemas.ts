@@ -58,10 +58,12 @@ export const checkoutItemInputSchema = z.object({
 export const checkoutCustomerInputSchema = z.object({
   name: z.string().trim().min(2, 'Full name is required').max(100),
   address: z.string().trim().min(5, 'Full delivery address is required').max(400),
+  addressLine2: z.string().trim().max(200).optional().default(''),
   landmark: z.string().trim().max(160).optional().default(''),
   city: z.string().trim().min(2, 'City is required').max(80),
   state: z.string().trim().max(80).optional().default(''),
   pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode'),
+  deliveryInstructions: z.string().trim().max(300).optional().default(''),
   notes: z.string().trim().max(500).optional().default(''),
 })
 
@@ -105,6 +107,7 @@ export const checkoutPayloadSchema = z.object({
     })
     .optional(),
   substitutionPreference: z.enum(['confirm-whatsapp', 'artist-choice']).optional(),
+  requestedOnlineAmount: z.coerce.number().min(0).max(1_000_000).optional(),
   paymentMethod: z
     .string()
     .trim()
@@ -144,16 +147,27 @@ export const refundRequestSchema = z.object({
   reason: z.string().trim().max(240).optional().default('Admin issued refund'),
 })
 
-export const customerProfileUpdateSchema = z.object({
-  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
-  email: z
-    .string()
-    .trim()
-    .email('Enter a valid email address')
-    .max(160)
-    .optional()
-    .or(z.literal('')),
-})
+export const customerProfileUpdateSchema = z
+  .object({
+    firstName: z.string().trim().min(1, 'First name is required').max(60).optional(),
+    lastName: z.string().trim().max(60).optional().default(''),
+    name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100).optional(),
+    email: z
+      .string()
+      .trim()
+      .email('Enter a valid email address')
+      .max(160)
+      .optional()
+      .or(z.literal('')),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.firstName?.trim() && !val.name?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'First name is required',
+      })
+    }
+  })
 
 export const customerAddressInputSchema = z.object({
   label: z.string().trim().min(1).max(40).optional().default('Delivery Address'),
@@ -165,10 +179,12 @@ export const customerAddressInputSchema = z.object({
     .optional()
     .or(z.literal('')),
   address: z.string().trim().min(5, 'Full delivery address is required').max(400),
+  addressLine2: z.string().trim().max(200).optional().default(''),
   landmark: z.string().trim().max(160).optional().default(''),
   city: z.string().trim().min(2, 'City is required').max(80),
   state: z.string().trim().max(80).optional().default(''),
   pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode'),
+  deliveryInstructions: z.string().trim().max(300).optional().default(''),
   isDefault: z.boolean().optional().default(false),
 })
 
@@ -182,10 +198,12 @@ export const customerAddressPatchSchema = z.object({
     .optional()
     .or(z.literal('')),
   address: z.string().trim().min(5, 'Full delivery address is required').max(400).optional(),
+  addressLine2: z.string().trim().max(200).optional(),
   landmark: z.string().trim().max(160).optional(),
   city: z.string().trim().min(2, 'City is required').max(80).optional(),
   state: z.string().trim().max(80).optional(),
   pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode').optional(),
+  deliveryInstructions: z.string().trim().max(300).optional(),
   isDefault: z.boolean().optional(),
 })
 
@@ -294,6 +312,30 @@ export const siteSettingsUpdateSchema = z.object({
   customHamperEnabled: z.boolean(),
   couponsEnabled: z.boolean(),
   reviewsRequireApproval: z.boolean(),
+  storeMode: z.enum(['NORMAL', 'PAUSE_NEW_ORDERS', 'MAINTENANCE_MODE']).optional().default('NORMAL'),
+  maintenanceMessage: z.string().trim().max(400).optional().default(''),
+  storeModeReason: z.string().trim().max(300).optional().default(''),
+  storeModeConfirm: z.boolean().optional(),
+  partialPaymentEnabled: z.boolean().optional().default(false),
+})
+
+export const offlineBalanceReceiptSchema = z.object({
+  orderNumber: z.string().trim().regex(ORDER_NUMBER_REGEX, 'Invalid order number'),
+  amount: z.coerce.number().positive('Collected amount must be positive').max(1_000_000),
+  method: z.enum(['cash-at-handover', 'upi-direct', 'bank-transfer']),
+  referenceNumber: z.string().trim().max(120).optional().default(''),
+  note: z.string().trim().max(300).optional().default(''),
+})
+
+export const adminUserCreateSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_.-]{3,40}$/, 'Username must be 3–40 characters (letters, numbers, _, ., -)'),
+  displayName: z.string().trim().min(2).max(80),
+  role: z.enum(['owner', 'admin', 'staff']),
+  password: z.string().min(10, 'Password must be at least 10 characters').max(128),
 })
 
 export const orderStatusSchema = z.enum(ORDER_STATUSES as [string, ...string[]])
@@ -359,6 +401,7 @@ export const pricingQuoteSchema = z.object({
     .regex(/^\d{6}$/, 'Enter a valid 6-digit pincode')
     .optional(),
   couponCode: z.string().trim().max(40).optional().default(''),
+  requestedOnlineAmount: z.coerce.number().min(0).max(1_000_000).optional(),
 })
 
 export const wishlistSyncSchema = z.object({
@@ -376,7 +419,17 @@ export const catalogQuerySchema = z.object({
     .enum(['birthday', 'anniversary', 'wedding', 'celebration', 'just-because'])
     .optional(),
   budget: z.enum(['under-899', '900-1499', '1500-plus', 'any']).optional().default('any'),
-  sort: z.enum(['featured', 'newest', 'price-asc', 'price-desc']).optional().default('featured'),
+  minPrice: z.coerce.number().min(0).max(1_000_000).optional(),
+  maxPrice: z.coerce.number().min(0).max(1_000_000).optional(),
+  age: z.enum(['all', 'new', 'older']).optional().default('all'),
+  trendingOnly: z
+    .union([z.literal('true'), z.literal('false'), z.boolean()])
+    .optional()
+    .transform((v) => v === true || v === 'true'),
+  sort: z
+    .enum(['featured', 'newest', 'oldest', 'trending', 'price-asc', 'price-desc'])
+    .optional()
+    .default('featured'),
   inStockOnly: z
     .union([z.literal('true'), z.literal('false'), z.boolean()])
     .optional()

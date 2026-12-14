@@ -3,16 +3,21 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Search, Sparkles } from 'lucide-react'
+import { Flame, Search, Sparkles } from 'lucide-react'
 import { CategoryChips } from '@/frontend/features/catalog/components/category-chips'
 import { ProductGrid } from '@/frontend/features/catalog/components/product-grid'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import {
   BUDGETS,
   OCCASIONS,
+  compareProductsBySort,
+  isProductTrending,
   matchesBudget,
+  matchesProductAge,
   type BudgetId,
+  type DiscoverySortId,
   type OccasionId,
+  type ProductAgeFilter,
 } from '@/frontend/features/catalog/discovery-config'
 import type { Product, Category } from '@/shared/types/catalog'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
@@ -36,13 +41,20 @@ export function ShopCatalog({
   const [query, setQuery] = useState(searchParams.get('q') ?? '')
   const [activeCategory, setActiveCategory] = useState<string | null>(initialCategory)
   const [inStockOnly, setInStockOnly] = useState(false)
+  const [trendingOnly, setTrendingOnly] = useState(false)
+  const [onSaleOnly, setOnSaleOnly] = useState(false)
+  const [ageFilter, setAgeFilter] = useState<ProductAgeFilter>('all')
+  const [minPrice, setMinPrice] = useState('')
+  const [maxPrice, setMaxPrice] = useState('')
   const [activeOccasion, setActiveOccasion] = useState<OccasionId | null>(
     (searchParams.get('occasion') as OccasionId) || null,
   )
   const [activeBudget, setActiveBudget] = useState<BudgetId>(
     (searchParams.get('budget') as BudgetId) || 'any',
   )
-  const [sort, setSort] = useState<string>(searchParams.get('sort') ?? 'newest')
+  const [sort, setSort] = useState<DiscoverySortId>(
+    (searchParams.get('sort') as DiscoverySortId) || 'featured',
+  )
 
   if (initialCategory !== prevInitialCategory) {
     setPrevInitialCategory(initialCategory)
@@ -54,8 +66,11 @@ export function ShopCatalog({
     setQuery(searchParams.get('q') ?? '')
     setActiveOccasion((searchParams.get('occasion') as OccasionId) || null)
     setActiveBudget((searchParams.get('budget') as BudgetId) || 'any')
-    setSort(searchParams.get('sort') ?? 'newest')
+    setSort((searchParams.get('sort') as DiscoverySortId) || 'featured')
   }
+
+  const parsedMin = minPrice.trim() ? Number(minPrice) : null
+  const parsedMax = maxPrice.trim() ? Number(maxPrice) : null
 
   const filteredAndSorted = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -63,28 +78,42 @@ export function ShopCatalog({
 
     const filtered = products.filter((p) => {
       if (inStockOnly && p.inStock === false) return false
+      if (trendingOnly && !isProductTrending(p)) return false
+      if (onSaleOnly && !(p.originalPrice && p.originalPrice > p.price)) return false
+      if (!matchesProductAge(p, ageFilter)) return false
       if (activeCategory && !p.categories.includes(activeCategory)) return false
       if (occConfig && !p.categories.some((c) => occConfig.categorySlugs.includes(c))) {
         return false
       }
       if (!matchesBudget(p.price, activeBudget)) return false
+      if (Number.isFinite(parsedMin) && parsedMin !== null && p.price < parsedMin) return false
+      if (Number.isFinite(parsedMax) && parsedMax !== null && p.price > parsedMax) return false
       if (!q) return true
       const inName = p.name.toLowerCase().includes(q)
       const inCats = p.categories.some((slug) => {
         const cat = categories.find((c) => c.slug === slug)
         return cat?.name.toLowerCase().includes(q)
       })
-      return inName || inCats
+      const inTags = p.tags?.some((t) => t.toLowerCase().includes(q))
+      return inName || inCats || Boolean(inTags)
     })
 
-    return filtered.sort((a, b) => {
-      if (sort === 'price-asc') return a.price - b.price
-      if (sort === 'price-desc') return b.price - a.price
-      const stockDiff = Number(b.inStock !== false) - Number(a.inStock !== false)
-      if (stockDiff !== 0) return stockDiff
-      return Number(Boolean(b.bestSeller)) - Number(Boolean(a.bestSeller))
-    })
-  }, [query, activeCategory, inStockOnly, activeOccasion, activeBudget, sort, products, categories])
+    return [...filtered].sort((a, b) => compareProductsBySort(a, b, sort))
+  }, [
+    query,
+    activeCategory,
+    inStockOnly,
+    trendingOnly,
+    onSaleOnly,
+    ageFilter,
+    parsedMin,
+    parsedMax,
+    activeOccasion,
+    activeBudget,
+    sort,
+    products,
+    categories,
+  ])
 
   const fallbackPopular = useMemo(
     () => products.filter((p) => p.bestSeller && p.inStock !== false).slice(0, 4),
@@ -95,8 +124,14 @@ export function ShopCatalog({
     setQuery('')
     setActiveCategory(null)
     setInStockOnly(false)
+    setTrendingOnly(false)
+    setOnSaleOnly(false)
+    setAgeFilter('all')
+    setMinPrice('')
+    setMaxPrice('')
     setActiveOccasion(null)
     setActiveBudget('any')
+    setSort('featured')
   }
 
   return (
@@ -125,10 +160,13 @@ export function ShopCatalog({
                 <select
                   id="sort"
                   value={sort}
-                  onChange={(e) => setSort(e.target.value)}
+                  onChange={(e) => setSort(e.target.value as DiscoverySortId)}
                   className="rounded-full border border-border bg-white px-3 py-1.5 text-xs font-medium text-foreground outline-none focus:border-foreground"
                 >
-                  <option value="newest">Featured</option>
+                  <option value="featured">Featured</option>
+                  <option value="trending">Trending / Fast Selling</option>
+                  <option value="newest">Newest Products First</option>
+                  <option value="oldest">Older Products First</option>
                   <option value="price-asc">Price: Low to High</option>
                   <option value="price-desc">Price: High to Low</option>
                 </select>
@@ -136,7 +174,7 @@ export function ShopCatalog({
             </div>
           </div>
 
-          {/* Occasion & Budget quick filter pills */}
+          {/* Occasion, Price Range, Age & Trending filter pills */}
           <div className="no-scrollbar mt-3 flex flex-wrap items-center gap-1.5">
             {OCCASIONS.map((occ) => {
               const selected = activeOccasion === occ.id
@@ -175,6 +213,62 @@ export function ShopCatalog({
                 </button>
               )
             })}
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={0}
+                value={minPrice}
+                onChange={(e) => setMinPrice(e.target.value)}
+                aria-label="Min price"
+                placeholder="Min ₹"
+                className="h-7 w-20 rounded-full border border-border bg-white px-2.5 text-xs outline-none focus:border-foreground"
+              />
+              <span className="text-xs text-muted-foreground">–</span>
+              <input
+                type="number"
+                min={0}
+                value={maxPrice}
+                onChange={(e) => setMaxPrice(e.target.value)}
+                aria-label="Max price"
+                placeholder="Max ₹"
+                className="h-7 w-20 rounded-full border border-border bg-white px-2.5 text-xs outline-none focus:border-foreground"
+              />
+            </div>
+            <select
+              value={ageFilter}
+              onChange={(e) => setAgeFilter(e.target.value as ProductAgeFilter)}
+              aria-label="Filter by product age"
+              className="h-7 rounded-full border border-border bg-white px-2.5 text-xs text-foreground outline-none focus:border-foreground"
+            >
+              <option value="all">New &amp; Older</option>
+              <option value="new">New Products</option>
+              <option value="older">Older Products</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setTrendingOnly((v) => !v)}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                trendingOnly
+                  ? 'border-sale bg-sale text-white'
+                  : 'border-border bg-white text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+              )}
+            >
+              <Flame className="h-3 w-3" />
+              Trending
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnSaleOnly((v) => !v)}
+              className={cn(
+                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                onSaleOnly
+                  ? 'border-plum bg-blush-soft text-plum'
+                  : 'border-border bg-white text-muted-foreground hover:border-foreground/50 hover:text-foreground',
+              )}
+            >
+              On sale
+            </button>
             <button
               type="button"
               onClick={() => setInStockOnly((v) => !v)}

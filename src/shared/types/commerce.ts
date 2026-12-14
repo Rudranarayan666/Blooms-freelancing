@@ -6,19 +6,30 @@ export type SavedAddress = {
   recipientName?: string
   recipientPhone?: string
   address: string
+  addressLine2?: string
   landmark?: string
   city: string
   state?: string
   pincode: string
+  deliveryInstructions?: string
   isDefault?: boolean
+}
+
+export type BrowsingHistoryEntry = {
+  slug: string
+  category?: string
+  viewedAt: string
 }
 
 export type CustomerProfile = {
   uid: string
   phone: string | null
   name: string
+  firstName?: string
+  lastName?: string
   email?: string
   addresses: SavedAddress[]
+  browsingHistory?: BrowsingHistoryEntry[]
   isBlocked?: boolean
   lastLoginAt?: string
   createdAt?: string
@@ -142,6 +153,20 @@ export type ReviewRecord = {
   createdAt: string
 }
 
+export type StoreMode = 'NORMAL' | 'PAUSE_NEW_ORDERS' | 'MAINTENANCE_MODE'
+
+export type AdminRole = 'owner' | 'admin' | 'staff'
+
+export type AdminUserRecord = {
+  id: string
+  username: string
+  displayName: string
+  role: AdminRole
+  active: boolean
+  lastLoginAt?: string
+  createdAt: string
+}
+
 export type SiteSettings = {
   contactPhone: string
   contactEmail: string
@@ -157,6 +182,13 @@ export type SiteSettings = {
   customHamperEnabled: boolean
   couponsEnabled: boolean
   reviewsRequireApproval: boolean
+  storeMode: StoreMode
+  maintenanceMessage: string
+  storeModeReason: string
+  storeModeUpdatedBy?: string
+  storeModeUpdatedAt?: string
+  /** Feature-flagged Change Request (§10). Must remain false until approved commercially. */
+  partialPaymentEnabled: boolean
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -175,6 +207,11 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   customHamperEnabled: true,
   couponsEnabled: true,
   reviewsRequireApproval: true,
+  storeMode: 'NORMAL',
+  maintenanceMessage:
+    "We're preparing fresh studio updates. Existing orders and scheduled deliveries continue as normal.",
+  storeModeReason: '',
+  partialPaymentEnabled: false,
 }
 
 export type NewsletterSubscriberRecord = {
