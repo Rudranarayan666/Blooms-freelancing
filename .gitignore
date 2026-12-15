@@ -30,3 +30,8 @@ firebase-adminsdk*.json
 # Local client Drive reference assets (must never enter Git)
 client-reference/
 client-reference/bloom-blossom-drive/
+
+# Product image archives & raw catalog exports (hosted on Cloudinary CDN)
+Website/
+Website-*/
+public/products/

@@ -106,6 +106,7 @@ test('public API route handlers work cleanly when DB is off and catalog is empty
     assert.ok(contactJson.whatsappUrl.startsWith('https://wa.me/'))
   } finally {
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+    else delete process.env.MONGODB_URI
   }
 })
 
@@ -159,6 +160,7 @@ test('mutation and webhook handlers enforce origin and signature security', asyn
     assert.equal(srBad.status, 401)
   } finally {
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+    else delete process.env.MONGODB_URI
   }
 })
 
@@ -199,6 +201,7 @@ test('internal reconcile-payments endpoint enforces CRON_SECRET and skips safely
     if (prevCron !== undefined) process.env.CRON_SECRET = prevCron
     else delete process.env.CRON_SECRET
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+    else delete process.env.MONGODB_URI
   }
 })
 
@@ -286,12 +289,14 @@ test('bot/scanner protections reject originless spam, validate slugs, and requir
     assert.equal(unauthUpload.status, 401)
   } finally {
     if (prevUri !== undefined) process.env.MONGODB_URI = prevUri
+    else delete process.env.MONGODB_URI
   }
 })
 
 // Some handlers open the shared Mongoose connection when a database URI is set.
-// Close it so the test process can exit.
+// Close it unconditionally so the test process can exit cleanly.
 test.after(async () => {
-  if (!process.env.MONGODB_URI) return
-  await mongoose.disconnect()
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.disconnect()
+  }
 })
