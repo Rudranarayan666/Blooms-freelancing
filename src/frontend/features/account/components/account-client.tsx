@@ -88,6 +88,7 @@ export function AccountClient({
   const [authStep, setAuthStep] = useState<'phone' | 'profile'>(
     authParam === 'complete-profile' ? 'profile' : 'phone',
   )
+  const [authMode, setAuthMode] = useState<'login' | 'verify-phone' | 'change-phone'>('login')
   const [signingOut, setSigningOut] = useState(false)
   const [signingOutAll, setSigningOutAll] = useState(false)
 
@@ -556,11 +557,43 @@ export function AccountClient({
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Signed in mobile
+              {session.phoneVerified ? 'Verified mobile' : 'Signed in via Google'}
             </p>
-            <p className="mt-0.5 text-base font-bold text-foreground">
-              {session.phone || session.uid}
-            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <p className="text-base font-bold text-foreground">
+                {session.phoneVerified
+                  ? session.phone || session.uid
+                  : session.email || session.name || session.uid}
+              </p>
+              {session.phoneVerified ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('change-phone')
+                    setAuthStep('phone')
+                    setAuthOpen(true)
+                  }}
+                  className="text-xs font-semibold text-plum underline hover:text-foreground"
+                >
+                  Change number
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthMode('verify-phone')
+                    setAuthStep('phone')
+                    setAuthOpen(true)
+                  }}
+                  className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-950 hover:bg-amber-200"
+                >
+                  Verify mobile
+                </button>
+              )}
+            </div>
+            {session.phoneVerified && session.email && (
+              <p className="mt-0.5 text-xs text-muted-foreground">{session.email}</p>
+            )}
             {lastLoginAt && (
               <p className="mt-0.5 text-[11px] text-muted-foreground">
                 Last login: {new Date(lastLoginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
@@ -620,7 +653,26 @@ export function AccountClient({
         </div>
       </div>
 
-      {!isProfileComplete && (
+      {!session.phoneVerified && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <span>
+            <strong>Verify your mobile number once:</strong> Complete a one-time OTP verification before checkout. You won&apos;t be asked again unless you change your number.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthMode('verify-phone')
+              setAuthStep('phone')
+              setAuthOpen(true)
+            }}
+            className="rounded-full bg-foreground px-4 py-1.5 text-xs font-medium text-white hover:bg-black/85"
+          >
+            Verify Mobile
+          </button>
+        </div>
+      )}
+
+      {!isProfileComplete && session.phoneVerified && (
         <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
           <span>
             <strong>Complete your profile:</strong> Add your name and default delivery address before placing orders.
@@ -628,6 +680,7 @@ export function AccountClient({
           <button
             type="button"
             onClick={() => {
+              setAuthMode('login')
               setAuthStep('profile')
               setAuthOpen(true)
             }}
@@ -642,9 +695,11 @@ export function AccountClient({
         <AuthModal
           isOpen={authOpen}
           initialStep={authStep}
+          mode={authMode}
           onClose={() => {
             setAuthOpen(false)
             setAuthStep('phone')
+            setAuthMode('login')
           }}
           onSuccess={() => triggerRefresh()}
         />

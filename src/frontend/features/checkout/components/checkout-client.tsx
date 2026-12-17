@@ -68,8 +68,10 @@ export function CheckoutClient({
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalStep, setAuthModalStep] = useState<'phone' | 'profile'>('phone')
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
-  const [isVerified, setIsVerified] = useState(Boolean(session && session.phoneVerified !== false))
-  const [profileComplete, setProfileComplete] = useState(session ? session.isProfileComplete !== false : false)
+  const [verifiedOverride, setVerifiedOverride] = useState<boolean | null>(null)
+  const [profileOverride, setProfileOverride] = useState<boolean | null>(null)
+  const isVerified = verifiedOverride ?? Boolean(session && session.phoneVerified !== false)
+  const profileComplete = profileOverride ?? (session ? session.isProfileComplete !== false : false)
   const [agreedTerms, setAgreedTerms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [couponInput, setCouponInput] = useState('')
@@ -465,8 +467,13 @@ export function CheckoutClient({
 
       if (!res.ok || !data?.orderNumber) {
         const errData = data as { error?: string; code?: string } | null
-        if (errData?.code === 'PROFILE_INCOMPLETE') {
-          setProfileComplete(false)
+        if (errData?.code === 'PHONE_NOT_VERIFIED') {
+          setVerifiedOverride(false)
+          setAuthModalStep('phone')
+          setPendingSubmitOnAuth(true)
+          setAuthModalOpen(true)
+        } else if (errData?.code === 'PROFILE_INCOMPLETE') {
+          setProfileOverride(false)
           setAuthModalStep('profile')
           setPendingSubmitOnAuth(true)
           setAuthModalOpen(true)
@@ -587,16 +594,38 @@ export function CheckoutClient({
                   </Link>
                 </div>
               </>
-            ) : (
+            ) : session ? (
               <>
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Smartphone className="h-4 w-4 text-plum" />
-                  <span>Sign in to autofill saved delivery addresses</span>
+                <div className="flex items-center gap-2 text-xs text-amber-950">
+                  <Smartphone className="h-4 w-4 shrink-0 text-amber-700" />
+                  <span>
+                    Signed in{session.email ? ` (${session.email})` : ''}. Verify your mobile number
+                    via one-time OTP to place your order.
+                  </span>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     setPendingSubmitOnAuth(false)
+                    setAuthModalStep('phone')
+                    setAuthModalOpen(true)
+                  }}
+                  className="rounded-full bg-foreground px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-black/85"
+                >
+                  Verify Mobile
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Smartphone className="h-4 w-4 text-plum" />
+                  <span>Sign in with Google or mobile OTP to autofill saved delivery addresses</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingSubmitOnAuth(false)
+                    setAuthModalStep('phone')
                     setAuthModalOpen(true)
                   }}
                   className="rounded-full border border-foreground px-4 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
@@ -1160,13 +1189,14 @@ export function CheckoutClient({
         <AuthModal
           isOpen={authModalOpen}
           initialStep={authModalStep}
+          mode={session && !isVerified ? 'verify-phone' : 'login'}
           onClose={() => {
             setAuthModalOpen(false)
             setPendingSubmitOnAuth(false)
           }}
           onSuccess={() => {
-            setIsVerified(true)
-            setProfileComplete(true)
+            setVerifiedOverride(true)
+            setProfileOverride(true)
             setAuthModalOpen(false)
             const shouldSubmit = pendingSubmitOnAuth
             setPendingSubmitOnAuth(false)

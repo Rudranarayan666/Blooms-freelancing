@@ -23,11 +23,13 @@ export function AuthModal({
   onClose,
   onSuccess,
   initialStep = 'phone',
+  mode = 'login',
 }: {
   isOpen: boolean
   onClose: () => void
   onSuccess?: () => void
   initialStep?: 'phone' | 'profile'
+  mode?: 'login' | 'verify-phone' | 'change-phone'
 }) {
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
@@ -154,9 +156,13 @@ export function AuthModal({
           toast.success('Mobile verified! Add your name to complete your profile.')
         } else {
           toast.success(
-            body?.googleLinked
-              ? 'Google account linked & signed in!'
-              : 'Successfully logged in!',
+            mode === 'change-phone'
+              ? 'Mobile number updated & verified!'
+              : mode === 'verify-phone'
+                ? 'Mobile number verified!'
+                : body?.googleLinked
+                  ? 'Google account linked & signed in!'
+                  : 'Successfully logged in!',
           )
           onClose()
           if (onSuccess) onSuccess()
@@ -169,7 +175,7 @@ export function AuthModal({
         setLoading(false)
       }
     },
-    [phone, expiryCountdown, onClose, onSuccess, router],
+    [phone, expiryCountdown, mode, onClose, onSuccess, router],
   )
 
   useEffect(() => {
@@ -376,18 +382,26 @@ export function AuthModal({
 
         <h2 id="auth-modal-title" className="mb-1.5 text-xl font-bold text-foreground">
           {step === 'phone'
-            ? pendingGoogleEmail
-              ? 'Verify Mobile to Link Google'
-              : 'Login or Sign Up'
+            ? mode === 'change-phone'
+              ? 'Change Mobile Number'
+              : mode === 'verify-phone'
+                ? 'Verify Mobile Number'
+                : pendingGoogleEmail
+                  ? 'Verify Mobile to Link Google'
+                  : 'Login or Sign Up'
             : step === 'otp'
               ? 'Enter 6-Digit OTP'
               : 'Complete Your Details'}
         </h2>
         <p className="mb-4 text-sm text-muted-foreground">
           {step === 'phone'
-            ? pendingGoogleEmail
-              ? `Google verified (${pendingGoogleEmail}). Confirm your +91 mobile number once to complete sign-in.`
-              : 'Enter your 10-digit Indian mobile number (+91) or continue with Google.'
+            ? mode === 'change-phone'
+              ? 'Verify your new 10-digit Indian mobile number (+91) via OTP.'
+              : mode === 'verify-phone'
+                ? 'Verify your +91 mobile number once via OTP to place orders. You won\u2019t need OTP again unless you change your number.'
+                : pendingGoogleEmail
+                  ? `Google verified (${pendingGoogleEmail}). Confirm your +91 mobile number once to complete sign-in.`
+                  : 'Enter your 10-digit Indian mobile number (+91) or continue with Google.'
             : step === 'otp'
               ? `We sent a 6-digit SMS code to +91 ${phone}`
               : 'First name is required. Delivery address can be added now or later at checkout.'}
@@ -417,7 +431,7 @@ export function AuthModal({
 
         {step === 'phone' ? (
           <div className="flex flex-col gap-4">
-            {googleOAuthEnabled && !pendingGoogleEmail && (
+            {googleOAuthEnabled && mode === 'login' && !pendingGoogleEmail && (
               <>
                 <a
                   href={googleHref}
