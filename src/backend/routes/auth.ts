@@ -15,16 +15,14 @@ import {
   OAUTH_TX_COOKIE_NAME,
   OAUTH_TX_TTL_SECONDS,
   PENDING_GOOGLE_LINK_COOKIE_NAME,
-  PENDING_LINK_TTL_SECONDS,
   type PendingGoogleLinkClaims,
   completeGoogleOAuthCallback,
-  createPendingGoogleLinkToken,
   sanitizeRelativeReturnTo,
   startGoogleOAuthTransaction,
   verifyPendingGoogleLinkToken,
 } from '@/backend/auth/google-oidc'
 import {
-  resolveReturningGoogleUser,
+  resolveGoogleSignInIdentity,
   resolveVerifiedPhoneIdentity,
 } from '@/backend/auth/customer-identity'
 import {
@@ -259,9 +257,11 @@ export async function handleOtpVerify(req: Request): Promise<Response> {
       )
     }
 
+    const existingSession = await getCustomerSession(req).catch(() => null)
     const identity = await resolveVerifiedPhoneIdentity({
       e164Phone: e164,
       pendingGoogleLink: pendingClaims,
+      signedInUid: existingSession?.uid ?? null,
       ip,
     })
 
@@ -272,6 +272,7 @@ export async function handleOtpVerify(req: Request): Promise<Response> {
     const token = await createCustomerSession({
       uid: identity.uid,
       phone: identity.phone,
+      ...(identity.email ? { email: identity.email } : {}),
       ...(identity.name ? { name: identity.name } : {}),
       phoneVerified: true,
       isProfileComplete: identity.isProfileComplete,
@@ -326,9 +327,11 @@ export async function handleOtpVerify(req: Request): Promise<Response> {
         needsProfileCompletion: !identity.isProfileComplete,
         isProfileComplete: identity.isProfileComplete,
         googleLinked: identity.googleLinked,
+        phoneVerified: true,
         user: {
           uid: identity.uid,
           phone: identity.phone,
+          phoneVerified: true,
           name: identity.name,
           firstName: identity.firstName,
           email: identity.email,
@@ -449,76 +452,65 @@ export async function handleGoogleCallback(req: Request): Promise<Response> {
     })
 
     const targetPath = sanitizeRelativeReturnTo(verified.returnTo)
-    const resolved = await resolveReturningGoogleUser({
+    const identity = await resolveGoogleSignInIdentity({
       googleSub: verified.googleSub,
       googleEmail: verified.googleEmail,
+      googleName: verified.googleName,
       ip,
     })
 
-    if (resolved.linked) {
-      const sessionToken = await createCustomerSession({
-        uid: resolved.user.uid,
-        phone: resolved.user.phone,
-        ...(resolved.user.name ? { name: resolved.user.name } : {}),
-        phoneVerified: true,
-        isProfileComplete: resolved.user.isProfileComplete,
-        sessionVersion: resolved.user.sessionVersion,
-        tokenVersion: resolved.user.sessionVersion,
-      })
-
-      await logAuthEvent({
-        event: 'login_success',
-        uid: resolved.user.uid,
-        ip,
-        metadata: { method: 'google', isProfileComplete: resolved.user.isProfileComplete },
-      })
-
-      const dest = new URL(targetPath, baseUrl)
-      if (!resolved.user.isProfileComplete) {
-        dest.searchParams.set('auth', 'complete-profile')
-      }
-      const res = redirectResponse(dest)
-      const headers = new Headers(res.headers)
-      headers.append(
-        'Set-Cookie',
-        serializeCookie(CUSTOMER_COOKIE_NAME, sessionToken, {
-          httpOnly: true,
-          secure: isProd(),
-          sameSite: 'lax',
-          path: '/',
-          maxAge: CUSTOMER_SESSION_MAX_AGE,
-        }),
-      )
-      headers.append(
-        'Set-Cookie',
-        serializeCookie(PENDING_GOOGLE_LINK_COOKIE_NAME, '', {
-          httpOnly: true,
-          secure: isProd(),
-          sameSite: 'lax',
-          path: '/',
-          maxAge: 0,
-        }),
-      )
-      return clearTx(new Response(null, { status: 307, headers }))
+    if (identity.isNewUser) {
+      await reactivateCustomerSubject(identity.uid)
     }
 
-    const pending = await createPendingGoogleLinkToken({
-      googleSub: verified.googleSub,
-      googleEmail: verified.googleEmail,
+    const sessionToken = await createCustomerSession({
+      uid: identity.uid,
+      phone: identity.phone || null,
+      ...(identity.email ? { email: identity.email } : {}),
+      ...(identity.name ? { name: identity.name } : {}),
+      phoneVerified: identity.phoneVerified,
+      isProfileComplete: identity.isProfileComplete,
+      sessionVersion: identity.sessionVersion,
+      tokenVersion: identity.sessionVersion,
     })
 
-    const linkDest = new URL(targetPath, baseUrl)
-    linkDest.searchParams.set('auth', 'google-link')
-    const res = redirectResponse(linkDest)
+    await logAuthEvent({
+      event: 'login_success',
+      uid: identity.uid,
+      emailMasked: maskEmailAddress(identity.email || verified.googleEmail),
+      ip,
+      metadata: {
+        method: 'google',
+        newUser: identity.isNewUser,
+        phoneVerified: identity.phoneVerified,
+        isProfileComplete: identity.isProfileComplete,
+      },
+    })
+
+    const dest = new URL(targetPath, baseUrl)
+    if (!identity.isProfileComplete && identity.phoneVerified) {
+      dest.searchParams.set('auth', 'complete-profile')
+    }
+    const res = redirectResponse(dest)
     const headers = new Headers(res.headers)
     headers.append(
       'Set-Cookie',
-      serializeCookie(PENDING_GOOGLE_LINK_COOKIE_NAME, pending.cookieToken, {
+      serializeCookie(CUSTOMER_COOKIE_NAME, sessionToken, {
         httpOnly: true,
         secure: isProd(),
         sameSite: 'lax',
         path: '/',
-        maxAge: PENDING_LINK_TTL_SECONDS,
+        maxAge: CUSTOMER_SESSION_MAX_AGE,
+      }),
+    )
+    headers.append(
+      'Set-Cookie',
+      serializeCookie(PENDING_GOOGLE_LINK_COOKIE_NAME, '', {
+        httpOnly: true,
+        secure: isProd(),
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 0,
       }),
     )
     return clearTx(new Response(null, { status: 307, headers }))

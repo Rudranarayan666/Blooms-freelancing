@@ -1,6 +1,8 @@
 import { randomUUID } from 'crypto'
+import mongoose from 'mongoose'
+import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { UserModel } from '@/backend/database/models'
+import { CartModel, UserModel, WishlistModel } from '@/backend/database/models'
 import { withOptionalTransaction } from '@/backend/catalog/inventory-service'
 import {
   getCandidatePhoneKeys,
@@ -19,6 +21,7 @@ export type ResolvedCustomerIdentity = {
   name: string
   firstName: string
   email: string
+  phoneVerified: boolean
   isProfileComplete: boolean
   sessionVersion: number
   isNewUser: boolean
@@ -55,14 +58,16 @@ function computeProfileComplete(u: Pick<RawAuthUser, 'isProfileComplete' | 'firs
 function resolveUserFields(u: RawAuthUser, e164Phone: string) {
   const name = (u.name || '').trim()
   const firstName = (u.firstName || (name ? name.split(/\s+/)[0] : '')).trim()
-  const email = (u.email || '').trim()
+  const email = (u.email || u.googleEmail || '').trim()
   const sessionVersion = u.sessionVersion ?? u.tokenVersion ?? 1
+  const resolvedPhone = u.phone || e164Phone
   return {
     uid: u.uid,
-    phone: u.phone || e164Phone,
+    phone: resolvedPhone,
     name,
     firstName,
     email,
+    phoneVerified: Boolean(u.phoneVerified && resolvedPhone),
     isProfileComplete: computeProfileComplete(u),
     sessionVersion,
   }
@@ -146,6 +151,7 @@ export async function resolveReturningGoogleUser(params: {
     linked: true,
     user: {
       ...fields,
+      phoneVerified: true,
       isNewUser: false,
       googleLinked: true,
     },
@@ -153,17 +159,161 @@ export async function resolveReturningGoogleUser(params: {
 }
 
 /**
- * Atomically resolves/creates a customer account after verified MSG91 phone OTP (Flows A, B, D, E).
- * Handles concurrent user creation and atomic Google subject linking safely without overwriting
- * existing accounts or creating duplicate phone/Google identities.
+ * Resolves or creates a customer identity directly on Google Sign-In.
+ * - Returning Google users (with or without a verified phone) sign in immediately.
+ * - First-time Google users get a permanent account with `phoneVerified: false`,
+ *   deferring one-time mobile OTP verification until checkout or account verification.
+ * - Never auto-links a Google login to an existing phone account by email address alone.
+ */
+export async function resolveGoogleSignInIdentity(params: {
+  googleSub: string
+  googleEmail: string
+  googleName?: string
+  ip?: string
+}): Promise<ResolvedCustomerIdentity> {
+  await connectToDatabase()
+  const cleanEmail = params.googleEmail.trim().toLowerCase()
+  const cleanName = (params.googleName || '').trim().slice(0, 100)
+  const cleanFirst = cleanName ? cleanName.split(/\s+/)[0] || '' : ''
+  const cleanLast = cleanName ? cleanName.split(/\s+/).slice(1).join(' ') : ''
+
+  const findBySub = () =>
+    UserModel.findOne({ googleSub: params.googleSub })
+      .select(
+        'uid phone phoneVerified googleSub googleEmail name firstName email isBlocked status isProfileComplete sessionVersion tokenVersion',
+      )
+      .lean<RawAuthUser | null>()
+
+  const existing = await findBySub()
+  if (existing) {
+    if (isUserBlocked(existing)) {
+      await logAuthEvent({
+        event: 'blocked_login_attempt',
+        uid: existing.uid,
+        emailMasked: maskEmailAddress(cleanEmail),
+        ip: params.ip,
+        reason: 'Blocked customer attempted Google sign-in',
+      })
+      throw new AppError('Account is currently restricted.', 403, 'ACCOUNT_BLOCKED')
+    }
+
+    const backfillName = !existing.name && cleanName
+    const nextProfileComplete =
+      typeof existing.isProfileComplete === 'boolean'
+        ? existing.isProfileComplete || Boolean(backfillName)
+        : Boolean(existing.firstName || existing.name || cleanFirst)
+
+    await UserModel.updateOne(
+      { uid: existing.uid },
+      {
+        $set: {
+          googleEmail: cleanEmail,
+          lastLoginAt: new Date(),
+          ...(!existing.email && cleanEmail ? { email: cleanEmail } : {}),
+          ...(backfillName
+            ? { name: cleanName, firstName: cleanFirst, lastName: cleanLast }
+            : {}),
+          isProfileComplete: nextProfileComplete,
+        },
+      },
+    )
+
+    const mergedDoc: RawAuthUser = {
+      ...existing,
+      googleEmail: cleanEmail,
+      email: existing.email || cleanEmail,
+      ...(backfillName ? { name: cleanName, firstName: cleanFirst } : {}),
+      isProfileComplete: nextProfileComplete,
+    }
+    const fields = resolveUserFields(mergedDoc, mergedDoc.phone || '')
+    return {
+      ...fields,
+      phone: mergedDoc.phone || '',
+      email: mergedDoc.email || cleanEmail,
+      phoneVerified: Boolean(mergedDoc.phoneVerified && mergedDoc.phone),
+      isNewUser: false,
+      googleLinked: true,
+    }
+  }
+
+  const uid = `usr_${randomUUID()}`
+  const isProfileComplete = Boolean(cleanFirst)
+  try {
+    await UserModel.create({
+      uid,
+      phoneVerified: false,
+      googleSub: params.googleSub,
+      googleEmail: cleanEmail,
+      email: cleanEmail,
+      name: cleanName,
+      firstName: cleanFirst,
+      lastName: cleanLast,
+      addresses: [],
+      isProfileComplete,
+      status: 'active',
+      sessionVersion: 1,
+      tokenVersion: 1,
+      lastLoginAt: new Date(),
+    })
+  } catch (err: unknown) {
+    if ((err as { code?: number } | null)?.code === 11000) {
+      const winner = await findBySub()
+      if (winner) {
+        if (isUserBlocked(winner)) {
+          throw new AppError('Account is currently restricted.', 403, 'ACCOUNT_BLOCKED')
+        }
+        const fields = resolveUserFields(winner, winner.phone || '')
+        return {
+          ...fields,
+          phone: winner.phone || '',
+          email: winner.email || cleanEmail,
+          phoneVerified: Boolean(winner.phoneVerified && winner.phone),
+          isNewUser: false,
+          googleLinked: true,
+        }
+      }
+    }
+    throw err
+  }
+
+  await logAuthEvent({
+    event: 'google_linked',
+    uid,
+    emailMasked: maskEmailAddress(cleanEmail),
+    ip: params.ip,
+    metadata: { mode: 'google-first-signup' },
+  })
+
+  return {
+    uid,
+    phone: '',
+    name: cleanName,
+    firstName: cleanFirst,
+    email: cleanEmail,
+    phoneVerified: false,
+    isProfileComplete,
+    sessionVersion: 1,
+    isNewUser: true,
+    googleLinked: true,
+  }
+}
+
+/**
+ * Atomically resolves/creates a customer account after verified MSG91 phone OTP.
+ * Supports:
+ * - Already signed-in customer verifying mobile for the first time (including canonical merge if needed)
+ * - Already signed-in verified customer changing their mobile number (enforcing uniqueness)
+ * - Pending Google link token flow
+ * - Standard Phone OTP login / signup (Flows A & B)
  */
 export async function resolveVerifiedPhoneIdentity(params: {
   e164Phone: string
   pendingGoogleLink?: PendingGoogleLinkClaims | null
+  signedInUid?: string | null
   ip?: string
 }): Promise<ResolvedCustomerIdentity> {
   await connectToDatabase()
-  const { e164Phone, pendingGoogleLink, ip } = params
+  const { e164Phone, pendingGoogleLink, signedInUid, ip } = params
   const { currentKey, allKeys, currentVersion } = getCandidatePhoneKeys(e164Phone)
   const phoneMasked = maskIndianPhone(e164Phone)
 
@@ -180,6 +330,275 @@ export async function resolveVerifiedPhoneIdentity(params: {
         reason: 'Blocked customer attempted OTP sign-in',
       })
       throw new AppError('Account is currently restricted.', 403, 'ACCOUNT_BLOCKED')
+    }
+
+    if (signedInUid && !pendingGoogleLink) {
+      const signedInUser = await UserModel.findOne(
+        { uid: signedInUid },
+        undefined,
+        session ? { session: session as never } : undefined,
+      )
+        .select(
+          'uid phone phoneKey phoneVerified googleSub googleEmail name firstName email addresses isBlocked status isProfileComplete sessionVersion tokenVersion',
+        )
+        .lean<RawAuthUser | null>()
+
+      if (signedInUser) {
+        if (isUserBlocked(signedInUser)) {
+          await logAuthEvent({
+            event: 'blocked_login_attempt',
+            uid: signedInUser.uid,
+            phoneMasked,
+            phoneHash: currentKey,
+            ip,
+            reason: 'Blocked customer attempted phone verification',
+          })
+          throw new AppError('Account is currently restricted.', 403, 'ACCOUNT_BLOCKED')
+        }
+
+        // Verified customer changing mobile number -> block if another UID already owns this phone
+        if (signedInUser.phoneVerified && signedInUser.phone) {
+          if (existingPhoneUser && existingPhoneUser.uid !== signedInUser.uid) {
+            await logAuthEvent({
+              event: 'google_link_conflict',
+              uid: signedInUser.uid,
+              phoneMasked,
+              phoneHash: currentKey,
+              ip,
+              reason: 'Customer attempted to change phone to a number owned by another account',
+            })
+            throw new AppError(
+              'This mobile number is already registered to another account.',
+              409,
+              'PHONE_IN_USE',
+            )
+          }
+
+          const nextComplete = computeProfileComplete(signedInUser)
+          await UserModel.updateOne(
+            { uid: signedInUser.uid },
+            {
+              $set: {
+                phone: e164Phone,
+                phoneKey: currentKey,
+                phoneKeyVersion: currentVersion,
+                phoneVerified: true,
+                status: 'active',
+                isProfileComplete: nextComplete,
+                lastLoginAt: new Date(),
+              },
+            },
+            session ? { session: session as never } : undefined,
+          )
+
+          await logAuthEvent({
+            event: 'otp_verified',
+            uid: signedInUser.uid,
+            phoneMasked,
+            phoneHash: currentKey,
+            ip,
+            metadata: { mode: 'phone-changed' },
+          })
+
+          return {
+            ...resolveUserFields({ ...signedInUser, phone: e164Phone, phoneVerified: true }, e164Phone),
+            phoneVerified: true,
+            isProfileComplete: nextComplete,
+            isNewUser: false,
+            googleLinked: Boolean(signedInUser.googleSub),
+          }
+        }
+
+        // Unverified Google-first customer verifying their mobile number for the first time
+        if (existingPhoneUser && existingPhoneUser.uid !== signedInUser.uid) {
+          if (
+            signedInUser.googleSub &&
+            existingPhoneUser.googleSub &&
+            existingPhoneUser.googleSub !== signedInUser.googleSub
+          ) {
+            await logAuthEvent({
+              event: 'google_link_conflict',
+              uid: existingPhoneUser.uid,
+              phoneMasked,
+              emailMasked: maskEmailAddress(signedInUser.googleEmail || signedInUser.email),
+              phoneHash: currentKey,
+              ip,
+              reason: 'Existing phone user is already linked to a different Google account',
+            })
+            throw new AppError(
+              'This mobile number is already linked to another Google account. Please sign in directly with Mobile OTP.',
+              409,
+              'GOOGLE_LINK_CONFLICT',
+            )
+          }
+
+          // Clear googleSub from the temporary shell BEFORE attaching it to the canonical phone user
+          await UserModel.updateOne(
+            { uid: signedInUser.uid, phoneVerified: { $ne: true } },
+            {
+              $unset: { googleSub: '' },
+              $set: { status: 'deleted' },
+            },
+            session ? { session: session as never } : undefined,
+          )
+
+          const mergedComplete =
+            computeProfileComplete(existingPhoneUser) || computeProfileComplete(signedInUser)
+
+          const updated = await UserModel.findOneAndUpdate(
+            {
+              uid: existingPhoneUser.uid,
+              $or: [
+                { googleSub: null },
+                { googleSub: { $exists: false } },
+                ...(signedInUser.googleSub ? [{ googleSub: signedInUser.googleSub }] : []),
+              ],
+            },
+            {
+              $set: {
+                phone: e164Phone,
+                phoneKey: currentKey,
+                phoneKeyVersion: currentVersion,
+                phoneVerified: true,
+                status: 'active',
+                lastLoginAt: new Date(),
+                isProfileComplete: mergedComplete,
+                ...(signedInUser.googleSub ? { googleSub: signedInUser.googleSub } : {}),
+                ...(signedInUser.googleEmail ? { googleEmail: signedInUser.googleEmail } : {}),
+                ...(!existingPhoneUser.email && (signedInUser.email || signedInUser.googleEmail)
+                  ? { email: signedInUser.email || signedInUser.googleEmail }
+                  : {}),
+                ...(!existingPhoneUser.name && signedInUser.name
+                  ? {
+                      name: signedInUser.name,
+                      firstName: signedInUser.firstName || signedInUser.name.split(/\s+/)[0] || '',
+                    }
+                  : {}),
+              },
+            },
+            {
+              returnDocument: 'after',
+              ...(session ? { session: session as never } : {}),
+            },
+          ).lean<RawAuthUser | null>()
+
+          if (!updated) {
+            throw new AppError(
+              'Unable to link Google account right now. Please sign in with Mobile OTP.',
+              409,
+              'GOOGLE_LINK_CONFLICT',
+            )
+          }
+
+          if (isDbEnabled() && mongoose.connection?.readyState === 1) {
+            try {
+              const shellCart = await CartModel.findOne(
+                { uid: signedInUser.uid },
+                undefined,
+                session ? { session: session as never } : undefined,
+              ).lean<{ items?: Array<{ slug: string; qty: number; itemType?: string }> } | null>()
+              if (shellCart?.items?.length) {
+                const targetCart = await CartModel.findOne(
+                  { uid: existingPhoneUser.uid },
+                  undefined,
+                  session ? { session: session as never } : undefined,
+                )
+                if (targetCart) {
+                  const bySlug = new Map(targetCart.items.map((it) => [it.slug, it]))
+                  for (const item of shellCart.items) {
+                    const existingItem = bySlug.get(item.slug)
+                    if (existingItem && existingItem.itemType !== 'custom-hamper') {
+                      existingItem.qty = Math.min(50, (existingItem.qty || 1) + (item.qty || 1))
+                    } else {
+                      targetCart.items.push(item as never)
+                    }
+                  }
+                  await targetCart.save(session ? { session: session as never } : undefined)
+                  await CartModel.deleteOne(
+                    { uid: signedInUser.uid },
+                    session ? { session: session as never } : undefined,
+                  )
+                } else {
+                  await CartModel.updateOne(
+                    { uid: signedInUser.uid },
+                    { $set: { uid: existingPhoneUser.uid } },
+                    session ? { session: session as never } : undefined,
+                  )
+                }
+              }
+
+              const shellWishlist = await WishlistModel.findOne(
+                { uid: signedInUser.uid },
+                undefined,
+                session ? { session: session as never } : undefined,
+              ).lean<{ slugs?: string[] } | null>()
+              if (shellWishlist?.slugs?.length) {
+                await WishlistModel.updateOne(
+                  { uid: existingPhoneUser.uid },
+                  { $addToSet: { slugs: { $each: shellWishlist.slugs } } },
+                  { upsert: true, ...(session ? { session: session as never } : {}) },
+                )
+              }
+            } catch (mergeErr) {
+              console.warn('[customer-identity] non-fatal cart/wishlist merge skip:', (mergeErr as Error)?.message)
+            }
+          }
+
+          await logAuthEvent({
+            event: 'google_linked',
+            uid: updated.uid,
+            phoneMasked,
+            emailMasked: maskEmailAddress(signedInUser.googleEmail || signedInUser.email),
+            phoneHash: currentKey,
+            ip,
+            metadata: { mode: 'merged-on-phone-verify', retiredUid: signedInUser.uid },
+          })
+
+          return {
+            ...resolveUserFields({ ...updated, phoneVerified: true }, e164Phone),
+            phoneVerified: true,
+            isProfileComplete: mergedComplete,
+            isNewUser: false,
+            googleLinked: true,
+          }
+        }
+
+        // Unverified Google-first user verifying an unclaimed phone number in-place
+        const nextComplete = computeProfileComplete(signedInUser)
+        await UserModel.updateOne(
+          { uid: signedInUser.uid },
+          {
+            $set: {
+              phone: e164Phone,
+              phoneKey: currentKey,
+              phoneKeyVersion: currentVersion,
+              phoneVerified: true,
+              status: 'active',
+              isProfileComplete: nextComplete,
+              lastLoginAt: new Date(),
+            },
+          },
+          session ? { session: session as never } : undefined,
+        )
+
+        await logAuthEvent({
+          event: 'otp_verified',
+          uid: signedInUser.uid,
+          phoneMasked,
+          emailMasked: maskEmailAddress(signedInUser.googleEmail || signedInUser.email),
+          phoneHash: currentKey,
+          ip,
+          metadata: { mode: 'google-first-phone-verified' },
+        })
+
+        return {
+          ...resolveUserFields({ ...signedInUser, phone: e164Phone, phoneVerified: true }, e164Phone),
+          phoneVerified: true,
+          isProfileComplete: nextComplete,
+          isNewUser: false,
+          googleLinked: Boolean(signedInUser.googleSub),
+        }
+      }
     }
 
     if (pendingGoogleLink) {
@@ -294,7 +713,8 @@ export async function resolveVerifiedPhoneIdentity(params: {
         })
 
         return {
-          ...resolveUserFields(updated, e164Phone),
+          ...resolveUserFields({ ...updated, phoneVerified: true }, e164Phone),
+          phoneVerified: true,
           isNewUser: false,
           googleLinked: true,
         }
@@ -358,6 +778,7 @@ export async function resolveVerifiedPhoneIdentity(params: {
         name: '',
         firstName: '',
         email: '',
+        phoneVerified: true,
         isProfileComplete: false,
         sessionVersion: 1,
         isNewUser: true,
@@ -384,7 +805,8 @@ export async function resolveVerifiedPhoneIdentity(params: {
         session ? { session: session as never } : undefined,
       )
       return {
-        ...resolveUserFields(existingPhoneUser, e164Phone),
+        ...resolveUserFields({ ...existingPhoneUser, phoneVerified: true }, e164Phone),
+        phoneVerified: true,
         isProfileComplete: nextComplete,
         isNewUser: false,
         googleLinked: Boolean(existingPhoneUser.googleSub),
@@ -418,6 +840,7 @@ export async function resolveVerifiedPhoneIdentity(params: {
         name: '',
         firstName: '',
         email: '',
+        phoneVerified: true,
         isProfileComplete: false,
         sessionVersion: 1,
         isNewUser: true,
@@ -431,7 +854,8 @@ export async function resolveVerifiedPhoneIdentity(params: {
             throw new AppError('Account is currently restricted.', 403, 'ACCOUNT_BLOCKED')
           }
           return {
-            ...resolveUserFields(winner, e164Phone),
+            ...resolveUserFields({ ...winner, phoneVerified: true }, e164Phone),
+            phoneVerified: true,
             isNewUser: false,
             googleLinked: Boolean(winner.googleSub),
           }

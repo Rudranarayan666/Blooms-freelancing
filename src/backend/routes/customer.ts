@@ -197,14 +197,22 @@ export async function handleCompleteProfile(req: Request): Promise<Response> {
     const profile = await completeCustomerProfile(session.uid, session.phone, parsed.data)
     await connectToDatabase()
     const userDoc = await UserModel.findOne({ uid: session.uid })
-      .select('tokenVersion sessionVersion')
-      .lean<{ tokenVersion?: number; sessionVersion?: number }>()
+      .select('tokenVersion sessionVersion phoneVerified email googleEmail')
+      .lean<{
+        tokenVersion?: number
+        sessionVersion?: number
+        phoneVerified?: boolean
+        email?: string
+        googleEmail?: string
+      }>()
 
+    const resolvedEmail = profile.email || userDoc?.email || userDoc?.googleEmail
     const token = await createCustomerSession({
       uid: session.uid,
       phone: profile.phone,
+      ...(resolvedEmail ? { email: resolvedEmail } : {}),
       ...(profile.name ? { name: profile.name } : {}),
-      phoneVerified: true,
+      phoneVerified: Boolean(userDoc?.phoneVerified && profile.phone),
       isProfileComplete: true,
       tokenVersion: typeof userDoc?.tokenVersion === 'number' ? userDoc.tokenVersion : 1,
       sessionVersion: typeof userDoc?.sessionVersion === 'number' ? userDoc.sessionVersion : 1,

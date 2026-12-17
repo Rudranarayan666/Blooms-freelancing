@@ -110,7 +110,7 @@ export async function verifyGoogleIdToken(params: {
   clientId: string
   jwksUri?: string
   jwksOverride?: Parameters<typeof jwtVerify>[1]
-}): Promise<{ googleSub: string; googleEmail: string }> {
+}): Promise<{ googleSub: string; googleEmail: string; googleName: string }> {
   const keyLookup =
     params.jwksOverride ?? getGoogleJwks(params.jwksUri || 'https://www.googleapis.com/oauth2/v3/certs')
 
@@ -128,6 +128,7 @@ export async function verifyGoogleIdToken(params: {
 
   const sub = typeof payload.sub === 'string' ? payload.sub.trim() : ''
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  const googleName = typeof payload.name === 'string' ? payload.name.trim().slice(0, 100) : ''
   const emailVerified = payload.email_verified === true
   const nonce = typeof payload.nonce === 'string' ? payload.nonce : ''
   const iat = typeof payload.iat === 'number' ? payload.iat : 0
@@ -153,7 +154,7 @@ export async function verifyGoogleIdToken(params: {
     throw new AppError('Invalid Google client presenter.', 401, 'GOOGLE_ID_TOKEN_INVALID')
   }
 
-  return { googleSub: sub, googleEmail: email }
+  return { googleSub: sub, googleEmail: email, googleName }
 }
 
 /**
@@ -230,7 +231,7 @@ export async function completeGoogleOAuthCallback(params: {
   ip?: string
   fetchImpl?: typeof fetch
   jwksOverride?: Parameters<typeof jwtVerify>[1]
-}): Promise<{ googleSub: string; googleEmail: string; returnTo: string }> {
+}): Promise<{ googleSub: string; googleEmail: string; googleName: string; returnTo: string }> {
   if (!isGoogleOAuthEnabled()) {
     throw new AppError('Google Sign-In is not configured.', 503, 'GOOGLE_NOT_CONFIGURED')
   }
@@ -339,6 +340,7 @@ export async function completeGoogleOAuthCallback(params: {
 
   const sub = typeof payload.sub === 'string' ? payload.sub.trim() : ''
   const email = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  const googleName = typeof payload.name === 'string' ? payload.name.trim().slice(0, 100) : ''
   const emailVerified = payload.email_verified === true
   const nonce = typeof payload.nonce === 'string' ? payload.nonce : ''
   const iat = typeof payload.iat === 'number' ? payload.iat : 0
@@ -384,6 +386,7 @@ export async function completeGoogleOAuthCallback(params: {
   return {
     googleSub: sub,
     googleEmail: email,
+    googleName,
     returnTo: sanitizeRelativeReturnTo(tx.returnTo),
   }
 }

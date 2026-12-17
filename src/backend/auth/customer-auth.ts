@@ -110,7 +110,7 @@ export async function createCustomerSession(
   const version = session.sessionVersion ?? session.tokenVersion ?? 1
   const payload = {
     ...session,
-    phoneVerified: session.phoneVerified !== false,
+    phoneVerified: Boolean(session.phoneVerified),
     sessionVersion: version,
     tokenVersion: version,
   }
@@ -189,15 +189,21 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
   const token = getRequestCookie(COOKIE_NAME, req) ?? readCookieFromRequest(req, COOKIE_NAME)
   if (!token) return null
   const parsed = decode(token)
-  if (!parsed || parsed.phoneVerified === false) return null
+  if (!parsed) return null
+
+  const parsedPhone = typeof parsed.phone === 'string' && parsed.phone.trim() ? parsed.phone.trim() : null
+  const parsedEmail = typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email.trim() : undefined
+  const parsedPhoneVerified = parsed.phoneVerified !== false && Boolean(parsedPhone)
 
   if (!isDbEnabled()) {
     // Fail closed in production when shared revocation store is disabled
     if (process.env.NODE_ENV === 'production') return null
     return {
       uid: parsed.uid,
-      phone: typeof parsed.phone === 'string' ? parsed.phone : null,
+      phone: parsedPhone,
+      ...(parsedEmail ? { email: parsedEmail } : {}),
       ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
+      phoneVerified: parsedPhoneVerified,
       ...(typeof parsed.isProfileComplete === 'boolean'
         ? { isProfileComplete: parsed.isProfileComplete }
         : {}),
@@ -207,6 +213,9 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
   let resolvedProfileComplete =
     typeof parsed.isProfileComplete === 'boolean' ? parsed.isProfileComplete : true
   let resolvedName = typeof parsed.name === 'string' ? parsed.name : undefined
+  let resolvedPhone: string | null = parsedPhone
+  let resolvedEmail: string | undefined = parsedEmail
+  let resolvedPhoneVerified = parsedPhoneVerified
 
   try {
     await connectToDatabase()
@@ -216,13 +225,18 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
         .select('revokedBefore deleted')
         .lean<{ revokedBefore?: Date; deleted?: boolean }>(),
       UserModel.findOne({ uid: parsed.uid })
-        .select('isBlocked status phoneVerified isProfileComplete name sessionVersion tokenVersion')
+        .select(
+          'phone isBlocked status phoneVerified isProfileComplete name email googleEmail sessionVersion tokenVersion',
+        )
         .lean<{
+          phone?: string | null
           isBlocked?: boolean
           status?: string
           phoneVerified?: boolean
           isProfileComplete?: boolean
           name?: string
+          email?: string
+          googleEmail?: string
           sessionVersion?: number
           tokenVersion?: number
         }>(),
@@ -236,14 +250,18 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
     if (!userDoc || userDoc.isBlocked || userDoc.status === 'blocked' || userDoc.status === 'deleted') {
       return null
     }
-    if (userDoc.phoneVerified === false) {
-      return null
-    }
     const dbVersion = userDoc.sessionVersion ?? userDoc.tokenVersion ?? 1
     const tokenVer = parsed.sessionVersion ?? parsed.tokenVersion ?? 1
     if (tokenVer < dbVersion) {
       return null
     }
+    resolvedPhone =
+      typeof userDoc.phone === 'string' && userDoc.phone.trim() ? userDoc.phone.trim() : null
+    resolvedPhoneVerified = userDoc.phoneVerified === true && Boolean(resolvedPhone)
+    resolvedEmail =
+      (typeof userDoc.email === 'string' && userDoc.email.trim()) ||
+      (typeof userDoc.googleEmail === 'string' && userDoc.googleEmail.trim()) ||
+      parsedEmail
     if (typeof userDoc.isProfileComplete === 'boolean') {
       resolvedProfileComplete = userDoc.isProfileComplete
     }
@@ -257,9 +275,10 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
 
   return {
     uid: parsed.uid,
-    phone: typeof parsed.phone === 'string' ? parsed.phone : null,
+    phone: resolvedPhone,
+    ...(resolvedEmail ? { email: resolvedEmail } : {}),
     ...(resolvedName ? { name: resolvedName } : {}),
-    phoneVerified: true,
+    phoneVerified: resolvedPhoneVerified,
     isProfileComplete: resolvedProfileComplete,
   }
 }
