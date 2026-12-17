@@ -29,14 +29,21 @@ export const policies: Policy[] = [
       {
         heading: 'Orders & Pricing',
         body: [
-          'All prices are listed in Indian Rupees (₹) and are inclusive of the item shown. Delivery charges, if any, are confirmed at the time of order over WhatsApp. We reserve the right to update prices at any time without prior notice.',
-          'An order is confirmed only once payment (or the agreed advance) has been received and acknowledged by our team.',
+          'All prices are listed in Indian Rupees (₹). Applicable delivery fees are calculated at checkout by delivery zone and pincode (or confirmed over WhatsApp for bespoke requests). We reserve the right to update prices prior to order confirmation.',
+          'We accept online payment via Razorpay (UPI, cards, and netbanking) as well as approved WhatsApp advance reservations. Where partial payment is enabled on eligible products, you may pay the required online advance upfront via Razorpay and settle the remaining balance directly with Bloom Blossom at delivery or handover (cash at handover, direct UPI, or bank transfer).',
+          'Third-party courier Cash on Delivery (Shiprocket COD) is not offered. An order enters crafting only once your full payment or required online advance is verified.',
         ],
       },
       {
         heading: 'Use of the Website',
         body: [
-          'You agree not to misuse this website, its content, or its images. All product photography, text, and branding remain the property of Bloom Blossom and may not be reproduced without permission.',
+          'You agree not to misuse this website, probe backend APIs, automate bulk requests, or scrape content and images. All product photography, text, and branding remain the property of Bloom Blossom and may not be reproduced without permission.',
+        ],
+      },
+      {
+        heading: 'Governing Law & Dispute Resolution',
+        body: [
+          'These Terms are governed by the laws of India, including the Information Technology Act, 2000 and the Consumer Protection (E-Commerce) Rules, 2020. Any disputes shall be subject to the exclusive jurisdiction of competent courts in Thane, Maharashtra, India.',
         ],
       },
     ],
@@ -82,7 +89,7 @@ export const policies: Policy[] = [
       {
         heading: 'Refunds',
         body: [
-          'Approved cancellations made before preparation begins are eligible for a refund of the amount paid, processed to the original payment method within 5–7 working days.',
+          'Approved cancellations made before preparation begins are eligible for a refund of the verified online amount paid (full payment or advance portion received), processed to the original payment method within 5–7 working days.',
           'Fresh flower orders that have already been prepared or dispatched are not eligible for a refund due to their perishable nature.',
         ],
       },
@@ -150,19 +157,32 @@ export const policies: Policy[] = [
       {
         heading: 'Information We Collect',
         body: [
-          'When you sign in via OTP, place a prepaid order, or contact us, we collect details such as your name, verified mobile phone number, delivery address, pincode, and gift notes.',
+          'When you sign in via OTP (or linked Google Sign-In), place a full or partial-advance order, settle an offline handover balance, or contact us, we collect details such as your name, verified mobile phone number, delivery address, pincode, gift notes, and payment references.',
         ],
       },
       {
         heading: 'How We Process & Store Data',
         body: [
-          'We never sell or rent your personal information. Order and profile records are stored securely in MongoDB Atlas; product photography is served via Cloudinary; phone OTP authentication uses Firebase; and prepaid online payments are processed via Razorpay.',
+          'We never sell or rent your personal information. Order, shipment, and profile records are stored in MongoDB Atlas; product photography is served via Cloudinary; phone OTP authentication uses MSG91 (with optional Google Sign-In linked to your verified mobile number); courier tracking for dispatched parcels uses Shiprocket; and online payments or advances are processed via Razorpay (PCI-DSS compliant — Bloom Blossom never stores raw card, CVV, or UPI PIN credentials). Direct handover balances are recorded securely in your order ledger by our studio.',
         ],
       },
       {
-        heading: 'Your Right to Access & Delete Data',
+        heading: 'Reasonable Security Practices (IT Act Section 43A)',
         body: [
-          'You can view, update, or permanently delete your account profile, saved delivery addresses, and personal order identifiers at any time from your My Account page (/account), or by emailing bloomblossom.customercare@gmail.com.',
+          'In accordance with the Information Technology Act, 2000 and IT (Reasonable Security Practices and Procedures and Sensitive Personal Data or Information) Rules, 2011, we enforce HTTPS/TLS encryption in transit, HMAC-SHA256 signed HttpOnly session cookies, bcrypt administrative password hashing, server-side OTP rate limiting and Turnstile bot mitigation with zero plaintext OTP persistence, strict Content Security Policy headers, and administrative audit logging.',
+        ],
+      },
+      {
+        heading: 'Your Right to Access, Consent Withdrawal & Erasure',
+        body: [
+          'By signing in or placing an order, you consent to processing the personal details necessary to fulfill your delivery. You can view, update, withdraw consent, or permanently delete your account profile, saved delivery addresses, and personal identifiers at any time from My Account (/account). Mandatory tax or financial invoice records are retained only as required under applicable Indian law.',
+        ],
+      },
+      {
+        heading: 'Grievance Officer (India IT Rules & E-Commerce Rules)',
+        body: [
+          'In compliance with the Information Technology Act, 2000, IT Rules, 2011, DPDP Act, 2023, and Consumer Protection (E-Commerce) Rules, 2020, privacy or order grievances may be directed to our Grievance Officer at: Bloom Blossom Studio, Halima Apt, 104, Near Gazi Tower, Kismat Colony, Mumbra Kausa, Thane – 400612, Maharashtra, India | Email: bloomblossom.customercare@gmail.com | Phone: +91 72089 12982.',
+          'Grievances are acknowledged within 48 hours and resolved within 30 days from receipt.',
         ],
       },
     ],
