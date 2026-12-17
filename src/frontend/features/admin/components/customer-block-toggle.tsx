@@ -3,7 +3,7 @@
 import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { Switch } from '@/frontend/components/ui/switch'
-import { toggleCustomerBlockAction } from '@/app/admin/dashboard/actions'
+import { toggleCustomerBlockAction } from '@/frontend/lib/admin-api'
 
 export function CustomerBlockToggle({
   uid,

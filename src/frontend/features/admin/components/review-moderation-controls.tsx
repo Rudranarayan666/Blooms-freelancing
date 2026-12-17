@@ -4,7 +4,7 @@ import { useTransition } from 'react'
 import { Check, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/frontend/components/ui/button'
-import { deleteReviewAction, moderateReviewAction } from '@/app/admin/dashboard/actions'
+import { deleteReviewAction, moderateReviewAction } from '@/frontend/lib/admin-api'
 import type { ReviewStatus } from '@/shared/types/commerce'
 
 export function ReviewModerationControls({

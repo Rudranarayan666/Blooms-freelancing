@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import {
   LayoutDashboard,
   Package,
@@ -21,7 +21,7 @@ import {
   ExternalLink,
 } from "lucide-react"
 import { cn } from "@/frontend/lib/utils"
-import { logout } from "@/app/admin/actions"
+import { adminLogout } from "@/frontend/lib/admin-api"
 
 const items = [
   { href: "/admin/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -41,6 +41,12 @@ const items = [
 
 export function AdminSidebar() {
   const pathname = usePathname()
+  const router = useRouter()
+
+  async function handleLogout() {
+    await adminLogout()
+    router.replace("/admin")
+  }
 
   return (
     <aside className="flex w-full shrink-0 flex-col border-b border-border bg-white md:min-h-screen md:w-60 md:border-b-0 md:border-r">
@@ -88,15 +94,16 @@ export function AdminSidebar() {
         })}
       </nav>
 
-      <form action={logout} className="border-t border-border p-3">
+      <div className="border-t border-border p-3">
         <button
-          type="submit"
+          type="button"
+          onClick={() => void handleLogout()}
           className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <LogOut className="h-4 w-4" aria-hidden />
           Log out
         </button>
-      </form>
+      </div>
     </aside>
   )
 }

@@ -10,7 +10,7 @@ import {
   SelectValue,
 } from '@/frontend/components/ui/select'
 import { ORDER_STATUSES, type OrderStatus } from '@/shared/types/order'
-import { updateOrderStatus } from '@/app/admin/dashboard/actions'
+import { updateOrderStatus } from '@/frontend/lib/admin-api'
 
 const LABELS: Record<OrderStatus, string> = {
   pending: 'Pending',

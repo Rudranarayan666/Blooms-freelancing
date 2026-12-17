@@ -3,7 +3,7 @@
 import { useTransition } from 'react'
 import { Database, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
-import { runSeed } from '@/app/admin/dashboard/actions'
+import { runSeed } from '@/frontend/lib/admin-api'
 
 export function SeedButton() {
   const [pending, startTransition] = useTransition()

@@ -16,7 +16,7 @@ import { Input } from '@/frontend/components/ui/input'
 import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
-import { saveCouponAction, toggleCouponAction } from '@/app/admin/dashboard/actions'
+import { saveCouponAction, toggleCouponAction } from '@/frontend/lib/admin-api'
 import type { CouponRecord } from '@/shared/types/commerce'
 
 export function CouponForm({

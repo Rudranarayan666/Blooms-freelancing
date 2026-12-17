@@ -14,7 +14,7 @@ import type { PolicyOverride, SiteContent } from '@/shared/types/site'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { policies } from '@/shared/config/policies'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
-import { saveSiteContent } from '@/app/admin/dashboard/actions'
+import { saveSiteContent } from '@/frontend/lib/admin-api'
 import Image from 'next/image'
 import { ArrowLeft, ArrowRight, X, Upload } from 'lucide-react'
 

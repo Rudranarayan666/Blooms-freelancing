@@ -20,7 +20,7 @@ import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import type { Category } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { saveCategory } from '@/app/admin/dashboard/actions'
+import { saveCategory } from '@/frontend/lib/admin-api'
 import { formatBytesCompact, readCompressedImageFiles } from '@/frontend/features/admin/image-helpers'
 
 export function CategoryForm({

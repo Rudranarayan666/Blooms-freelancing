@@ -17,7 +17,7 @@ import { Textarea } from '@/frontend/components/ui/textarea'
 import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
-import { saveHamperConfigAction } from '@/app/admin/dashboard/actions'
+import { saveHamperConfigAction } from '@/frontend/lib/admin-api'
 import type { HamperConfig } from '@/shared/types/commerce'
 import type { Product } from '@/shared/types/catalog'
 

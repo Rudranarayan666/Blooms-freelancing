@@ -20,7 +20,7 @@ import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import type { AdminProduct, Category, ProductStatus } from '@/shared/types/catalog'
 import { getDiscountInfo, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { saveProduct } from '@/app/admin/dashboard/actions'
+import { saveProduct } from '@/frontend/lib/admin-api'
 import {
   formatBytesCompact,
   readCompressedImageFiles,

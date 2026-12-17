@@ -14,7 +14,7 @@ import {
 } from '@/frontend/lib/format'
 import { ProductForm } from '@/frontend/features/admin/components/product-form'
 import { DeleteButton } from '@/frontend/features/admin/components/delete-button'
-import { cloneProduct, deleteProduct, quickUpdateProduct } from '@/app/admin/dashboard/actions'
+import { cloneProduct, deleteProduct, quickUpdateProduct } from '@/frontend/lib/admin-api'
 import { Button } from '@/frontend/components/ui/button'
 import { Input } from '@/frontend/components/ui/input'
 import { cn } from '@/frontend/lib/utils'

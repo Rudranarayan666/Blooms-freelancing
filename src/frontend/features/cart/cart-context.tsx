@@ -11,6 +11,7 @@ import {
 } from 'react'
 
 import type { CartSyncItem } from '@/shared/types/commerce'
+import { apiFetch } from '@/frontend/lib/api-client'
 
 export type CartAddonEntry = {
   slug: string
@@ -111,6 +112,7 @@ const EMPTY_CART: CartItem[] = []
 
 let cachedRaw: string | null = null
 let cachedItems: CartItem[] = EMPTY_CART
+let hasServerCartSession: boolean | null = null
 
 function readCartSnapshot(): CartItem[] {
   if (typeof window === 'undefined') return EMPTY_CART
@@ -175,16 +177,21 @@ function syncCartToServer(
   giftNote: string,
   substitutionPreference: SubstitutionPreference,
 ) {
-  void fetch('/api/cart', {
+  if (hasServerCartSession === false) return
+  void apiFetch('/api/cart', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
     body: JSON.stringify({
       items: toCartSyncItems(items),
       giftNote,
       substitutionPreference,
     }),
-  }).catch(() => {})
+  })
+    .then((res) => {
+      if (res.status === 401) hasServerCartSession = false
+      else if (res.ok) hasServerCartSession = true
+    })
+    .catch(() => {})
 }
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -198,8 +205,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     let active = true
     const syncRemote = async () => {
       try {
-        const res = await fetch('/api/cart', { credentials: 'same-origin' })
+        const res = await apiFetch('/api/cart')
+        if (res.status === 401) {
+          hasServerCartSession = false
+          return
+        }
         if (!active || !res.ok) return
+        hasServerCartSession = true
         const payload = (await res.json()) as {
           ok?: boolean
           cart?: {
@@ -302,6 +314,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       }
     }
     const handleClear = () => {
+      hasServerCartSession = false
       writeCart(EMPTY_CART)
       setGiftNoteState('')
       try {
@@ -422,7 +435,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-    void fetch('/api/cart', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {})
+    void apiFetch('/api/cart', { method: 'DELETE' }).catch(() => {})
   }, [])
 
   const count = items.reduce((sum, i) => sum + i.qty, 0)

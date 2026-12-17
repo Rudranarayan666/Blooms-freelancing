@@ -10,7 +10,7 @@ import {
   cancelShipmentAction,
   dispatchShiprocketAction,
   syncTrackingAction,
-} from '@/app/admin/dashboard/actions'
+} from '@/frontend/lib/admin-api'
 
 export function ShipmentOpsControls({
   orderNumber,

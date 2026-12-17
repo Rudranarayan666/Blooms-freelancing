@@ -8,7 +8,7 @@ import { Input } from '@/frontend/components/ui/input'
 import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
-import { saveSiteSettingsAction } from '@/app/admin/dashboard/actions'
+import { saveSiteSettingsAction } from '@/frontend/lib/admin-api'
 import type { SiteSettings, StoreMode } from '@/shared/types/commerce'
 
 export function SettingsForm({ initial }: { initial: SiteSettings }) {

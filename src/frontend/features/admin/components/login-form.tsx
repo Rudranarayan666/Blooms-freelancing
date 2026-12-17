@@ -1,18 +1,38 @@
 "use client"
 
-import { useActionState } from "react"
+import { useState } from "react"
+import { useRouter } from "next/navigation"
 import { Lock } from "lucide-react"
-import { login, type LoginState } from "@/app/admin/actions"
+import { adminLogin } from "@/frontend/lib/admin-api"
 import { Input } from "@/frontend/components/ui/input"
 import { Label } from "@/frontend/components/ui/label"
 
-const initialState: LoginState = {}
-
 export function LoginForm() {
-  const [state, formAction, pending] = useActionState(login, initialState)
+  const router = useRouter()
+  const [error, setError] = useState<string | null>(null)
+  const [pending, setPending] = useState(false)
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    setError(null)
+    setPending(true)
+    try {
+      const fd = new FormData(e.currentTarget)
+      const username = String(fd.get("username") ?? "").trim()
+      const password = String(fd.get("password") ?? "")
+      const res = await adminLogin(username, password)
+      if (!res.ok) {
+        setError(res.error || "Invalid credentials. Please try again.")
+        return
+      }
+      router.replace("/admin/dashboard")
+    } finally {
+      setPending(false)
+    }
+  }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <div className="flex flex-col gap-2">
         <Label htmlFor="username">Username (Optional for Studio Owner)</Label>
         <Input
@@ -37,9 +57,9 @@ export function LoginForm() {
         />
       </div>
 
-      {state.error ? (
+      {error ? (
         <p role="alert" className="text-sm text-destructive">
-          {state.error}
+          {error}
         </p>
       ) : null}
 

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { Input } from '@/frontend/components/ui/input'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
-import { quickUpdateInventoryAction } from '@/app/admin/dashboard/actions'
+import { quickUpdateInventoryAction } from '@/frontend/lib/admin-api'
 import type { Product } from '@/shared/types/catalog'
 
 export function InventoryRowEditor({ product }: { product: Product }) {

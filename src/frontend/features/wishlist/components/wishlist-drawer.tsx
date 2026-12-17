@@ -8,6 +8,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/frontend/compone
 import { useWishlist } from '../wishlist-context'
 import { useCart } from '@/frontend/features/cart/cart-context'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { toast } from 'sonner'
 
@@ -21,7 +22,7 @@ export function WishlistDrawer() {
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false
-    fetch('/api/store-config')
+    apiFetch('/api/store-config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && data?.catalogBySlug) {

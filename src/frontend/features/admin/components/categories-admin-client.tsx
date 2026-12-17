@@ -9,7 +9,7 @@ import type { Category } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { CategoryForm } from '@/frontend/features/admin/components/category-form'
 import { DeleteButton } from '@/frontend/features/admin/components/delete-button'
-import { deleteCategory, reorderCategories } from '@/app/admin/dashboard/actions'
+import { deleteCategory, reorderCategories } from '@/frontend/lib/admin-api'
 
 export function CategoriesAdminClient({
   categories,

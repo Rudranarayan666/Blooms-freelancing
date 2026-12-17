@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -29,6 +29,7 @@ import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { loadRazorpayScript, type RazorpayConstructor } from '@/frontend/lib/razorpay-client'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { toast } from 'sonner'
@@ -53,25 +54,48 @@ const STATUS_LABELS: Record<string, { label: string; style: string }> = {
 export function AccountClient({
   session,
   initialName = '',
+  isProfileComplete = true,
+  lastLoginAt,
   orders,
   initialAddresses,
   catalogProducts,
   highlightedOrderNumber,
   studioPhone,
+  authParam,
+  authErrorParam,
+  onRefresh,
 }: {
   session: CustomerSession | null
   initialName?: string
+  isProfileComplete?: boolean
+  lastLoginAt?: string
   orders: Order[]
   initialAddresses: SavedAddress[]
   catalogProducts: Product[]
   highlightedOrderNumber?: string
   studioPhone?: string
+  authParam?: string
+  authErrorParam?: string
+  onRefresh?: () => void
 }) {
   const router = useRouter()
+  const triggerRefresh = () => (onRefresh ? onRefresh() : router.refresh())
   const { addItem, open: openCart, clear: clearCart } = useCart()
   const { count: wishlistCount, open: openWishlist } = useWishlist()
-  const [authOpen, setAuthOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(
+    authParam === 'google-link' || authParam === 'complete-profile',
+  )
+  const [authStep, setAuthStep] = useState<'phone' | 'profile'>(
+    authParam === 'complete-profile' ? 'profile' : 'phone',
+  )
   const [signingOut, setSigningOut] = useState(false)
+  const [signingOutAll, setSigningOutAll] = useState(false)
+
+  useEffect(() => {
+    if (authErrorParam) {
+      toast.error(authErrorParam)
+    }
+  }, [authErrorParam])
 
   const [name, setName] = useState(initialName)
   const [addresses, setAddresses] = useState<SavedAddress[]>(initialAddresses)
@@ -109,7 +133,7 @@ export function AccountClient({
       [orderNumber]: { ...(prev[orderNumber] || {}), loading: true },
     }))
     try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}/track`)
+      const res = await apiFetch(`/api/orders/${encodeURIComponent(orderNumber)}/track`)
       const body = (await res.json().catch(() => null)) as {
         error?: string
         trackingStatus?: string
@@ -164,7 +188,7 @@ export function AccountClient({
         toast.error('Could not load Razorpay checkout. Please try again.')
         return
       }
-      const res = await fetch('/api/payments/razorpay/order', {
+      const res = await apiFetch('/api/payments/razorpay/order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ orderNumber: order.orderNumber }),
@@ -197,7 +221,7 @@ export function AccountClient({
         theme: { color: '#121212' },
         handler: async (paymentResp) => {
           try {
-            const verifyRes = await fetch('/api/payments/razorpay/verify', {
+            const verifyRes = await apiFetch('/api/payments/razorpay/verify', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
@@ -208,10 +232,10 @@ export function AccountClient({
             const verifyBody = (await verifyRes.json().catch(() => null)) as { error?: string } | null
             if (verifyRes.ok) {
               toast.success('Payment verified and order confirmed!')
-              router.refresh()
+              triggerRefresh()
             } else {
               toast.error(verifyBody?.error || 'Payment verification pending. Refreshing status...')
-              router.refresh()
+              triggerRefresh()
             }
           } catch {
             toast.error('Network issue confirming payment. Please refresh your orders shortly.')
@@ -229,7 +253,7 @@ export function AccountClient({
   async function handleSubstitutionDecision(orderNumber: string, approved: boolean) {
     setSubBusyOrder(orderNumber)
     try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(orderNumber)}/substitution`, {
+      const res = await apiFetch(`/api/orders/${encodeURIComponent(orderNumber)}/substitution`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -248,7 +272,7 @@ export function AccountClient({
           ? 'Substitution approved! Studio will proceed with crafting.'
           : 'Callback noted — our studio will reach out before substituting.',
       )
-      router.refresh()
+      triggerRefresh()
     } finally {
       setSubBusyOrder(null)
     }
@@ -337,7 +361,7 @@ export function AccountClient({
   async function persistProfile(nextName: string, nextAddresses: SavedAddress[]) {
     setSavingProfile(true)
     try {
-      const res = await fetch('/api/account/profile', {
+      const res = await apiFetch('/api/account/profile', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: nextName, addresses: nextAddresses }),
@@ -348,7 +372,7 @@ export function AccountClient({
         return false
       }
       toast.success('Profile & addresses updated.')
-      router.refresh()
+      triggerRefresh()
       return true
     } finally {
       setSavingProfile(false)
@@ -386,12 +410,28 @@ export function AccountClient({
   async function handleSignOut() {
     setSigningOut(true)
     try {
-      await fetch('/api/auth/logout', { method: 'POST' })
+      await apiFetch('/api/auth/logout', { method: 'POST' })
       window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Signed out.')
-      router.refresh()
+      triggerRefresh()
     } finally {
       setSigningOut(false)
+    }
+  }
+
+  async function handleSignOutAllDevices() {
+    setSigningOutAll(true)
+    try {
+      const res = await apiFetch('/api/auth/logout-all', { method: 'POST' })
+      if (!res.ok) {
+        toast.error('Could not revoke all sessions right now.')
+        return
+      }
+      window.dispatchEvent(new Event('bb-auth-clear'))
+      toast.success('Signed out from all devices.')
+      triggerRefresh()
+    } finally {
+      setSigningOutAll(false)
     }
   }
 
@@ -402,7 +442,7 @@ export function AccountClient({
     }
     setDeletingAccount(true)
     try {
-      const res = await fetch('/api/account/delete', { method: 'DELETE' })
+      const res = await apiFetch('/api/account/delete', { method: 'DELETE' })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
         toast.error(body?.error || 'Could not delete your account data.')
@@ -412,7 +452,7 @@ export function AccountClient({
       window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Your profile, addresses, and personal order identifiers have been deleted.')
       setConfirmDeleteData(false)
-      router.refresh()
+      triggerRefresh()
     } finally {
       setDeletingAccount(false)
     }
@@ -450,7 +490,7 @@ export function AccountClient({
           <AuthModal
             isOpen={authOpen}
             onClose={() => setAuthOpen(false)}
-            onSuccess={() => router.refresh()}
+            onSuccess={() => triggerRefresh()}
           />
         )}
       </div>
@@ -521,6 +561,11 @@ export function AccountClient({
             <p className="mt-0.5 text-base font-bold text-foreground">
               {session.phone || session.uid}
             </p>
+            {lastLoginAt && (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                Last login: {new Date(lastLoginAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+              </p>
+            )}
           </div>
           <form
             onSubmit={(e) => {
@@ -558,13 +603,52 @@ export function AccountClient({
           <button
             type="button"
             onClick={handleSignOut}
-            disabled={signingOut}
+            disabled={signingOut || signingOutAll}
             className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border px-4 text-xs font-medium text-muted-foreground hover:border-foreground hover:text-foreground"
           >
             <LogOut className="h-3.5 w-3.5" /> Sign out
           </button>
+          <button
+            type="button"
+            onClick={handleSignOutAllDevices}
+            disabled={signingOut || signingOutAll}
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border px-4 text-xs font-medium text-muted-foreground hover:border-red-400 hover:text-red-700"
+          >
+            {signingOutAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />}
+            Log out all devices
+          </button>
         </div>
       </div>
+
+      {!isProfileComplete && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+          <span>
+            <strong>Complete your profile:</strong> Add your name and default delivery address before placing orders.
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthStep('profile')
+              setAuthOpen(true)
+            }}
+            className="rounded-full bg-foreground px-4 py-1.5 text-xs font-medium text-white hover:bg-black/85"
+          >
+            Complete Details
+          </button>
+        </div>
+      )}
+
+      {authOpen && (
+        <AuthModal
+          isOpen={authOpen}
+          initialStep={authStep}
+          onClose={() => {
+            setAuthOpen(false)
+            setAuthStep('phone')
+          }}
+          onSuccess={() => triggerRefresh()}
+        />
+      )}
 
       <div className="grid gap-8 lg:grid-cols-12">
         {/* Orders List */}

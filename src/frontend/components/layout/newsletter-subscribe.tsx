@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { whatsappLink } from '@/shared/config/site'
 
@@ -23,7 +24,7 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
     const channel = clean.includes('@') ? 'email' : 'whatsapp'
     setSaving(true)
     try {
-      const res = await fetch('/api/newsletter', {
+      const res = await apiFetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ contact: clean, channel, source: 'footer', website }),

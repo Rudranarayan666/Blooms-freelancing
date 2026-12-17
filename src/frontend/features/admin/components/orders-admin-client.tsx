@@ -24,7 +24,7 @@ import {
   deleteOrder,
   markOrderPaid,
   recordOfflineBalanceAction,
-} from '@/app/admin/dashboard/actions'
+} from '@/frontend/lib/admin-api'
 import { StatusSelect } from '@/frontend/features/admin/components/status-select'
 import { OrderFulfillmentPopover } from '@/frontend/features/admin/components/order-fulfillment-popover'
 import { ApproveDispatchButton } from '@/frontend/features/admin/components/order-ops-controls'

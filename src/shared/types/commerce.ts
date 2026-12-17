@@ -30,6 +30,8 @@ export type CustomerProfile = {
   email?: string
   addresses: SavedAddress[]
   browsingHistory?: BrowsingHistoryEntry[]
+  isProfileComplete?: boolean
+  status?: 'active' | 'blocked' | 'deleted'
   isBlocked?: boolean
   lastLoginAt?: string
   createdAt?: string
@@ -243,4 +245,82 @@ export type AdminAuditLogRecord = {
   summary: string
   ip?: string
   createdAt: string
+}
+
+export type DailyRevenuePoint = {
+  date: string
+  label: string
+  revenue: number
+  orders: number
+}
+
+export type TopProductStat = {
+  slug: string
+  name: string
+  unitsSold: number
+  revenue: number
+  isFastSelling: boolean
+}
+
+export type CategoryAnalyticsStat = {
+  slug: string
+  name: string
+  productCount: number
+  inStockCount: number
+  unitsSold: number
+  revenue: number
+}
+
+export type AdminDashboardAnalytics = {
+  totalProducts: number
+  totalCategories: number
+  bestSellerCount: number
+  trendingCount: number
+  totalOrders: number
+  paidOrdersCount: number
+  pendingOrdersCount: number
+  cancelledOrdersCount: number
+  refundedOrdersCount: number
+  cancellationRatePercent: number
+  paidRevenue: number
+  last7DaysRevenue: number
+  last7DaysOrders: number
+  last30DaysRevenue: number
+  averageOrderValue: number
+  pendingDispatchCount: number
+  pendingReviewsCount: number
+  totalCustomers: number
+  newsletterCount: number
+  dailyRevenueTrend: DailyRevenuePoint[]
+  topProducts: TopProductStat[]
+  categoryBreakdown: CategoryAnalyticsStat[]
+  paymentBreakdown: {
+    razorpayOrders: number
+    whatsappOrders: number
+    paidRevenue: number
+    pendingRevenue: number
+  }
+  zoneBreakdown: {
+    localOrders: number
+    panIndiaOrders: number
+  }
+  couponStats: {
+    activeCount: number
+    totalRedemptions: number
+  }
+  costMarginSummary?: {
+    productsWithCost: number
+    avgMarginPercent: number
+  }
+  lowStockProducts: Array<{ slug: string; name: string; inStock?: boolean; stockQuantity?: number }>
+  recentOrders: Array<{
+    orderNumber: string
+    status: string
+    paymentStatus?: string
+    subtotal: number
+    totalAmount?: number
+    customer: { name?: string }
+  }>
+  recentAuditLogs: AdminAuditLogRecord[]
+  statusBreakdown: Record<string, number>
 }

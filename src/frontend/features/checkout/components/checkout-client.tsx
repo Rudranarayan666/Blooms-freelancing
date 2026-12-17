@@ -33,6 +33,7 @@ export function CheckoutClient({
   storeModeReason: initialStoreModeReason = '',
   partialPaymentEnabled = false,
   liveCatalog = {},
+  onRefresh,
 }: {
   session: CustomerSession | null
   savedName?: string
@@ -45,6 +46,7 @@ export function CheckoutClient({
   storeModeReason?: string
   partialPaymentEnabled?: boolean
   liveCatalog?: Record<string, { price: number; inStock: boolean; stockQuantity: number }>
+  onRefresh?: () => void
 }) {
   const { items, clear, removeItem, giftNote, substitutionPreference } = useCart()
   const router = useRouter()
@@ -61,8 +63,10 @@ export function CheckoutClient({
   } | null>(null)
   const [requestedOnlineAmount, setRequestedOnlineAmount] = useState<string>('')
   const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalStep, setAuthModalStep] = useState<'phone' | 'profile'>('phone')
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
-  const [isVerified, setIsVerified] = useState(Boolean(session))
+  const [isVerified, setIsVerified] = useState(Boolean(session && session.phoneVerified !== false))
+  const [profileComplete, setProfileComplete] = useState(session ? session.isProfileComplete !== false : false)
   const [agreedTerms, setAgreedTerms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [couponInput, setCouponInput] = useState('')
@@ -235,7 +239,7 @@ export function CheckoutClient({
     setApplyingCoupon(true)
     try {
       const cleanPin = /^\d{6}$/.test(formData.pincode.trim()) ? formData.pincode.trim() : undefined
-      const res = await fetch('/api/cart/quote', {
+      const res = await apiFetch('/api/cart/quote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -318,8 +322,16 @@ export function CheckoutClient({
       return
     }
     if (!isVerified && !bypassAuthCheck) {
+      setAuthModalStep('phone')
       setPendingSubmitOnAuth(true)
       setAuthModalOpen(true)
+      return
+    }
+    if (!profileComplete && !bypassAuthCheck) {
+      setAuthModalStep('profile')
+      setPendingSubmitOnAuth(true)
+      setAuthModalOpen(true)
+      toast.info('Please complete your name and default delivery address first.')
       return
     }
     if (formData.name.trim().length < 2) {
@@ -402,7 +414,14 @@ export function CheckoutClient({
       } | null
 
       if (!res.ok || !data?.orderNumber) {
-        toast.error(data?.error || 'Failed to place order. Please check your details.')
+        const errData = data as { error?: string; code?: string } | null
+        if (errData?.code === 'PROFILE_INCOMPLETE') {
+          setProfileComplete(false)
+          setAuthModalStep('profile')
+          setPendingSubmitOnAuth(true)
+          setAuthModalOpen(true)
+        }
+        toast.error(errData?.error || 'Failed to place order. Please check your details.')
         return
       }
 
@@ -422,7 +441,7 @@ export function CheckoutClient({
           theme: { color: '#121212' },
           handler: async (paymentResp) => {
             try {
-              const verifyRes = await fetch('/api/payments/razorpay/verify', {
+              const verifyRes = await apiFetch('/api/payments/razorpay/verify', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -497,18 +516,32 @@ export function CheckoutClient({
                     <strong className="font-semibold">{session?.phone || 'Active session'}</strong>
                   </span>
                 </div>
-                <Link
-                  href="/account"
-                  className="text-xs font-semibold text-plum hover:underline"
-                >
-                  Manage addresses →
-                </Link>
+                <div className="flex flex-wrap items-center gap-3">
+                  {!profileComplete && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthModalStep('profile')
+                        setAuthModalOpen(true)
+                      }}
+                      className="rounded-full bg-foreground px-3 py-1 text-[11px] font-medium text-white hover:bg-black/85"
+                    >
+                      Complete profile
+                    </button>
+                  )}
+                  <Link
+                    href="/account"
+                    className="text-xs font-semibold text-plum hover:underline"
+                  >
+                    Manage addresses →
+                  </Link>
+                </div>
               </>
             ) : (
               <>
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Smartphone className="h-4 w-4 text-plum" />
-                  <span>Verify mobile with OTP to autofill saved delivery addresses</span>
+                  <span>Sign in to autofill saved delivery addresses</span>
                 </div>
                 <button
                   type="button"
@@ -518,7 +551,7 @@ export function CheckoutClient({
                   }}
                   className="rounded-full border border-foreground px-4 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
                 >
-                  Sign in with OTP
+                  Sign in
                 </button>
               </>
             )}
@@ -860,7 +893,9 @@ export function CheckoutClient({
             <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
               <span>
-                No Cash on Delivery. Crafting begins once prepaid payment is verified.
+                {crPartialEnabled && partialQuote?.eligible
+                  ? 'Courier COD is not offered. Crafting begins once your online advance is verified; settle the remaining balance directly with Bloom Blossom at handover (cash, direct UPI, or bank transfer).'
+                  : 'Courier COD is not offered. Crafting begins once your payment (or eligible advance) is verified.'}
               </span>
             </div>
 
@@ -920,16 +955,19 @@ export function CheckoutClient({
       {authModalOpen && (
         <AuthModal
           isOpen={authModalOpen}
+          initialStep={authModalStep}
           onClose={() => {
             setAuthModalOpen(false)
             setPendingSubmitOnAuth(false)
           }}
           onSuccess={() => {
             setIsVerified(true)
+            setProfileComplete(true)
             setAuthModalOpen(false)
             const shouldSubmit = pendingSubmitOnAuth
             setPendingSubmitOnAuth(false)
-            router.refresh()
+            if (onRefresh) onRefresh()
+            else router.refresh()
             if (shouldSubmit) {
               void handlePlaceOrder(true)
             }

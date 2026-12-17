@@ -15,7 +15,7 @@ import {
 import { Input } from '@/frontend/components/ui/input'
 import { Label } from '@/frontend/components/ui/label'
 import { Button } from '@/frontend/components/ui/button'
-import { issueRefundAction } from '@/app/admin/dashboard/actions'
+import { issueRefundAction } from '@/frontend/lib/admin-api'
 
 export function RefundPaymentButton({
   orderNumber,

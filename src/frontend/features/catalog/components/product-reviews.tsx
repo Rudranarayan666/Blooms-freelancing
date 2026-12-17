@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Image from 'next/image'
 import dynamic from 'next/dynamic'
 import { Loader2, MessageSquarePlus, ShieldCheck, Star, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ReviewRecord } from '@/shared/types/commerce'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { cn } from '@/frontend/lib/utils'
 
@@ -23,7 +24,22 @@ export function ProductReviews({
   productName: string
   initialReviews: ReviewRecord[]
 }) {
-  const [reviews] = useState<ReviewRecord[]>(initialReviews)
+  const [reviews, setReviews] = useState<ReviewRecord[]>(initialReviews)
+
+  useEffect(() => {
+    let cancelled = false
+    apiFetch(`/api/reviews?productSlug=${encodeURIComponent(productSlug)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { reviews?: ReviewRecord[] } | null) => {
+        if (!cancelled && Array.isArray(data?.reviews)) {
+          setReviews(data.reviews)
+        }
+      })
+      .catch(() => null)
+    return () => {
+      cancelled = true
+    }
+  }, [productSlug])
   const [formOpen, setFormOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authIntent, setAuthIntent] = useState<'photo' | 'submit'>('submit')
@@ -53,7 +69,7 @@ export function ProductReviews({
       const fd = new FormData()
       fd.set('purpose', 'review')
       fd.set('file', file)
-      const res = await fetch('/api/upload', { method: 'POST', body: fd })
+      const res = await apiFetch('/api/upload', { method: 'POST', body: fd })
       if (res.status === 401) {
         setAuthIntent('photo')
         setAuthOpen(true)
@@ -78,7 +94,7 @@ export function ProductReviews({
   async function submitReviewRequest(): Promise<boolean> {
     setSubmitting(true)
     try {
-      const res = await fetch('/api/reviews', {
+      const res = await apiFetch('/api/reviews', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

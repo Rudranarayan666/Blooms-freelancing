@@ -9,6 +9,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
+import { apiFetch } from '@/frontend/lib/api-client'
 
 export type WishlistItem = {
   slug: string
@@ -36,6 +37,7 @@ const EMPTY_LIST: WishlistItem[] = []
 
 let cachedRaw: string | null = null
 let cachedItems: WishlistItem[] = EMPTY_LIST
+let hasServerWishlistSession: boolean | null = null
 
 function readWishlist(): WishlistItem[] {
   if (typeof window === 'undefined') return EMPTY_LIST
@@ -77,12 +79,17 @@ function subscribeWishlist(cb: () => void) {
 }
 
 function syncWishlistToServer(items: WishlistItem[]) {
-  void fetch('/api/wishlist', {
+  if (hasServerWishlistSession === false) return
+  void apiFetch('/api/wishlist', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    credentials: 'same-origin',
     body: JSON.stringify({ slugs: items.map((i) => i.slug) }),
-  }).catch(() => {})
+  })
+    .then((res) => {
+      if (res.status === 401) hasServerWishlistSession = false
+      else if (res.ok) hasServerWishlistSession = true
+    })
+    .catch(() => {})
 }
 
 export function WishlistProvider({ children }: { children: ReactNode }) {
@@ -93,8 +100,13 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
     let active = true
     const syncRemote = async () => {
       try {
-        const res = await fetch('/api/wishlist', { credentials: 'same-origin' })
+        const res = await apiFetch('/api/wishlist')
+        if (res.status === 401) {
+          hasServerWishlistSession = false
+          return
+        }
         if (!active || !res.ok) return
+        hasServerWishlistSession = true
         const payload = (await res.json()) as {
           ok?: boolean
           wishlist?: {
@@ -135,6 +147,7 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       }
     }
     const handleClear = () => {
+      hasServerWishlistSession = false
       cachedRaw = null
       cachedItems = EMPTY_LIST
       try {

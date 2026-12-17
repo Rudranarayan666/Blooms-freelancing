@@ -1,15 +1,11 @@
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
-import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 import { Header, type SearchProductSummary } from '@/frontend/components/layout/header'
 import { AnnouncementBar } from '@/frontend/components/layout/announcement-bar'
 
-/** Server wrapper that places the Header above the Announcement Bar with lightweight search data. */
+/** Builds Header and AnnouncementBar from build-time public snapshot (no server runtime needed). */
 export async function SiteHeader() {
-  const [categories, allProducts, content] = await Promise.all([
-    getCategories(),
-    getProducts(),
-    getSiteContent(),
-  ])
+  const { categories, products: allProducts, siteContent: content } = await getStaticCatalogSnapshot()
 
   const searchProducts: SearchProductSummary[] = allProducts.map((p) => ({
     slug: p.slug,

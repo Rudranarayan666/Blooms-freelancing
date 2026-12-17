@@ -4,7 +4,7 @@ import { useTransition } from 'react'
 import { toast } from 'sonner'
 import { CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/frontend/components/ui/button'
-import { approveDispatchAction, reconcilePaymentsAction } from '@/app/admin/dashboard/actions'
+import { approveDispatchAction, reconcilePaymentsAction } from '@/frontend/lib/admin-api'
 
 export function ApproveDispatchButton({
   orderNumber,

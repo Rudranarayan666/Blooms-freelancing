@@ -6,10 +6,10 @@ import { NewsletterSubscribe } from '@/frontend/components/layout/newsletter-sub
 import { CookiePreferencesButton } from '@/frontend/components/layout/cookie-preferences-button'
 import { safeExternalHttpsUrl, site } from '@/shared/config/site'
 import { policies } from '@/shared/config/policies'
-import { getSiteContent } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export async function Footer() {
-  const content = await getSiteContent()
+  const { siteContent: content } = await getStaticCatalogSnapshot()
 
   return (
     <footer className="border-t border-border bg-white text-foreground">

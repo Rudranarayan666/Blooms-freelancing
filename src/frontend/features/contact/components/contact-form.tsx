@@ -4,6 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { whatsappLink } from '@/shared/config/site'
@@ -32,7 +33,7 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
 
     setSubmitting(true)
     try {
-      const res = await fetch('/api/contact', {
+      const res = await apiFetch('/api/contact', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

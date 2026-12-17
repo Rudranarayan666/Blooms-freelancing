@@ -13,6 +13,7 @@ import {
 } from '@/frontend/components/ui/sheet'
 import { getCartLineId, useCart } from '../cart-context'
 import { computeShippingFee, formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { apiFetch } from '@/frontend/lib/api-client'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
@@ -54,7 +55,7 @@ export function CartDrawer() {
   useEffect(() => {
     if (!isOpen) return
     let cancelled = false
-    fetch('/api/store-config')
+    apiFetch('/api/store-config')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !data) return

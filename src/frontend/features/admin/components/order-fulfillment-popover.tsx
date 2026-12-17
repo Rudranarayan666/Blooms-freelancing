@@ -21,7 +21,7 @@ import {
   pushOrderToShiprocket,
   syncOrderShiprocketTracking,
   updateOrderFulfillment,
-} from '@/app/admin/dashboard/actions'
+} from '@/frontend/lib/admin-api'
 
 export function OrderFulfillmentPopover({
   order,
