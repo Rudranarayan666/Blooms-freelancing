@@ -82,6 +82,7 @@ export const OrderSchema = new Schema(
     subtotal: { type: Number, required: true, min: 0 },
     discountAmount: { type: Number, default: 0, min: 0 },
     shippingFee: { type: Number, default: 0, min: 0 },
+    partialPaymentFee: { type: Number, default: 0, min: 0 },
     totalAmount: { type: Number, required: true, min: 0 },
     couponCode: { type: String, default: '', uppercase: true },
     currency: { type: String, default: 'INR' },

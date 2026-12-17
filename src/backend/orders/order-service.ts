@@ -37,6 +37,7 @@ type RawOrderDoc = {
   subtotal: number
   discountAmount?: number
   shippingFee?: number
+  partialPaymentFee?: number
   totalAmount?: number
   couponCode?: string
   currency?: string
@@ -141,6 +142,9 @@ export function toOrder(doc: RawOrderDoc): Order {
     subtotal: doc.subtotal,
     discountAmount: doc.discountAmount ?? 0,
     shippingFee: doc.shippingFee ?? 0,
+    ...(typeof doc.partialPaymentFee === 'number'
+      ? { partialPaymentFee: doc.partialPaymentFee }
+      : {}),
     totalAmount,
     ...(doc.couponCode ? { couponCode: doc.couponCode } : {}),
     currency: doc.currency ?? 'INR',

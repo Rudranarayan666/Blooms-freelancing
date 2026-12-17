@@ -55,12 +55,15 @@ export function CheckoutClient({
   const [storeModeReason, setStoreModeReason] = useState(initialStoreModeReason)
   const [crPartialEnabled, setCrPartialEnabled] = useState(partialPaymentEnabled)
   const [partialQuote, setPartialQuote] = useState<{
+    totalAmount: number
+    partialPaymentFee: number
     eligible: boolean
     minOnlinePayable: number
     maxOnlinePayable: number
     selectedOnlinePayable: number
     remainingBalance: number
   } | null>(null)
+  const [paymentChoice, setPaymentChoice] = useState<'full' | 'partial'>('full')
   const [requestedOnlineAmount, setRequestedOnlineAmount] = useState<string>('')
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalStep, setAuthModalStep] = useState<'phone' | 'profile'>('phone')
@@ -133,7 +136,8 @@ export function CheckoutClient({
             items: toCartSyncItems(items),
             ...(/^\d{6}$/.test(cleanPin) ? { pincode: cleanPin } : {}),
             ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
-            ...(crPartialEnabled && requestedOnlineAmount
+            paymentChoice: crPartialEnabled ? paymentChoice : 'full',
+            ...(crPartialEnabled && paymentChoice === 'partial' && requestedOnlineAmount
               ? { requestedOnlineAmount: Number(requestedOnlineAmount) }
               : {}),
           }),
@@ -149,6 +153,8 @@ export function CheckoutClient({
             couponCode?: string
             couponError?: string
             partialPayment?: {
+              totalAmount: number
+              partialPaymentFee: number
               eligible: boolean
               minOnlinePayable: number
               maxOnlinePayable: number
@@ -165,6 +171,8 @@ export function CheckoutClient({
           couponCode?: string
           couponError?: string
           partialPayment?: {
+            totalAmount: number
+            partialPaymentFee: number
             eligible: boolean
             minOnlinePayable: number
             maxOnlinePayable: number
@@ -208,7 +216,7 @@ export function CheckoutClient({
       cancelled = true
       clearTimeout(timer)
     }
-  }, [formData.pincode, items, itemsSignature, appliedCoupon, crPartialEnabled, requestedOnlineAmount])
+  }, [formData.pincode, items, itemsSignature, appliedCoupon, crPartialEnabled, paymentChoice, requestedOnlineAmount])
 
   const hasValidPin = /^\d{6}$/.test(formData.pincode.trim()) && items.length > 0
   const effectiveZoneLabel = hasValidPin ? shippingZoneLabel : ''
@@ -226,7 +234,44 @@ export function CheckoutClient({
     effectiveQuotedShipping !== null
       ? effectiveQuotedShipping
       : computeShippingFee(effectiveSubtotal, deliveryFee, freeDeliveryAbove)
-  const orderTotal = Math.max(0, effectiveSubtotal - couponDiscount + shippingCost)
+  const baseOrderTotal = Math.max(0, effectiveSubtotal - couponDiscount + shippingCost)
+
+  // Partial payment is offered only when the admin enabled it AND the cart
+  // qualifies (min advance is below the order total).
+  const partialCapable =
+    crPartialEnabled &&
+    partialQuote !== null &&
+    partialQuote.minOnlinePayable < partialQuote.maxOnlinePayable
+  const effectiveChoice: 'full' | 'partial' =
+    partialCapable && paymentChoice === 'partial' ? 'partial' : 'full'
+  const partialMinAdvance = partialQuote?.minOnlinePayable ?? baseOrderTotal
+  const partialMaxAdvance = partialQuote?.maxOnlinePayable ?? baseOrderTotal
+  const configuredPartialFee = partialQuote?.partialPaymentFee ?? 0
+  const parsedRequestedOnline = Number(requestedOnlineAmount)
+  const clampedRequestedOnline =
+    requestedOnlineAmount.trim() !== '' && Number.isFinite(parsedRequestedOnline)
+      ? Math.min(
+          partialMaxAdvance,
+          Math.max(partialMinAdvance, Math.round(parsedRequestedOnline)),
+        )
+      : partialMinAdvance
+  const partialFeeAmount =
+    effectiveChoice === 'partial' && clampedRequestedOnline < baseOrderTotal
+      ? configuredPartialFee
+      : 0
+  const orderTotal = baseOrderTotal + partialFeeAmount
+  const onlinePayable =
+    effectiveChoice === 'partial' ? clampedRequestedOnline : baseOrderTotal
+  const dueAtDelivery =
+    effectiveChoice === 'partial' ? Math.max(0, orderTotal - onlinePayable) : 0
+
+  function selectPaymentChoice(choice: 'full' | 'partial') {
+    if (choice === 'partial' && !partialCapable) return
+    setPaymentChoice(choice)
+    if (choice === 'partial' && !requestedOnlineAmount) {
+      setRequestedOnlineAmount(String(partialMinAdvance))
+    }
+  }
 
   async function handleApplyCoupon() {
     const code = couponInput.trim().toUpperCase()
@@ -246,6 +291,10 @@ export function CheckoutClient({
           items: toCartSyncItems(items),
           pincode: cleanPin,
           couponCode: code,
+          paymentChoice: crPartialEnabled ? paymentChoice : 'full',
+          ...(crPartialEnabled && paymentChoice === 'partial' && requestedOnlineAmount
+            ? { requestedOnlineAmount: Number(requestedOnlineAmount) }
+            : {}),
         }),
       })
       const raw = (await res.json().catch(() => null)) as {
@@ -394,8 +443,9 @@ export function CheckoutClient({
           ...(appliedCoupon ? { couponCode: appliedCoupon } : {}),
           substitutionPreference,
           personalisation: formData.notes.trim() ? { giftNote: formData.notes.trim().slice(0, 250) } : undefined,
-          ...(crPartialEnabled && requestedOnlineAmount
-            ? { requestedOnlineAmount: Number(requestedOnlineAmount) }
+          paymentChoice: crPartialEnabled ? effectiveChoice : 'full',
+          ...(crPartialEnabled && effectiveChoice === 'partial'
+            ? { requestedOnlineAmount: onlinePayable }
             : {}),
           paymentMethod: razorpayEnabled ? 'razorpay' : 'prepaid-whatsapp',
           idempotencyKey,
@@ -828,6 +878,14 @@ export function CheckoutClient({
                     : 'Confirmed via WhatsApp by pincode'}
                 </span>
               </div>
+              {partialFeeAmount > 0 && (
+                <div className="flex justify-between">
+                  <span>Balance-at-delivery fee</span>
+                  <span className="font-semibold text-foreground">
+                    {formatPrice(partialFeeAmount)}
+                  </span>
+                </div>
+              )}
               {effectiveZoneLabel && (
                 <div className="flex justify-between text-[11px] text-plum">
                   <span>Service Zone</span>
@@ -836,10 +894,12 @@ export function CheckoutClient({
               )}
               <div className="flex justify-between">
                 <span>Payment Method</span>
-                <span className="font-bold text-plum">
-                  {razorpayEnabled
-                    ? 'Prepaid Online (UPI / Cards / NetBanking)'
-                    : 'Prepaid Only (UPI / WhatsApp)'}
+                <span className="text-right font-bold text-plum">
+                  {effectiveChoice === 'partial'
+                    ? 'Online advance now + balance at delivery'
+                    : razorpayEnabled
+                      ? 'Full payment online (UPI / Cards / NetBanking)'
+                      : 'Prepaid Only (UPI / WhatsApp)'}
                 </span>
               </div>
             </div>
@@ -849,33 +909,177 @@ export function CheckoutClient({
               <span className="text-lg text-sale">{formatPrice(orderTotal)}</span>
             </div>
 
-            {crPartialEnabled && partialQuote?.eligible && (
-              <div className="mb-4 rounded-lg border border-plum/30 bg-white p-3.5 text-xs">
-                <p className="font-bold text-plum">Partial Advance Payment Available</p>
-                <p className="mt-1 text-muted-foreground">
-                  Pay minimum online advance{' '}
-                  <strong className="text-foreground">
-                    {formatPrice(partialQuote.minOnlinePayable)}
-                  </strong>{' '}
-                  via Razorpay and pay the remaining balance directly to Bloom Blossom at handover.
-                </p>
-                <div className="mt-2.5 flex items-center gap-2">
-                  <label htmlFor="online-advance-amt" className="font-semibold text-foreground">
-                    Pay Online Now (₹):
-                  </label>
-                  <input
-                    id="online-advance-amt"
-                    type="number"
-                    min={partialQuote.minOnlinePayable}
-                    max={orderTotal}
-                    value={requestedOnlineAmount || String(partialQuote.selectedOnlinePayable)}
-                    onChange={(e) => setRequestedOnlineAmount(e.target.value)}
-                    className="h-8 w-28 border border-border px-2 text-xs font-semibold outline-none focus:border-foreground"
-                  />
+            {crPartialEnabled && (
+              <div className="mb-4">
+                <h3 id="payment-choice-label" className="mb-2.5 text-sm font-bold text-foreground">
+                  How would you like to pay?
+                </h3>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="payment-choice-label"
+                  className="space-y-2.5"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={effectiveChoice === 'full'}
+                    onClick={() => selectPaymentChoice('full')}
+                    className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum ${
+                      effectiveChoice === 'full'
+                        ? 'border-plum bg-white ring-1 ring-plum'
+                        : 'border-border bg-white hover:border-plum/50'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                        effectiveChoice === 'full' ? 'border-plum' : 'border-muted-foreground/50'
+                      }`}
+                    >
+                      {effectiveChoice === 'full' && (
+                        <span className="h-2 w-2 rounded-full bg-plum" />
+                      )}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-foreground">Pay in full</span>
+                        <span className="rounded-full bg-blush-soft px-2.5 py-0.5 text-[10px] font-semibold text-plum">
+                          {configuredPartialFee > 0
+                            ? `Save ${formatPrice(configuredPartialFee)}`
+                            : 'Nothing due at delivery'}
+                        </span>
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                        Pay{' '}
+                        <strong className="font-semibold text-foreground">
+                          {formatPrice(baseOrderTotal)}
+                        </strong>{' '}
+                        now. Your order is fully paid before delivery.
+                        {configuredPartialFee > 0
+                          ? ` Paying in full saves the ${formatPrice(configuredPartialFee)} balance-at-delivery fee.`
+                          : ''}
+                      </span>
+                    </span>
+                  </button>
+
+                  <div
+                    className={`rounded-xl border bg-white transition-colors ${
+                      effectiveChoice === 'partial' && partialCapable
+                        ? 'border-plum ring-1 ring-plum'
+                        : 'border-border'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={effectiveChoice === 'partial'}
+                      aria-disabled={!partialCapable}
+                      disabled={!partialCapable}
+                      onClick={() => selectPaymentChoice('partial')}
+                      className="flex w-full items-start gap-3 rounded-xl p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plum disabled:cursor-not-allowed"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${
+                          effectiveChoice === 'partial' && partialCapable
+                            ? 'border-plum'
+                            : 'border-muted-foreground/50'
+                        } ${!partialCapable ? 'opacity-40' : ''}`}
+                      >
+                        {effectiveChoice === 'partial' && partialCapable && (
+                          <span className="h-2 w-2 rounded-full bg-plum" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center justify-between gap-2">
+                          <span
+                            className={`text-sm font-bold ${
+                              partialCapable ? 'text-foreground' : 'text-muted-foreground'
+                            }`}
+                          >
+                            Pay part now + rest at delivery
+                          </span>
+                          <span className="rounded-full bg-blush-soft px-2.5 py-0.5 text-[10px] font-semibold text-plum">
+                            {partialCapable
+                              ? `${formatPrice(partialMinAdvance)} now`
+                              : 'Not available'}
+                          </span>
+                        </span>
+                        <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
+                          {partialCapable ? (
+                            <>
+                              Pay{' '}
+                              <strong className="font-semibold text-foreground">
+                                {formatPrice(partialMinAdvance)}
+                              </strong>{' '}
+                              now and the rest directly at delivery (cash, UPI or bank transfer).
+                              No courier COD.
+                              {configuredPartialFee > 0
+                                ? ` Includes a ${formatPrice(configuredPartialFee)} balance-at-delivery fee.`
+                                : ''}
+                            </>
+                          ) : (
+                            'Pay the full amount now. Partial payment is not available for this order.'
+                          )}
+                        </span>
+                      </span>
+                    </button>
+
+                    {effectiveChoice === 'partial' && partialCapable && (
+                      <div className="border-t border-border px-3.5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <label
+                            htmlFor="online-advance-amt"
+                            className="text-xs font-semibold text-foreground"
+                          >
+                            Pay online now (₹)
+                          </label>
+                          <input
+                            id="online-advance-amt"
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            value={requestedOnlineAmount}
+                            onChange={(e) =>
+                              setRequestedOnlineAmount(e.target.value.replace(/\D/g, ''))
+                            }
+                            onBlur={() => {
+                              const n = Number(requestedOnlineAmount)
+                              const fallback = partialMinAdvance
+                              const clamped = Math.min(
+                                partialMaxAdvance,
+                                Math.max(
+                                  partialMinAdvance,
+                                  Number.isFinite(n) && requestedOnlineAmount !== ''
+                                    ? Math.round(n)
+                                    : fallback,
+                                ),
+                              )
+                              setRequestedOnlineAmount(String(clamped))
+                            }}
+                            className="h-9 w-28 border border-border bg-white px-2.5 text-right text-sm font-semibold text-foreground outline-none focus:border-foreground"
+                          />
+                        </div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Pay between {formatPrice(partialMinAdvance)} and{' '}
+                          {formatPrice(partialMaxAdvance)} now.
+                        </p>
+                        <div className="mt-2.5 flex items-center justify-between rounded-lg bg-blush-soft px-3 py-2 text-xs">
+                          <span className="font-medium text-foreground">
+                            Balance due at delivery
+                          </span>
+                          <strong className="text-sm font-bold text-plum">
+                            {formatPrice(dueAtDelivery)}
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <p className="mt-1.5 text-[11px] font-medium text-foreground">
-                  Remaining direct handover balance:{' '}
-                  <strong>{formatPrice(partialQuote.remainingBalance)}</strong>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                  {effectiveChoice === 'partial'
+                    ? 'Crafting starts after your online advance is verified. Pay the balance directly to Bloom Blossom when your order is handed over.'
+                    : 'Crafting starts after full payment is verified. No courier COD is offered.'}
                 </p>
               </div>
             )}
@@ -893,9 +1097,9 @@ export function CheckoutClient({
             <div className="mb-4 flex items-start gap-2 bg-white p-3 text-xs leading-relaxed text-muted-foreground">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-plum" />
               <span>
-                {crPartialEnabled && partialQuote?.eligible
+                {effectiveChoice === 'partial'
                   ? 'Courier COD is not offered. Crafting begins once your online advance is verified; settle the remaining balance directly with Bloom Blossom at handover (cash, direct UPI, or bank transfer).'
-                  : 'Courier COD is not offered. Crafting begins once your payment (or eligible advance) is verified.'}
+                  : 'Courier COD is not offered. Crafting begins once your full payment is verified.'}
               </span>
             </div>
 
@@ -938,7 +1142,7 @@ export function CheckoutClient({
               ) : loading ? (
                 <Loader2 className="h-5 w-5 animate-spin" />
               ) : razorpayEnabled ? (
-                `Pay ${formatPrice(crPartialEnabled && partialQuote?.eligible ? partialQuote.selectedOnlinePayable : orderTotal)} Now`
+                `Pay ${formatPrice(onlinePayable)} Now`
               ) : (
                 'Confirm Prepaid Order'
               )}

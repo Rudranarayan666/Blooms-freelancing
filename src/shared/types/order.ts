@@ -84,6 +84,7 @@ export type Order = {
   subtotal: number
   discountAmount?: number
   shippingFee?: number
+  partialPaymentFee?: number
   totalAmount?: number
   couponCode?: string
   currency?: string

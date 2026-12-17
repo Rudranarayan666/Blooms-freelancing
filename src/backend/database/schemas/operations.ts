@@ -47,6 +47,8 @@ export const SiteSettingsSchema = new Schema(
     storeModeUpdatedBy: { type: String, default: '' },
     storeModeUpdatedAt: { type: Date },
     partialPaymentEnabled: { type: Boolean, default: false },
+    partialPaymentMinAdvance: { type: Number, default: 1500, min: 0 },
+    partialPaymentFee: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 )

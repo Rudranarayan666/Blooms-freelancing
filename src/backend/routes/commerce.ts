@@ -130,6 +130,7 @@ export async function handleCartQuote(req: Request): Promise<Response> {
       couponCode: parsed.data.couponCode,
       uid: session?.uid,
       requestedOnlineAmount: parsed.data.requestedOnlineAmount,
+      paymentChoice: parsed.data.paymentChoice,
     })
     return apiSuccess({ quote, ...quote })
   } catch (error) {
@@ -267,6 +268,7 @@ export async function handleCheckoutPost(req: Request): Promise<Response> {
       personalisation: parsed.data.personalisation,
       substitutionPreference: parsed.data.substitutionPreference,
       requestedOnlineAmount: parsed.data.requestedOnlineAmount,
+      paymentChoice: parsed.data.paymentChoice,
       requestedPaymentMethod: parsed.data.paymentMethod,
     })
 

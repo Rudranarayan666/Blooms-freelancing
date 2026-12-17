@@ -189,8 +189,12 @@ export type SiteSettings = {
   storeModeReason: string
   storeModeUpdatedBy?: string
   storeModeUpdatedAt?: string
-  /** Feature-flagged Change Request (§10). Must remain false until approved commercially. */
+  /** Allows approved products to take part online and the rest at delivery. */
   partialPaymentEnabled: boolean
+  /** Fixed minimum amount (₹) the customer must pay online for a partial-payment order. */
+  partialPaymentMinAdvance: number
+  /** Extra fee (₹) added only when the customer pays part now and the rest at delivery. */
+  partialPaymentFee: number
 }
 
 export const DEFAULT_SITE_SETTINGS: SiteSettings = {
@@ -214,6 +218,8 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
     "We're preparing fresh studio updates. Existing orders and scheduled deliveries continue as normal.",
   storeModeReason: '',
   partialPaymentEnabled: false,
+  partialPaymentMinAdvance: 1500,
+  partialPaymentFee: 0,
 }
 
 export type NewsletterSubscriberRecord = {

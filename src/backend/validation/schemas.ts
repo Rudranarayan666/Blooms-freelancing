@@ -147,6 +147,7 @@ export const checkoutPayloadSchema = z.object({
     .optional(),
   substitutionPreference: z.enum(['confirm-whatsapp', 'artist-choice']).optional(),
   requestedOnlineAmount: z.coerce.number().min(0).max(1_000_000).optional(),
+  paymentChoice: z.enum(['full', 'partial']).optional(),
   paymentMethod: z
     .string()
     .trim()
@@ -316,6 +317,10 @@ export const quickInventoryUpdateSchema = z.object({
   lowStockThreshold: z.coerce.number().int().min(0).default(3),
   trackInventory: z.boolean(),
   inStock: z.boolean(),
+  costPrice: z
+    .union([z.coerce.number().min(0), z.literal(''), z.undefined(), z.null()])
+    .transform((v) => (v === '' || v === undefined || v === null ? undefined : Number(v)))
+    .optional(),
 })
 
 export const hamperConfigAdminSchema = z.object({
@@ -356,6 +361,8 @@ export const siteSettingsUpdateSchema = z.object({
   storeModeReason: z.string().trim().max(300).optional().default(''),
   storeModeConfirm: z.boolean().optional(),
   partialPaymentEnabled: z.boolean().optional().default(false),
+  partialPaymentMinAdvance: z.coerce.number().min(0).max(1_000_000).optional().default(1500),
+  partialPaymentFee: z.coerce.number().min(0).max(1_000_000).optional().default(0),
 })
 
 export const offlineBalanceReceiptSchema = z.object({
@@ -441,6 +448,7 @@ export const pricingQuoteSchema = z.object({
     .optional(),
   couponCode: z.string().trim().max(40).optional().default(''),
   requestedOnlineAmount: z.coerce.number().min(0).max(1_000_000).optional(),
+  paymentChoice: z.enum(['full', 'partial']).optional(),
 })
 
 export const wishlistSyncSchema = z.object({

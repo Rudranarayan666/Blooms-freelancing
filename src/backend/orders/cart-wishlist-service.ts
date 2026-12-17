@@ -38,6 +38,7 @@ export type CartQuoteSummary = {
   couponError?: string
   shippingZone: ShippingZone
   shippingFee: number
+  partialPaymentFee: number
   deliveryCompatible: boolean
   incompatibleProducts: string[]
   totalAmount: number
@@ -51,6 +52,7 @@ export async function priceCartItems(params: {
   couponCode?: string
   uid?: string
   requestedOnlineAmount?: number
+  paymentChoice?: 'full' | 'partial'
 }): Promise<CartQuoteSummary> {
   const settings = await getLiveSiteSettings()
   const standardQtyBySlug = new Map<string, CartSyncItem>()
@@ -184,17 +186,19 @@ export async function priceCartItems(params: {
   const shippingZone = detectShippingZone(params.pincode, settings)
   const compat = validateDeliveryCompatibility(involvedProducts, shippingZone)
   const shippingFee = calculateShippingFee(discountedSubtotal, shippingZone, settings)
-  const totalAmount = Math.max(0, discountedSubtotal + shippingFee)
+  const baseTotalAmount = Math.max(0, discountedSubtotal + shippingFee)
   const partialPayment = calculateMixedCartPartialPayment({
     items: lines,
     subtotal,
     discountAmount,
     shippingFee,
-    totalAmount,
+    totalAmount: baseTotalAmount,
     catalogBySlug: bySlug,
     settings,
     requestedOnlineAmount: params.requestedOnlineAmount,
+    paymentChoice: params.paymentChoice,
   })
+  const totalAmount = partialPayment.totalAmount
 
   return {
     items: lines,
@@ -208,6 +212,7 @@ export async function priceCartItems(params: {
     ...(!couponEval.valid && couponEval.reason ? { couponError: couponEval.reason } : {}),
     shippingZone,
     shippingFee,
+    partialPaymentFee: partialPayment.eligible ? partialPayment.partialPaymentFee : 0,
     deliveryCompatible: compat.compatible,
     incompatibleProducts: compat.incompatibleNames,
     totalAmount,
@@ -247,7 +252,7 @@ export async function getCustomerCart(uid: string) {
   const products = slugs.length
     ? (
         await ProductModel.find({ slug: { $in: slugs }, active: { $ne: false } })
-          .select('-__v')
+          .select('-__v -costPrice')
           .lean()
       ).map((d) => toProduct(d))
     : []
@@ -358,7 +363,7 @@ export async function getCustomerWishlist(uid: string): Promise<{ slugs: string[
   if (!slugs.length) return { slugs: [], products: [] }
 
   const raw = await ProductModel.find({ slug: { $in: slugs }, active: { $ne: false } })
-    .select('-__v')
+    .select('-__v -costPrice')
     .lean()
   const bySlug = new Map(raw.map((d) => [d.slug, toProduct(d)]))
   const ordered = slugs.map((s) => bySlug.get(s)).filter((p): p is Product => Boolean(p))

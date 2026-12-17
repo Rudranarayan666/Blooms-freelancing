@@ -10,7 +10,7 @@ export const metadata = {
 }
 
 export default async function CheckoutPage() {
-  const { products, siteContent: content, settings } = await getStaticCatalogSnapshot()
+  const { products, settings } = await getStaticCatalogSnapshot()
 
   const liveCatalog: Record<string, { price: number; inStock: boolean; stockQuantity: number }> = {}
   for (const p of products) {
@@ -32,10 +32,8 @@ export default async function CheckoutPage() {
         />
         <div className="mx-auto max-w-[1280px] px-3 py-8 sm:px-6 md:py-12 lg:px-10">
           <CheckoutHydrator
-            initialDeliveryFee={content.deliveryFee ?? settings.localShippingFee ?? 0}
-            initialFreeDeliveryAbove={
-              content.freeDeliveryAbove ?? settings.freeShippingThresholdLocal ?? 999
-            }
+            initialDeliveryFee={settings.localShippingFee ?? 0}
+            initialFreeDeliveryAbove={settings.freeShippingThresholdLocal ?? 999}
             initialCouponsEnabled={settings.couponsEnabled !== false}
             initialRazorpayEnabled={settings.razorpayEnabled}
             initialStoreMode={settings.storeMode}

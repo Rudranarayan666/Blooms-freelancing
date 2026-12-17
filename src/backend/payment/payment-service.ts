@@ -184,6 +184,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   personalisation?: OrderPersonalisation
   substitutionPreference?: SubstitutionPreference
   requestedOnlineAmount?: number
+  paymentChoice?: 'full' | 'partial'
   requestedPaymentMethod?: string
 }): Promise<CheckoutResult> {
   if (isProduction() && !isDbEnabled()) {
@@ -280,6 +281,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
     couponCode: params.couponCode,
     uid: params.uid,
     requestedOnlineAmount: params.requestedOnlineAmount,
+    paymentChoice: params.paymentChoice,
   })
   const onlinePayable = quote.partialPayment.eligible
     ? quote.partialPayment.selectedOnlinePayable
@@ -305,6 +307,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       subtotal: quote.subtotal,
       discountAmount: quote.discountAmount,
       shippingFee: quote.shippingFee,
+      partialPaymentFee: quote.partialPaymentFee,
       totalAmount: quote.totalAmount,
       ...(quote.couponCode ? { couponCode: quote.couponCode } : {}),
       currency: 'INR',
@@ -374,6 +377,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
         subtotal: quote.subtotal,
         discountAmount: quote.discountAmount,
         shippingFee: quote.shippingFee,
+        partialPaymentFee: quote.partialPaymentFee,
         totalAmount: quote.totalAmount,
         couponCode: quote.couponCode ?? '',
         couponReserved,
@@ -1545,6 +1549,13 @@ export async function recordOfflineBalanceCollection(params: {
       'INVALID_ORDER_STATE',
     )
   }
+  if (!existing.isPartialPaymentOrder) {
+    throw new AppError(
+      'Delivery balance can be recorded only for partial-payment orders. Mark full prepaid orders as paid instead.',
+      409,
+      'NOT_PARTIAL_PAYMENT_ORDER',
+    )
+  }
 
   const totalAmount = existing.totalAmount ?? existing.subtotal
   const prevOnline = existing.onlinePaidAmount ?? (existing.paymentStatus === 'paid' && !existing.isPartialPaymentOrder ? totalAmount : 0)
@@ -1581,15 +1592,22 @@ export async function recordOfflineBalanceCollection(params: {
       orderNumber: parsed.data.orderNumber,
       status: { $nin: ['cancelled', 'refunded'] },
       $expr: {
-        $lte: [
+        $and: [
           {
-            $add: [
-              { $ifNull: ['$onlinePaidAmount', 0] },
-              { $ifNull: ['$offlineCollectedAmount', 0] },
-              collectAmount,
+            $lte: [
+              {
+                $add: [
+                  { $ifNull: ['$onlinePaidAmount', 0] },
+                  { $ifNull: ['$offlineCollectedAmount', 0] },
+                  collectAmount,
+                ],
+              },
+              { $ifNull: ['$totalAmount', '$subtotal'] },
             ],
           },
-          totalAmount,
+          {
+            $eq: [{ $ifNull: ['$offlineCollectedAmount', 0] }, prevOffline],
+          },
         ],
       },
     },

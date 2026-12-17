@@ -39,6 +39,18 @@ function normalizeSiteSettings(doc?: Partial<SiteSettings> | null): SiteSettings
       ? { storeModeUpdatedAt: new Date(doc.storeModeUpdatedAt).toISOString() }
       : {}),
     partialPaymentEnabled: Boolean(doc.partialPaymentEnabled),
+    partialPaymentMinAdvance:
+      typeof doc.partialPaymentMinAdvance === 'number' &&
+      Number.isFinite(doc.partialPaymentMinAdvance) &&
+      doc.partialPaymentMinAdvance >= 0
+        ? doc.partialPaymentMinAdvance
+        : DEFAULT_SITE_SETTINGS.partialPaymentMinAdvance,
+    partialPaymentFee:
+      typeof doc.partialPaymentFee === 'number' &&
+      Number.isFinite(doc.partialPaymentFee) &&
+      doc.partialPaymentFee >= 0
+        ? doc.partialPaymentFee
+        : DEFAULT_SITE_SETTINGS.partialPaymentFee,
     localPincodePrefixes: doc.localPincodePrefixes?.length
       ? doc.localPincodePrefixes
       : DEFAULT_SITE_SETTINGS.localPincodePrefixes,
@@ -237,8 +249,8 @@ export async function incrementCouponUsage(code: string) {
       code: code.toUpperCase(),
       active: true,
       $and: [
-        { $or: [{ validFrom: { $exists: false } }, { validFrom: null }, { validFrom: { $lte: now } }] },
-        { $or: [{ validUntil: { $exists: false } }, { validUntil: null }, { validUntil: { $gte: now } }] },
+        { $or: [{ startsAt: { $exists: false } }, { startsAt: null }, { startsAt: { $lte: now } }] },
+        { $or: [{ expiresAt: { $exists: false } }, { expiresAt: null }, { expiresAt: { $gte: now } }] },
         { $or: [{ usageLimit: { $exists: false } }, { usageLimit: null }, { $expr: { $lt: ['$usedCount', '$usageLimit'] } }] },
       ],
     },

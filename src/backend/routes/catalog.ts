@@ -268,10 +268,10 @@ export async function handleStoreConfigGet(req: Request): Promise<Response> {
 
     return jsonResponse(
       {
-        deliveryFee: content.deliveryFee ?? settings.localShippingFee ?? 0,
-        freeDeliveryAbove: content.freeDeliveryAbove ?? settings.freeShippingThresholdLocal ?? 999,
-        contactPhone: content.contactPhone || settings.contactPhone,
-        contactEmail: content.contactEmail || settings.contactEmail,
+        deliveryFee: settings.localShippingFee ?? 0,
+        freeDeliveryAbove: settings.freeShippingThresholdLocal ?? 999,
+        contactPhone: settings.contactPhone || content.contactPhone,
+        contactEmail: settings.contactEmail || content.contactEmail,
         storeMode: settings.storeMode,
         maintenanceMessage: settings.maintenanceMessage,
         storeModeReason: settings.storeModeReason,

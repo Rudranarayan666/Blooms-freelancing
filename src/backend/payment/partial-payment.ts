@@ -5,7 +5,14 @@ import type { OrderItem, PaymentLedgerStatus } from '@/shared/types/order'
 export type PartialPaymentQuote = {
   featureEnabled: boolean
   eligible: boolean
+  /** Order total. Includes the balance-at-delivery fee when partial payment applies. */
   totalAmount: number
+  /**
+   * Admin-configured fee (₹) that applies when the customer pays part now and the rest at
+   * delivery on this cart. It is 0 when partial payment is not possible. The fee is added to
+   * `totalAmount` and `remainingBalance` only when partial payment is actually used.
+   */
+  partialPaymentFee: number
   minOnlinePayable: number
   maxOnlinePayable: number
   selectedOnlinePayable: number
@@ -19,7 +26,13 @@ export type PartialPaymentQuote = {
  *
  * - Discounts are applied proportionally to product lines before computing minimum upfront %.
  * - Products with `partialPaymentEnabled !== true` require 100% upfront payment.
- * - Customer-supplied `requestedOnlineAmount` is strictly clamped to [minOnlinePayable, totalAmount].
+ * - Customer-supplied `requestedOnlineAmount` is strictly clamped to [minOnlinePayable, maxOnlinePayable].
+ * - `paymentChoice: 'full'` forces full payment now (nothing due at delivery). When omitted
+ *   the calculator keeps its legacy behaviour (defaults to the minimum eligible advance).
+ * - When `paymentChoice: 'full'` is used on an eligible cart, `minOnlinePayable` still reports
+ *   the minimum advance so the UI can show the partial option.
+ * - `partialPaymentFee` (admin setting) is added only when partial payment is actually used.
+ *   It is part of the balance due at delivery, not part of the online advance.
  * - Note: Delivery fee defaults to upfront collection unless an explicit delivery-at-handover
  *   rule is approved in commercial CR sign-off (`DOCUMENTED_DELIVERY_POLICY`).
  */
@@ -30,8 +43,12 @@ export function calculateMixedCartPartialPayment(params: {
   shippingFee: number
   totalAmount: number
   catalogBySlug: Map<string, Product>
-  settings: Pick<SiteSettings, 'partialPaymentEnabled'>
+  settings: Pick<SiteSettings, 'partialPaymentEnabled'> & {
+    partialPaymentMinAdvance?: number
+    partialPaymentFee?: number
+  }
   requestedOnlineAmount?: number
+  paymentChoice?: 'full' | 'partial'
 }): PartialPaymentQuote {
   const { items, subtotal, discountAmount, shippingFee, totalAmount, catalogBySlug, settings } =
     params
@@ -41,6 +58,7 @@ export function calculateMixedCartPartialPayment(params: {
       featureEnabled: false,
       eligible: false,
       totalAmount,
+      partialPaymentFee: 0,
       minOnlinePayable: totalAmount,
       maxOnlinePayable: totalAmount,
       selectedOnlinePayable: totalAmount,
@@ -84,6 +102,7 @@ export function calculateMixedCartPartialPayment(params: {
       featureEnabled: true,
       eligible: false,
       totalAmount,
+      partialPaymentFee: 0,
       minOnlinePayable: totalAmount,
       maxOnlinePayable: totalAmount,
       selectedOnlinePayable: totalAmount,
@@ -92,24 +111,71 @@ export function calculateMixedCartPartialPayment(params: {
     }
   }
 
-  // Delivery fee added once upfront safely within [0, totalAmount]
-  const minOnlinePayable = Math.min(totalAmount, Math.max(1, minProductAdvance + shippingFee))
+  // Delivery fee is added once upfront. A configured fixed minimum advance (₹)
+  // also acts as a floor. If the floor is not below the order total, the order
+  // is not eligible for partial payment and must be paid in full.
+  const configuredFloor = params.settings.partialPaymentMinAdvance
+  const fixedFloor =
+    typeof configuredFloor === 'number' && Number.isFinite(configuredFloor) && configuredFloor > 0
+      ? Math.round(configuredFloor)
+      : 0
+  const minOnlinePayable = Math.min(
+    totalAmount,
+    Math.max(1, minProductAdvance + shippingFee, fixedFloor),
+  )
+
+  const configuredFee = params.settings.partialPaymentFee
+  const feeValue =
+    typeof configuredFee === 'number' && Number.isFinite(configuredFee) && configuredFee > 0
+      ? Math.round(configuredFee)
+      : 0
+  const feeForPartialOption = minOnlinePayable < totalAmount ? feeValue : 0
+
+  if (params.paymentChoice === 'full') {
+    return {
+      featureEnabled: true,
+      eligible: false,
+      totalAmount,
+      partialPaymentFee: feeForPartialOption,
+      minOnlinePayable,
+      maxOnlinePayable: totalAmount,
+      selectedOnlinePayable: totalAmount,
+      remainingBalance: 0,
+      itemSnapshots,
+    }
+  }
+
   const requested =
     typeof params.requestedOnlineAmount === 'number' &&
     Number.isFinite(params.requestedOnlineAmount)
       ? Math.round(params.requestedOnlineAmount)
       : minOnlinePayable
   const selectedOnlinePayable = Math.min(totalAmount, Math.max(minOnlinePayable, requested))
-  const remainingBalance = Math.max(0, totalAmount - selectedOnlinePayable)
+  const baseRemainingBalance = Math.max(0, totalAmount - selectedOnlinePayable)
+
+  if (baseRemainingBalance <= 0) {
+    return {
+      featureEnabled: true,
+      eligible: false,
+      totalAmount,
+      partialPaymentFee: feeForPartialOption,
+      minOnlinePayable,
+      maxOnlinePayable: totalAmount,
+      selectedOnlinePayable: totalAmount,
+      remainingBalance: 0,
+      itemSnapshots,
+    }
+  }
 
   return {
     featureEnabled: true,
-    eligible: remainingBalance > 0,
-    totalAmount,
+    eligible: true,
+    totalAmount: totalAmount + feeForPartialOption,
+    partialPaymentFee: feeForPartialOption,
     minOnlinePayable,
     maxOnlinePayable: totalAmount,
     selectedOnlinePayable,
-    remainingBalance,
+    remainingBalance: baseRemainingBalance + feeForPartialOption,
     itemSnapshots,
   }
 }

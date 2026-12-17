@@ -60,8 +60,12 @@ export async function getHamperCatalogOptions(): Promise<{
     allInStock = seedProducts.filter((p) => p.inStock !== false)
   } else {
     await connectToDatabase()
-    const docs = await ProductModel.find({ active: { $ne: false }, inStock: { $ne: false } })
-      .select('-__v')
+    const docs = await ProductModel.find({
+      active: { $ne: false },
+      status: { $nin: ['draft', 'archived'] },
+      inStock: { $ne: false },
+    })
+      .select('-__v -costPrice')
       .sort({ bestSeller: -1, price: 1 })
       .lean()
     allInStock = docs.map((d) => toProduct(d))
@@ -148,8 +152,12 @@ export async function validateAndPriceHamper(input: {
     productDocs = seedProducts.filter((p) => allSlugs.includes(p.slug))
   } else {
     await connectToDatabase()
-    const raw = await ProductModel.find({ slug: { $in: allSlugs }, active: { $ne: false } })
-      .select('-__v')
+    const raw = await ProductModel.find({
+      slug: { $in: allSlugs },
+      active: { $ne: false },
+      status: { $nin: ['draft', 'archived'] },
+    })
+      .select('-__v -costPrice')
       .lean()
     productDocs = raw.map((d) => toProduct(d))
   }

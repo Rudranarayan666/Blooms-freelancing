@@ -7,6 +7,7 @@ import {
   categories as seedCategories,
   defaultSiteContent,
 } from '@/backend/database/seed/catalog-data'
+import { getSiteSettings, SETTINGS_CACHE_TAG } from '@/backend/catalog/pricing-service'
 import { BUDGETS, OCCASIONS, type BudgetId, type OccasionId } from '@/shared/config/discovery'
 import type { AdminProduct, Category, Product, ProductVariant } from '@/shared/types/catalog'
 import type { SiteContent } from '@/shared/types/site'
@@ -136,7 +137,9 @@ export function toProduct(doc: RawProductDoc, salesCount = 0): Product {
     isHamperBase: Boolean(doc.isHamperBase),
     isHamperAddon: doc.isHamperAddon ?? true,
     weightGrams: doc.weightGrams ?? 500,
-    ...(doc.dimensionsCm?.length && doc.dimensionsCm?.breadth && doc.dimensionsCm?.height
+    ...(typeof doc.dimensionsCm?.length === 'number' &&
+    doc.dimensionsCm?.breadth &&
+    doc.dimensionsCm?.height
       ? {
           dimensionsCm: {
             length: doc.dimensionsCm.length,
@@ -359,15 +362,29 @@ export { defaultSiteContent }
 
 const fetchCachedSiteContent = () =>
   cachedFetch(
-    'catalog-site-content-v1',
+    'catalog-site-content-v2',
     300,
-    [CATALOG_CACHE_TAGS.siteContent],
+    [CATALOG_CACHE_TAGS.siteContent, SETTINGS_CACHE_TAG],
     async (): Promise<SiteContent> => {
       await connectToDatabase()
-      const doc = await SiteContentModel.findOne({ key: 'site' })
-        .select('value -_id')
-        .lean<{ value: Partial<SiteContent> }>()
-      return { ...defaultSiteContent, ...(doc?.value ?? {}) }
+      const [doc, settings] = await Promise.all([
+        SiteContentModel.findOne({ key: 'site' })
+          .select('value -_id')
+          .lean<{ value: Partial<SiteContent> }>(),
+        getSiteSettings(),
+      ])
+      const content: SiteContent = { ...defaultSiteContent, ...(doc?.value ?? {}) }
+      // Store Settings is the single source of truth for contact details and
+      // local delivery charges so admin changes always reach the storefront.
+      return {
+        ...content,
+        contactPhone: settings.contactPhone || content.contactPhone,
+        contactEmail: settings.contactEmail || content.contactEmail,
+        contactAddress: settings.contactAddress || content.contactAddress,
+        deliveryFee: settings.localShippingFee,
+        freeDeliveryAbove: settings.freeShippingThresholdLocal,
+        showFloatingWhatsApp: settings.showFloatingWhatsApp,
+      }
     },
   )
 
