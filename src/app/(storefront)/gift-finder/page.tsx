@@ -4,7 +4,7 @@ import { Footer } from '@/frontend/components/layout/footer'
 import { PageHero } from '@/frontend/components/shared/page-hero'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { GiftFinderClient } from '@/frontend/features/catalog/components/gift-finder-client'
-import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export const metadata: Metadata = {
   title: 'Gift Finder — Bloom Blossom',
@@ -12,14 +12,8 @@ export const metadata: Metadata = {
     'Find the right handmade bouquet or gift hamper by occasion, recipient, price range, and collection filters.',
 }
 
-export const dynamic = 'force-dynamic'
-
 export default async function GiftFinderPage() {
-  const [products, categories, content] = await Promise.all([
-    getProducts(),
-    getCategories(),
-    getSiteContent(),
-  ])
+  const { products, categories, siteContent: content } = await getStaticCatalogSnapshot()
 
   return (
     <>

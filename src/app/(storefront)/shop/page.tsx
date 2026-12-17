@@ -6,7 +6,7 @@ import { PageHero } from '@/frontend/components/shared/page-hero'
 import { ShopCatalog } from '@/frontend/features/catalog/components/shop-catalog'
 import { RecentlyViewedSection } from '@/frontend/features/catalog/components/recently-viewed'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
-import { getProducts, getCategories, getSiteContent } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export const metadata: Metadata = {
   title: 'All Products — Bloom Blossom',
@@ -14,14 +14,8 @@ export const metadata: Metadata = {
     'Browse handmade bouquets, gift hampers, chocolate combos, and personalised gifts from Bloom Blossom.',
 }
 
-export const dynamic = 'force-dynamic'
-
 export default async function ShopPage() {
-  const [products, categories, content] = await Promise.all([
-    getProducts(),
-    getCategories(),
-    getSiteContent(),
-  ])
+  const { products, categories, siteContent: content } = await getStaticCatalogSnapshot()
 
   return (
     <>

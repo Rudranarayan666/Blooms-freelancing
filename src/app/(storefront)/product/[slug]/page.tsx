@@ -16,22 +16,27 @@ import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { AddToCart } from '@/frontend/features/cart/components/add-to-cart'
 import { ProductWishlistButton } from '@/frontend/features/wishlist/components/product-wishlist-button'
-import {
-  getProductBySlug,
-  getRelatedProducts,
-  getCategories,
-  getProducts,
-  getSiteContent,
-} from '@/backend/catalog/catalog-service'
-import { getApprovedReviewsForProduct } from '@/backend/customers/engagement-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 import { formatPrice, getDiscountInfo } from '@/frontend/lib/format'
 import { DEFAULT_PRODUCT_IMAGE, whatsappLink, productInquiryMessage } from '@/shared/config/site'
-
-export const dynamic = 'force-dynamic'
+import type { Product } from '@/shared/types/catalog'
 
 export async function generateStaticParams() {
-  const products = await getProducts()
+  const { products } = await getStaticCatalogSnapshot()
+  if (products.length === 0) {
+    return [{ slug: 'catalog-sync' }]
+  }
   return products.map((p) => ({ slug: p.slug }))
+}
+
+function getRelatedFromSnapshot(allProducts: Product[], product: Product, limit = 4): Product[] {
+  const primary = product.categories[0]
+  const matches = allProducts.filter((p) => p.slug !== product.slug && p.categories.includes(primary))
+  if (matches.length >= limit) return matches.slice(0, limit)
+  const fallback = allProducts.filter(
+    (p) => p.slug !== product.slug && !matches.some((m) => m.slug === p.slug),
+  )
+  return [...matches, ...fallback].slice(0, limit)
 }
 
 export async function generateMetadata({
@@ -40,7 +45,8 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>
 }): Promise<Metadata> {
   const { slug } = await params
-  const product = await getProductBySlug(slug)
+  const { products } = await getStaticCatalogSnapshot()
+  const product = products.find((p) => p.slug === slug) ?? null
   if (!product) return { title: 'Product — Bloom Blossom' }
   const title = product.seoTitle || `${product.name} — Bloom Blossom`
   const description = product.seoDescription || product.description
@@ -65,15 +71,16 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>
 }) {
   const { slug } = await params
-  const product = await getProductBySlug(slug)
+  const { products, categories: allCategories, siteContent: content } = await getStaticCatalogSnapshot()
+  const product = products.find((p) => p.slug === slug) ?? null
   if (!product) notFound()
 
-  const [related, allCategories, content, reviewData] = await Promise.all([
-    getRelatedProducts(product),
-    getCategories(),
-    getSiteContent(),
-    getApprovedReviewsForProduct(product.slug),
-  ])
+  const related = getRelatedFromSnapshot(products, product)
+  const reviewData = {
+    reviews: [],
+    average: product.ratingAvg ?? 0,
+    count: product.ratingCount ?? 0,
+  }
   const categoryMap = new Map(allCategories.map((c) => [c.slug, c]))
   const availabilityLabel =
     product.availability === 'in-stock' ? 'In Stock' : 'Made to Order'
@@ -351,12 +358,12 @@ export default async function ProductPage({
                 ? 'https://schema.org/InStock'
                 : 'https://schema.org/OutOfStock',
             },
-            ...(reviewData.reviews.length > 0 && reviewData.average > 0
+            ...(reviewData.count > 0 && reviewData.average > 0
               ? {
                   aggregateRating: {
                     '@type': 'AggregateRating',
                     ratingValue: reviewData.average,
-                    reviewCount: reviewData.count || reviewData.reviews.length,
+                    reviewCount: reviewData.count,
                   },
                 }
               : {}),

@@ -10,9 +10,7 @@ import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
-import { getSiteContent } from '@/backend/catalog/catalog-service'
-
-export const dynamic = 'force-dynamic'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export const metadata: Metadata = {
   title: 'Contact Us — Bloom Blossom',
@@ -21,7 +19,7 @@ export const metadata: Metadata = {
 }
 
 export default async function ContactPage() {
-  const content = await getSiteContent()
+  const { siteContent: content } = await getStaticCatalogSnapshot()
 
   const contactItems = [
     {

@@ -7,14 +7,7 @@ import { PageHero } from '@/frontend/components/shared/page-hero'
 import { ShopCatalog } from '@/frontend/features/catalog/components/shop-catalog'
 import { RecentlyViewedSection } from '@/frontend/features/catalog/components/recently-viewed'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
-import {
-  getCategories,
-  getCategoryBySlug,
-  getProducts,
-  getSiteContent,
-} from '@/backend/catalog/catalog-service'
-
-export const dynamic = 'force-dynamic'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 const VIRTUAL_COLLECTIONS: Record<string, { name: string; blurb: string }> = {
   'best-seller': {
@@ -31,13 +24,23 @@ const VIRTUAL_COLLECTIONS: Record<string, { name: string; blurb: string }> = {
   },
 }
 
+export async function generateStaticParams() {
+  const { categories } = await getStaticCatalogSnapshot()
+  const slugs = new Set([
+    ...Object.keys(VIRTUAL_COLLECTIONS),
+    ...categories.map((c) => c.slug),
+  ])
+  return Array.from(slugs).map((category) => ({ category }))
+}
+
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ category: string }>
 }): Promise<Metadata> {
   const { category } = await params
-  const cat = await getCategoryBySlug(category)
+  const { categories } = await getStaticCatalogSnapshot()
+  const cat = categories.find((c) => c.slug === category) ?? null
   const fallback = VIRTUAL_COLLECTIONS[category]
   if (!cat && !fallback) return { title: 'Collection — Bloom Blossom' }
   return {
@@ -52,12 +55,8 @@ export default async function CategoryPage({
   params: Promise<{ category: string }>
 }) {
   const { category } = await params
-  const [cat, products, categories, content] = await Promise.all([
-    getCategoryBySlug(category),
-    getProducts(),
-    getCategories(),
-    getSiteContent(),
-  ])
+  const { products, categories, siteContent: content } = await getStaticCatalogSnapshot()
+  const cat = categories.find((c) => c.slug === category) ?? null
   const virtual = !cat ? VIRTUAL_COLLECTIONS[category] : undefined
   if (!cat && !virtual) notFound()
 

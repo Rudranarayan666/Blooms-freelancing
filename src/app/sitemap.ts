@@ -1,8 +1,8 @@
 import type { MetadataRoute } from 'next'
-import { getCategories, getProducts } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 import { policies } from '@/shared/config/policies'
 
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-static'
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = (
@@ -12,7 +12,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     'https://bloomblossom.in'
   ).replace(/\/+$/, '')
 
-  const [products, categories] = await Promise.all([getProducts(), getCategories()])
+  const { products, categories } = await getStaticCatalogSnapshot()
 
   const staticRoutes: MetadataRoute.Sitemap = [
     { url: `${base}/`, changeFrequency: 'daily', priority: 1.0 },

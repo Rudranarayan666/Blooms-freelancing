@@ -6,9 +6,7 @@ import { policies, getPolicy } from '@/shared/config/policies'
 import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
-import { getSiteContent } from '@/backend/catalog/catalog-service'
-
-export const dynamic = 'force-dynamic'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export function generateStaticParams() {
   return policies.map((p) => ({ slug: p.slug }))
@@ -33,7 +31,7 @@ export default async function PolicyPage({
 }: {
   params: Promise<{ slug: string }>
 }) {
-  const [{ slug }, content] = await Promise.all([params, getSiteContent()])
+  const [{ slug }, { siteContent: content }] = await Promise.all([params, getStaticCatalogSnapshot()])
   const policy = getPolicy(slug)
   if (!policy) notFound()
 

@@ -9,15 +9,13 @@ import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { DEFAULT_WHATSAPP_MESSAGE, whatsappLink } from '@/shared/config/site'
 import { Sparkles } from 'lucide-react'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
-import { getSiteContent } from '@/backend/catalog/catalog-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
 export const metadata: Metadata = {
   title: 'Our Story — Bloom Blossom',
   description:
     'Bloom Blossom specialises in handcrafted bouquets, chocolate bouquets, money bouquets, customised gifts, hampers, and fresh flower arrangements — crafted in Thane and delivered with love.',
 }
-
-export const dynamic = 'force-dynamic'
 
 const DEFAULT_HIGHLIGHTS = [
   {
@@ -35,7 +33,7 @@ const DEFAULT_HIGHLIGHTS = [
 ]
 
 export default async function AboutPage() {
-  const content = await getSiteContent()
+  const { siteContent: content } = await getStaticCatalogSnapshot()
   const highlights =
     content.aboutHighlights && content.aboutHighlights.length > 0
       ? content.aboutHighlights

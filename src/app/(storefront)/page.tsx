@@ -14,13 +14,10 @@ import {
   type CollectionTile,
 } from '@/frontend/features/catalog/components/collections-showcase'
 import { Testimonials } from '@/frontend/features/catalog/components/testimonials'
-import { getCategories, getProducts, getSiteContent } from '@/backend/catalog/catalog-service'
-import { getSiteSettings } from '@/backend/catalog/pricing-service'
+import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 import type { Category, Product } from '@/shared/types/catalog'
 import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { safeExternalHttpsUrl, site } from '@/shared/config/site'
-
-export const dynamic = 'force-dynamic'
 
 function pickCategoryImage(category: Category, products: Product[]): string {
   if (category.icon && (category.icon.startsWith('/') || category.icon.startsWith('http'))) {
@@ -40,12 +37,12 @@ const QUICK_DISCOVERY_LINKS = [
 ]
 
 export default async function HomePage() {
-  const [allProducts, categories, content, settings] = await Promise.all([
-    getProducts(),
-    getCategories(),
-    getSiteContent(),
-    getSiteSettings(),
-  ])
+  const {
+    products: allProducts,
+    categories,
+    siteContent: content,
+    settings,
+  } = await getStaticCatalogSnapshot()
 
   const popularPicks = allProducts.filter((p) => p.bestSeller && p.inStock !== false)
   const effectivePopular =
