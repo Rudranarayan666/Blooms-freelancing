@@ -1,12 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import bcrypt from 'bcryptjs'
 import {
   handleCorsPreflight,
   resolveAllowedCorsOrigin,
 } from '../src/backend/security/cors'
 import { toAdminProduct, toProduct, type RawProductDoc } from '../src/backend/catalog/catalog-service'
 import { encodeAdminToken, parseAdminToken } from '../src/backend/auth/admin-token'
-import { isRoleAllowed } from '../src/backend/auth/admin-auth'
+import { authenticateAdminCredentials, isRoleAllowed } from '../src/backend/auth/admin-auth'
 import { assertStoreAcceptsNewOrders } from '../src/backend/catalog/pricing-service'
 import { AppError } from '../src/backend/http/api-response'
 import { DEFAULT_SITE_SETTINGS } from '../src/shared/types/commerce'
@@ -346,4 +347,30 @@ test('Partial-payment Change Request stays OFF by default and clamps mixed carts
   assert.equal(deriveLedgerStatus(2800, 1900), 'PARTIALLY_PAID')
   assert.equal(deriveLedgerStatus(2800, 2800), 'PAID')
   assert.equal(deriveLedgerStatus(2800, 2900), 'PAID')
+})
+
+test('authenticateAdminCredentials supports blank, owner, admin, and configured ADMIN_USERNAME', async () => {
+  const prevDb = process.env.MONGODB_URI
+  const prevHash = process.env.ADMIN_PASSWORD_HASH
+  const prevUser = process.env.ADMIN_USERNAME
+
+  delete process.env.MONGODB_URI
+  process.env.ADMIN_USERNAME = 'studio-boss'
+  process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync('test-pass-check', 4)
+
+  try {
+    assert.equal((await authenticateAdminCredentials('', 'test-pass-check')).ok, true)
+    assert.equal((await authenticateAdminCredentials('owner', 'test-pass-check')).ok, true)
+    assert.equal((await authenticateAdminCredentials('admin', 'test-pass-check')).ok, true)
+    assert.equal((await authenticateAdminCredentials('studio-boss', 'test-pass-check')).ok, true)
+    assert.equal((await authenticateAdminCredentials('unknown-user', 'test-pass-check')).ok, false)
+    assert.equal((await authenticateAdminCredentials('admin', 'wrong-pass')).ok, false)
+  } finally {
+    if (prevDb === undefined) delete process.env.MONGODB_URI
+    else process.env.MONGODB_URI = prevDb
+    if (prevHash === undefined) delete process.env.ADMIN_PASSWORD_HASH
+    else process.env.ADMIN_PASSWORD_HASH = prevHash
+    if (prevUser === undefined) delete process.env.ADMIN_USERNAME
+    else process.env.ADMIN_USERNAME = prevUser
+  }
 })
