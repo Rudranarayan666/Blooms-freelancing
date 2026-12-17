@@ -1,4 +1,3 @@
-import 'server-only'
 import mongoose, { type InferSchemaType, type Model } from 'mongoose'
 import {
   CategorySchema,
@@ -23,11 +22,16 @@ import {
 import {
   AdminAuditLogSchema,
   AdminUserSchema,
+  AuthAuditLogSchema,
+  OAuthTransactionSchema,
+  OtpChallengeSchema,
+  PendingGoogleLinkSchema,
   RateLimitSchema,
   RevokedSubjectSchema,
   RevokedTokenSchema,
   SiteContentSchema,
   SiteSettingsSchema,
+  SmsMonthlyQuotaSchema,
 } from './schemas/operations'
 
 export type CategoryDoc = InferSchemaType<typeof CategorySchema>
@@ -54,6 +58,11 @@ export type AdminAuditLogDoc = InferSchemaType<typeof AdminAuditLogSchema>
 export type RateLimitDoc = InferSchemaType<typeof RateLimitSchema>
 export type RevokedTokenDoc = InferSchemaType<typeof RevokedTokenSchema>
 export type RevokedSubjectDoc = InferSchemaType<typeof RevokedSubjectSchema>
+export type OtpChallengeDoc = InferSchemaType<typeof OtpChallengeSchema>
+export type OAuthTransactionDoc = InferSchemaType<typeof OAuthTransactionSchema>
+export type PendingGoogleLinkDoc = InferSchemaType<typeof PendingGoogleLinkSchema>
+export type SmsMonthlyQuotaDoc = InferSchemaType<typeof SmsMonthlyQuotaSchema>
+export type AuthAuditLogDoc = InferSchemaType<typeof AuthAuditLogSchema>
 
 export const CategoryModel: Model<CategoryDoc> =
   mongoose.models.Category || mongoose.model('Category', CategorySchema)
@@ -118,3 +127,18 @@ export const RevokedTokenModel: Model<RevokedTokenDoc> =
 
 export const RevokedSubjectModel: Model<RevokedSubjectDoc> =
   mongoose.models.RevokedSubject || mongoose.model('RevokedSubject', RevokedSubjectSchema)
+
+export const OtpChallengeModel: Model<OtpChallengeDoc> =
+  mongoose.models.OtpChallenge || mongoose.model('OtpChallenge', OtpChallengeSchema)
+
+export const OAuthTransactionModel: Model<OAuthTransactionDoc> =
+  mongoose.models.OAuthTransaction || mongoose.model('OAuthTransaction', OAuthTransactionSchema)
+
+export const PendingGoogleLinkModel: Model<PendingGoogleLinkDoc> =
+  mongoose.models.PendingGoogleLink || mongoose.model('PendingGoogleLink', PendingGoogleLinkSchema)
+
+export const SmsMonthlyQuotaModel: Model<SmsMonthlyQuotaDoc> =
+  mongoose.models.SmsMonthlyQuota || mongoose.model('SmsMonthlyQuota', SmsMonthlyQuotaSchema)
+
+export const AuthAuditLogModel: Model<AuthAuditLogDoc> =
+  mongoose.models.AuthAuditLog || mongoose.model('AuthAuditLog', AuthAuditLogSchema)

@@ -1,5 +1,3 @@
-import 'server-only'
-import { cookies } from 'next/headers'
 import {
   deriveDomainSecret,
   encodeSignedToken,
@@ -10,6 +8,8 @@ import {
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { RevokedSubjectModel, RevokedTokenModel, UserModel } from '@/backend/database/models'
+import { logAuthEvent } from '@/backend/auth/auth-audit'
+import { getRequestCookie, queueResponseCookie } from '@/backend/http/request-context'
 import type { CustomerSession } from '@/shared/types/auth'
 
 const COOKIE_NAME = 'bb_customer'
@@ -21,6 +21,7 @@ type CustomerTokenPayload = CustomerSession & {
   jti: string
   iat: number
   exp: number
+  sessionVersion?: number
   tokenVersion?: number
 }
 
@@ -104,37 +105,86 @@ async function revokeCustomerTokenIfPresent(token: string | undefined) {
 }
 
 export async function createCustomerSession(
-  session: CustomerSession & { tokenVersion?: number },
-) {
-  const store = await cookies()
-  await revokeCustomerTokenIfPresent(store.get(COOKIE_NAME)?.value)
-  const token = encodeSignedToken('customer', session, SESSION_MAX_AGE, getSecret())
-  store.set(COOKIE_NAME, token, {
+  session: CustomerSession & { sessionVersion?: number; tokenVersion?: number },
+): Promise<string> {
+  const version = session.sessionVersion ?? session.tokenVersion ?? 1
+  const payload = {
+    ...session,
+    phoneVerified: session.phoneVerified !== false,
+    sessionVersion: version,
+    tokenVersion: version,
+  }
+  const token = encodeSignedToken('customer', payload, SESSION_MAX_AGE, getSecret())
+  await revokeCustomerTokenIfPresent(getRequestCookie(COOKIE_NAME))
+  queueResponseCookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_MAX_AGE,
   })
+  await logAuthEvent({
+    event: 'session_created',
+    uid: session.uid,
+  })
+  return token
 }
+
+export const CUSTOMER_COOKIE_NAME = COOKIE_NAME
+export const CUSTOMER_SESSION_MAX_AGE = SESSION_MAX_AGE
 
 export async function destroyCustomerSession() {
-  const store = await cookies()
-  await revokeCustomerTokenIfPresent(store.get(COOKIE_NAME)?.value)
-  store.delete(COOKIE_NAME)
+  const existingToken = getRequestCookie(COOKIE_NAME)
+  const parsed = existingToken ? decode(existingToken) : null
+  await revokeCustomerTokenIfPresent(existingToken)
+  queueResponseCookie(COOKIE_NAME, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 0,
+  })
+  if (parsed?.uid) {
+    await logAuthEvent({ event: 'session_revoked', uid: parsed.uid })
+  }
 }
 
-export async function getCustomerSession(): Promise<CustomerSession | null> {
-  let store: Awaited<ReturnType<typeof cookies>>
-  try {
-    store = await cookies()
-  } catch {
-    return null
+export async function logoutAllCustomerSessions(uid: string, ip?: string): Promise<void> {
+  if (!uid) return
+  if (isDbEnabled()) {
+    await connectToDatabase()
+    await Promise.all([
+      UserModel.updateOne({ uid }, { $inc: { sessionVersion: 1, tokenVersion: 1 } }),
+      revokeCustomerSubject(uid),
+    ])
   }
-  const token = store.get(COOKIE_NAME)?.value
+  await destroyCustomerSession()
+  await logAuthEvent({
+    event: 'logout_all',
+    uid,
+    ip,
+    reason: 'User signed out from all sessions/devices',
+  })
+}
+
+function readCookieFromRequest(req: Request | undefined, name: string): string | undefined {
+  const header = req?.headers.get('cookie')
+  if (!header) return undefined
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq <= 0) continue
+    if (part.slice(0, eq).trim() === name) {
+      return decodeURIComponent(part.slice(eq + 1).trim())
+    }
+  }
+  return undefined
+}
+
+export async function getCustomerSession(req?: Request): Promise<CustomerSession | null> {
+  const token = getRequestCookie(COOKIE_NAME, req) ?? readCookieFromRequest(req, COOKIE_NAME)
   if (!token) return null
   const parsed = decode(token)
-  if (!parsed) return null
+  if (!parsed || parsed.phoneVerified === false) return null
 
   if (!isDbEnabled()) {
     // Fail closed in production when shared revocation store is disabled
@@ -143,8 +193,15 @@ export async function getCustomerSession(): Promise<CustomerSession | null> {
       uid: parsed.uid,
       phone: typeof parsed.phone === 'string' ? parsed.phone : null,
       ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
+      ...(typeof parsed.isProfileComplete === 'boolean'
+        ? { isProfileComplete: parsed.isProfileComplete }
+        : {}),
     }
   }
+
+  let resolvedProfileComplete =
+    typeof parsed.isProfileComplete === 'boolean' ? parsed.isProfileComplete : true
+  let resolvedName = typeof parsed.name === 'string' ? parsed.name : undefined
 
   try {
     await connectToDatabase()
@@ -154,8 +211,16 @@ export async function getCustomerSession(): Promise<CustomerSession | null> {
         .select('revokedBefore deleted')
         .lean<{ revokedBefore?: Date; deleted?: boolean }>(),
       UserModel.findOne({ uid: parsed.uid })
-        .select('isBlocked tokenVersion')
-        .lean<{ isBlocked?: boolean; tokenVersion?: number }>(),
+        .select('isBlocked status phoneVerified isProfileComplete name sessionVersion tokenVersion')
+        .lean<{
+          isBlocked?: boolean
+          status?: string
+          phoneVerified?: boolean
+          isProfileComplete?: boolean
+          name?: string
+          sessionVersion?: number
+          tokenVersion?: number
+        }>(),
     ])
 
     if (revoked) return null
@@ -163,15 +228,22 @@ export async function getCustomerSession(): Promise<CustomerSession | null> {
     if (subjectDoc?.revokedBefore && parsed.iat < new Date(subjectDoc.revokedBefore).getTime()) {
       return null
     }
-    if (!userDoc || userDoc.isBlocked) {
+    if (!userDoc || userDoc.isBlocked || userDoc.status === 'blocked' || userDoc.status === 'deleted') {
       return null
     }
-    if (
-      typeof parsed.tokenVersion === 'number' &&
-      typeof userDoc.tokenVersion === 'number' &&
-      parsed.tokenVersion < userDoc.tokenVersion
-    ) {
+    if (userDoc.phoneVerified === false) {
       return null
+    }
+    const dbVersion = userDoc.sessionVersion ?? userDoc.tokenVersion ?? 1
+    const tokenVer = parsed.sessionVersion ?? parsed.tokenVersion ?? 1
+    if (tokenVer < dbVersion) {
+      return null
+    }
+    if (typeof userDoc.isProfileComplete === 'boolean') {
+      resolvedProfileComplete = userDoc.isProfileComplete
+    }
+    if (userDoc.name) {
+      resolvedName = userDoc.name
     }
   } catch {
     // fail closed on revocation/block check error in production
@@ -181,6 +253,8 @@ export async function getCustomerSession(): Promise<CustomerSession | null> {
   return {
     uid: parsed.uid,
     phone: typeof parsed.phone === 'string' ? parsed.phone : null,
-    ...(typeof parsed.name === 'string' ? { name: parsed.name } : {}),
+    ...(resolvedName ? { name: resolvedName } : {}),
+    phoneVerified: true,
+    isProfileComplete: resolvedProfileComplete,
   }
 }

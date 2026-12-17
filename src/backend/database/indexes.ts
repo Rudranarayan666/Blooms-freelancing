@@ -1,15 +1,18 @@
-import 'server-only'
 import {
   AdminAuditLogModel,
   AdminUserModel,
+  AuthAuditLogModel,
   CartModel,
   CategoryModel,
   ContactInquiryModel,
   CouponModel,
   HamperConfigModel,
   NewsletterSubscriberModel,
+  OAuthTransactionModel,
   OrderModel,
+  OtpChallengeModel,
   PaymentModel,
+  PendingGoogleLinkModel,
   ProductModel,
   RateLimitModel,
   ReviewModel,
@@ -18,6 +21,7 @@ import {
   ShipmentModel,
   SiteContentModel,
   SiteSettingsModel,
+  SmsMonthlyQuotaModel,
   UserModel,
   WebhookEventModel,
   WishlistModel,
@@ -77,6 +81,11 @@ const ALL_MODELS: IndexableModel[] = [
   RateLimitModel,
   RevokedTokenModel,
   RevokedSubjectModel,
+  OtpChallengeModel,
+  OAuthTransactionModel,
+  PendingGoogleLinkModel,
+  SmsMonthlyQuotaModel,
+  AuthAuditLogModel,
 ]
 
 type CriticalIndex = {
@@ -197,6 +206,48 @@ const CRITICAL_INDEXES: CriticalIndex[] = [
     label: 'unique revoked token id',
     duplicateGroupCount: countDuplicateField(RevokedTokenModel, 'jti'),
     duplicateHint: 'Remove duplicate revoked-token documents that share jti before deploying.',
+  },
+  {
+    model: OtpChallengeModel,
+    name: 'phoneHash_1',
+    label: 'unique OTP challenge phone hash',
+    duplicateGroupCount: countDuplicateField(OtpChallengeModel, 'phoneHash'),
+    duplicateHint: 'Remove duplicate OTP challenge documents that share phoneHash before deploying.',
+  },
+  {
+    model: UserModel,
+    name: 'phoneKey_1',
+    label: 'unique customer phoneKey',
+    duplicateGroupCount: countDuplicateField(UserModel, 'phoneKey'),
+    duplicateHint: 'Merge or normalize duplicate user phoneKey values before deploying.',
+  },
+  {
+    model: UserModel,
+    name: 'googleSub_1',
+    label: 'unique customer googleSub',
+    duplicateGroupCount: countDuplicateField(UserModel, 'googleSub'),
+    duplicateHint: 'Resolve duplicate user googleSub values before deploying.',
+  },
+  {
+    model: OAuthTransactionModel,
+    name: 'txId_1',
+    label: 'unique OAuth transaction id',
+    duplicateGroupCount: countDuplicateField(OAuthTransactionModel, 'txId'),
+    duplicateHint: 'Clean duplicate OAuth transaction records.',
+  },
+  {
+    model: PendingGoogleLinkModel,
+    name: 'pendingId_1',
+    label: 'unique pending Google link id',
+    duplicateGroupCount: countDuplicateField(PendingGoogleLinkModel, 'pendingId'),
+    duplicateHint: 'Clean duplicate pending Google link records.',
+  },
+  {
+    model: SmsMonthlyQuotaModel,
+    name: 'monthKey_1',
+    label: 'unique SMS monthly quota key',
+    duplicateGroupCount: countDuplicateField(SmsMonthlyQuotaModel, 'monthKey'),
+    duplicateHint: 'Clean duplicate monthly SMS quota keys.',
   },
 ]
 

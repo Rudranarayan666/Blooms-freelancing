@@ -1,4 +1,3 @@
-import 'server-only'
 import { Schema } from 'mongoose'
 
 /* ------------------------------ User -------------------------------- */
@@ -32,20 +31,40 @@ const BrowsingHistoryItemSchema = new Schema(
 export const UserSchema = new Schema(
   {
     uid: { type: String, required: true, unique: true },
-    phone: { type: String, sparse: true, unique: true },
+    phone: { type: String, sparse: true, unique: true, trim: true },
+    phoneKey: { type: String, sparse: true, unique: true },
+    phoneKeyVersion: { type: Number, default: 1, min: 1 },
+    phoneVerified: { type: Boolean, default: false },
+    googleSub: { type: String, trim: true },
+    googleEmail: { type: String, default: '', trim: true },
     name: { type: String, default: '', trim: true },
     firstName: { type: String, default: '', trim: true },
     lastName: { type: String, default: '', trim: true },
     email: { type: String, default: '', trim: true },
     addresses: { type: [AddressSchema], default: [] },
     browsingHistory: { type: [BrowsingHistoryItemSchema], default: [] },
+    isProfileComplete: { type: Boolean, default: false },
+    status: {
+      type: String,
+      enum: ['active', 'blocked', 'deleted'],
+      default: 'active',
+      index: true,
+    },
     isBlocked: { type: Boolean, default: false },
+    sessionVersion: { type: Number, default: 1, min: 1 },
     tokenVersion: { type: Number, default: 1, min: 1 },
     lastLoginAt: { type: Date },
   },
   { timestamps: true },
 )
 UserSchema.index({ createdAt: -1 })
+UserSchema.index(
+  { googleSub: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { googleSub: { $type: 'string' } },
+  },
+)
 
 /* ------------------------------ Cart -------------------------------- */
 

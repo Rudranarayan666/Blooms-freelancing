@@ -1,4 +1,3 @@
-import 'server-only'
 import { getConfiguredAllowedOrigins } from '@/backend/security/cors'
 
 /**
@@ -91,7 +90,31 @@ export async function readBoundedJson<T = unknown>(
 
   let rawText: string
   try {
-    rawText = await req.text()
+    if (req.body && typeof req.body.getReader === 'function') {
+      const reader = req.body.getReader()
+      const chunks: Uint8Array[] = []
+      let total = 0
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (!value) continue
+        total += value.byteLength
+        if (total > maxBytes) {
+          await reader.cancel().catch(() => null)
+          return { ok: false, status: 413, error: 'Request payload too large' }
+        }
+        chunks.push(value)
+      }
+      const combined = new Uint8Array(total)
+      let offset = 0
+      for (const chunk of chunks) {
+        combined.set(chunk, offset)
+        offset += chunk.byteLength
+      }
+      rawText = new TextDecoder('utf-8', { fatal: false }).decode(combined)
+    } else {
+      rawText = await req.text()
+    }
   } catch {
     return { ok: false, status: 400, error: 'Unable to read request body' }
   }

@@ -1,7 +1,7 @@
-import 'server-only'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { RateLimitModel } from '@/backend/database/models'
+import { AppError } from '@/backend/http/api-response'
 
 const MAX_ENTRIES = 10_000
 const rateLimits = new Map<string, { count: number; expires: number }>()
@@ -89,13 +89,18 @@ export async function distributedRateLimit(
   identifier: string,
   limit: number,
   windowMs: number,
+  options?: { failClosedInProd?: boolean },
 ): Promise<RateLimitResult> {
   const now = Date.now()
   const windowId = Math.floor(now / windowMs)
   const windowEndMs = (windowId + 1) * windowMs
   const remainingSeconds = Math.max(1, Math.ceil((windowEndMs - now) / 1000))
+  const failClosed = Boolean(options?.failClosedInProd && process.env.NODE_ENV === 'production')
 
   if (!isDbEnabled()) {
+    if (failClosed) {
+      throw new AppError('Authentication rate-limit datastore unavailable.', 503, 'RATE_LIMIT_UNAVAILABLE')
+    }
     const allowed = rateLimit(identifier, limit, windowMs)
     return {
       allowed,
@@ -137,6 +142,10 @@ export async function distributedRateLimit(
       remainingSeconds: count <= limit ? 0 : remainingSeconds,
     }
   } catch (error) {
+    if (failClosed) {
+      console.error('[rate-limit] Fail-closed triggered for production auth endpoint')
+      throw new AppError('Authentication service temporarily unavailable.', 503, 'RATE_LIMIT_UNAVAILABLE')
+    }
     console.warn('[rate-limit] MongoDB rate limiter fallback to memory:', error)
     const allowed = rateLimit(identifier, limit, windowMs)
     return {

@@ -1,4 +1,3 @@
-import 'server-only'
 import { Schema } from 'mongoose'
 
 /* --------------------------- Site content --------------------------- */
@@ -120,3 +119,118 @@ export const RevokedSubjectSchema = new Schema(
   { timestamps: false },
 )
 RevokedSubjectSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+
+/* --------------------------- OTP Challenge -------------------------- */
+// Intentionally stores ONLY challenge metadata (attempts, lockout, request id, timestamps).
+// Never stores the OTP value or an OTP hash — verification is delegated to MSG91 (or dev mock).
+
+export const OtpChallengeSchema = new Schema(
+  {
+    challengeId: { type: String, required: true, index: true },
+    phoneHash: { type: String, required: true, unique: true },
+    purpose: { type: String, enum: ['login', 'google-link'], default: 'login' },
+    pendingLinkId: { type: String, default: '' },
+    provider: { type: String, enum: ['msg91'], default: 'msg91' },
+    providerReqId: { type: String, default: '' },
+    channel: { type: String, enum: ['sms', 'voice'], default: 'sms' },
+    attempts: { type: Number, default: 0, min: 0 },
+    sendWindowCount: { type: Number, default: 0, min: 0 },
+    sendWindowStartedAt: { type: Date, default: Date.now },
+    sendDailyCount: { type: Number, default: 0, min: 0 },
+    sendDailyResetAt: { type: Date, required: true },
+    lockedUntil: { type: Date },
+    lastSentAt: { type: Date, required: true },
+    consumedAt: { type: Date },
+    expiresAt: { type: Date, required: true },
+    cleanupAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+)
+OtpChallengeSchema.index({ cleanupAt: 1 }, { expireAfterSeconds: 0 })
+
+/* ------------------------- OAuth Transactions ----------------------- */
+
+export const OAuthTransactionSchema = new Schema(
+  {
+    txId: { type: String, required: true, unique: true },
+    provider: { type: String, enum: ['google'], default: 'google' },
+    stateHash: { type: String, required: true },
+    nonceHash: { type: String, required: true },
+    codeVerifier: { type: String, required: true },
+    returnTo: { type: String, default: '/account' },
+    consumedAt: { type: Date },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+)
+OAuthTransactionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+
+/* ------------------------- Pending Google Link ---------------------- */
+
+export const PendingGoogleLinkSchema = new Schema(
+  {
+    pendingId: { type: String, required: true, unique: true },
+    jti: { type: String, required: true, unique: true },
+    googleSub: { type: String, required: true },
+    googleEmail: { type: String, required: true, trim: true },
+    consumedAt: { type: Date },
+    expiresAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+)
+PendingGoogleLinkSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 })
+
+/* ------------------------- SMS Monthly Quota ------------------------ */
+
+export const SmsMonthlyQuotaSchema = new Schema(
+  {
+    monthKey: { type: String, required: true, unique: true },
+    count: { type: Number, default: 0, min: 0 },
+    capSnapshot: { type: Number, default: 5000, min: 1 },
+  },
+  { timestamps: true },
+)
+
+/* ------------------------- Auth Audit Log --------------------------- */
+
+export const AuthAuditLogSchema = new Schema(
+  {
+    event: {
+      type: String,
+      enum: [
+        'otp_sent',
+        'otp_resent',
+        'otp_verify_failed',
+        'otp_verified',
+        'otp_locked',
+        'rate_limited',
+        'turnstile_rejected',
+        'sms_monthly_cap_reached',
+        'google_auth_rejected',
+        'google_linked',
+        'google_link_conflict',
+        'session_created',
+        'session_revoked',
+        'blocked_login_attempt',
+        'login_success',
+        'login_failed',
+        'logout',
+        'logout_all',
+        'profile_completed',
+        'abuse_spike',
+      ],
+      required: true,
+      index: true,
+    },
+    uid: { type: String, default: '', index: true },
+    phoneMasked: { type: String, default: '' },
+    emailMasked: { type: String, default: '' },
+    phoneHash: { type: String, default: '', index: true },
+    ip: { type: String, default: '', index: true },
+    reason: { type: String, default: '' },
+    metadata: { type: Schema.Types.Mixed },
+  },
+  { timestamps: true },
+)
+AuthAuditLogSchema.index({ createdAt: -1 })
+AuthAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 })
