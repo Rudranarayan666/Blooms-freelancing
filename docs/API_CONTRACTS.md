@@ -1,66 +1,71 @@
 # Bloom Blossom — API Contracts (`docs/API_CONTRACTS.md`)
 
-Coordination contract between **Developer B (Backend & Admin)** and **Developer A (Customer Storefront)**.
+Coordination contract between the **Standalone Render Backend (`src/server/router.ts`)** and **Static Cloudflare Pages Frontend (`out/`)**.
 
 ## Conventions
 
-- **Base URL:** Same origin (`/api/...`)
+- **Base URL:** `NEXT_PUBLIC_API_BASE_URL` (e.g., `https://api.bloomblossom.in`, or relative `/api/...` when same-origin)
 - **Content-Type:** `application/json` (except `POST /api/upload` which also supports `multipart/form-data`, and webhooks which verify raw request text)
+- **Credentials & CORS:** All frontend requests pass `credentials: 'include'`. Render returns `Access-Control-Allow-Origin: <allowlisted origin>` + `Access-Control-Allow-Credentials: true` + `Vary: Origin`.
 - **Authentication:**
-  - **Customer Session:** `bb_customer` `httpOnly` signed HMAC cookie created by `POST /api/auth/verify`.
-  - **Admin Session:** `bb_admin` `httpOnly` signed HMAC cookie created via `/admin` Server Action login.
-- **CSRF / Origin Guard:** All browser-facing mutation endpoints enforce `isAllowedOrigin(req)` (`Origin`/`Referer` host match + `Sec-Fetch-Site !== cross-site`).
+  - **Customer Session:** `bb_customer` `HttpOnly; SameSite=Lax; Secure` (in production) signed HMAC cookie issued by `POST /api/auth/otp/verify` or completed Google OIDC + Phone OTP link.
+  - **Admin Session:** `bb_admin` `HttpOnly; SameSite=Strict; Secure` (in production) signed HMAC cookie issued by `POST /api/admin/login`.
+- **CSRF / Origin Guard:** Browser-facing mutation routes enforce `isAllowedOrigin(req, { requireExplicitOrigin: true })`.
 - **Standard Error Shape:**
   ```json
   { "ok": false, "error": "Human-readable message", "code": "ERROR_CODE" }
   ```
-  *(Legacy routes `/api/auth/*` and `/api/checkout` preserve top-level `{ error }` compatibility.)*
 
 ---
 
 ## 1. Health & Readiness
 
-### `GET /api/health`
+### `GET /health` | `GET /ready` | `GET /api/health`
 - **Auth:** Public
-- **Response `200` (or `503` if DB unreachable):**
+- **Response `200` (or `503` if production DB unreachable):**
   ```json
   {
     "ok": true,
     "status": "healthy",
-    "timestamp": "2026-12-06T18:30:00.000Z",
+    "timestamp": "2026-12-18T00:00:00.000Z",
     "services": {
-      "database": "connected",
-      "cloudinary": "configured",
-      "firebaseAuth": "configured",
-      "razorpay": "configured",
-      "shiprocket": "configured"
+      "database": "connected"
     }
   }
   ```
 
 ---
 
-## 2. Customer Authentication
+## 2. Customer Authentication (MSG91 OTP + Google OIDC PKCE)
 
-### `POST /api/auth/otp-preflight`
-- **Auth:** Public (Rate limit: IP + phone-number cooldown `60s`)
-- **Request:** `{ "phone": "9876543210", "turnstileToken": "..." }`
-- **Response `200`:** `{ "ok": true, "provider": "firebase" | "indian-sms-fallback", "cooldownSeconds": 60 }`
-- **Errors:** `400 INVALID_PHONE`, `403 ORIGIN_DENIED` / Turnstile failure, `429` cooldown/rate-limit with `Retry-After`.
+### `POST /api/auth/otp/send` & `POST /api/auth/otp/resend`
+- **Auth:** Public (`isAllowedOrigin`, Turnstile verified server-side, per-phone/IP distributed rate limits & monthly SMS cap)
+- **Request:** `{ "phone": "+919876543210", "turnstileToken": "...", "purpose"?: "login" | "google_link", "channel"?: "text" | "voice" }`
+- **Response `200`:** `{ "ok": true, "challengeId": "...", "resendAfterSeconds": 60, "expiresInSeconds": 300 }` *(identical response for new vs existing accounts to prevent phone enumeration)*
 
-### `POST /api/auth/verify`
-- **Auth:** Public (Rate limit: `15 / 5m` per IP)
-- **Request:** `{ "idToken": "<Firebase Phone OTP ID token (10..4096 chars)>", "firstName"?: string, "lastName"?: string, "email"?: string }`
-- **Response `200`:** `{ "success": true, "needsOnboarding": boolean }` + sets `bb_customer` `httpOnly` cookie (`30d`). First-time users are not forced to enter a delivery address on signup.
-- **Errors:** `400` invalid body, `401` invalid Firebase token, `403` origin mismatch, `429` rate limit.
+### `POST /api/auth/otp/verify`
+- **Auth:** Public (`isAllowedOrigin`, single-use challenge + atomic attempt lockout after 4 failures)
+- **Request:** `{ "challengeId": "...", "phone": "+919876543210", "otp": "123456" }`
+- **Response `200`:** `{ "ok": true, "isProfileComplete": boolean, "session": { "uid": "...", "phone": "+91...", "name": "..." } }` + sets `bb_customer` `HttpOnly` cookie (14 days).
 
-### `POST /api/auth/logout`
-- **Auth:** Public (`isAllowedOrigin`)
-- **Response `200`:** `{ "success": true }` + clears `bb_customer`.
+### `GET /api/auth/google/start` & `GET /api/auth/google/callback`
+- **Auth:** Public OIDC Authorization Code Flow with PKCE + `state` + `nonce` cookie (`bb_oauth_tx`).
+- Existing verified Google users log in immediately (`bb_customer` set); first-time Google users receive temporary `bb_google_pending` link token and are redirected to complete Phone OTP before receiving a customer session.
+
+### `GET / POST /api/auth/google/pending`
+- Fetches or clears pending unlinked Google profile summary during onboarding.
+
+### `POST /api/auth/logout` & `POST /api/auth/logout-all`
+- **Auth:** Customer (`logout-all` increments `sessionVersion`/`tokenVersion` + revokes `bb_customer` subject)
+- **Response `200`:** `{ "ok": true }` + clears `bb_customer`.
 
 ---
 
-## 3. Catalog, Store Availability & Discovery
+## 3. Catalog, Export, Store Availability & Discovery
+
+### `GET /api/catalog/export`
+- **Auth:** Public (used during Cloudflare Pages build via `CATALOG_BUILD_API_URL` and by client static fallbacks)
+- **Response `200`:** `{ "ok": true, "products": Product[], "categories": Category[], "hampers": HamperConfig[], "siteContent": SiteContent, "settings": PublicStoreSettings }` *(strictly excludes `costPrice` and private credentials)*.
 
 ### `GET /api/store-status`
 - **Auth:** Public (`Cache-Control: no-store`)
@@ -359,3 +364,31 @@ Coordination contract between **Developer B (Backend & Admin)** and **Developer 
 - **Auth:** Customer session (`401`), CSRF origin check (`403`), distributed rate limiting.
 - **`POST /api/account/profile`:** Upserts customer display name and up to 5 saved addresses.
 - **`POST / DELETE /api/account/delete`:** Deletes customer `UserModel`, `CartModel`, `WishlistModel`, scrubs personal PII from `OrderModel`/`ReviewModel`, and clears `bb_customer`.
+
+---
+
+## 9. Admin Auth & Operations API (`/api/admin/*`)
+
+All `/api/admin/*` endpoints (except `/api/admin/login`, `/api/admin/logout`, `/api/admin/session`) require an active `bb_admin` session cookie and enforce role-based access (`owner`, `admin`, `staff`), returning `401` when unauthenticated and `X-Robots-Tag: noindex, nofollow, noarchive` + `Cache-Control: no-store`.
+
+- **Session:**
+  - `POST /api/admin/login` (bcrypt + rate-limited) -> sets `bb_admin` `HttpOnly; SameSite=Strict` cookie
+  - `POST /api/admin/logout`
+  - `GET /api/admin/session`
+  - `GET /api/admin/dashboard` (KPI summary, 14-day analytics, orders, products, categories, hampers, coupons, reviews, audit logs, security/SMS alerts)
+- **Catalog, Categories & Inventory (triggers backend TTL invalidation + 20s debounced `CLOUDFLARE_DEPLOY_HOOK_URL`):**
+  - `GET /api/admin/products`, `POST /api/admin/products`, `PATCH /api/admin/products/:slug`, `POST /api/admin/products/:slug/clone`, `DELETE /api/admin/products/:slug`
+  - `POST /api/admin/inventory`
+  - `GET /api/admin/categories`, `POST /api/admin/categories`, `POST /api/admin/categories/reorder`, `DELETE /api/admin/categories/:slug`
+  - `GET /api/admin/hampers`, `POST /api/admin/hampers`, `DELETE /api/admin/hampers/:slug`
+  - `GET /api/admin/content`, `PUT /api/admin/content`, `POST /api/admin/seed`, `POST /api/admin/catalog/rebuild`
+- **Orders, Shipments, Payments & Coupons:**
+  - `GET /api/admin/orders`, `PATCH /api/admin/orders/:orderNumber/status`, `POST /api/admin/orders/:orderNumber/paid`, `DELETE /api/admin/orders/:orderNumber`
+  - `POST /api/admin/orders/:orderNumber/fulfillment`, `POST /api/admin/orders/:orderNumber/shiprocket`, `POST /api/admin/orders/:orderNumber/tracking-sync`, `POST /api/admin/orders/:orderNumber/dispatch-approve`, `POST /api/admin/orders/:orderNumber/balance`
+  - `GET /api/admin/shipments`, `POST /api/admin/shipments/:orderNumber/dispatch`, `POST /api/admin/shipments/:orderNumber/sync`, `POST /api/admin/shipments/:orderNumber/cancel`
+  - `GET /api/admin/payments`, `POST /api/admin/payments/:orderNumber/refund`, `POST /api/admin/payments/reconcile`
+  - `GET /api/admin/coupons`, `POST /api/admin/coupons`, `PATCH /api/admin/coupons/:code`, `DELETE /api/admin/coupons/:code`
+- **Customers, Reviews & Settings (`owner` role where restricted):**
+  - `GET /api/admin/customers`, `PATCH /api/admin/customers/:uid/block`
+  - `GET /api/admin/reviews`, `PATCH /api/admin/reviews/:id`, `DELETE /api/admin/reviews/:id`
+  - `GET /api/admin/settings`, `PUT /api/admin/settings`, `POST /api/admin/users`, `PATCH /api/admin/users/:username`
