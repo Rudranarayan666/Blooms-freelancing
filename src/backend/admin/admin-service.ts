@@ -506,6 +506,32 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       }
     }
 
+    const socialLinks = {
+      instagramUrl: String(
+        formData.get('instagramUrl') || prev.instagramUrl || defaultSiteContent.instagramUrl || '',
+      )
+        .trim()
+        .slice(0, 300),
+      youtubeUrl: String(
+        formData.get('youtubeUrl') || prev.youtubeUrl || defaultSiteContent.youtubeUrl || '',
+      )
+        .trim()
+        .slice(0, 300),
+      mapsUrl: String(formData.get('mapsUrl') || prev.mapsUrl || defaultSiteContent.mapsUrl || '')
+        .trim()
+        .slice(0, 500),
+      mapEmbedUrl: String(
+        formData.get('mapEmbedUrl') || prev.mapEmbedUrl || defaultSiteContent.mapEmbedUrl || '',
+      )
+        .trim()
+        .slice(0, 800),
+    }
+    for (const link of Object.values(socialLinks)) {
+      if (link && !link.startsWith('https://')) {
+        return { ok: false, message: 'Instagram, YouTube, and map links must start with https://.' }
+      }
+    }
+
     const value = {
       ...defaultSiteContent,
       ...prev,
@@ -533,6 +559,7 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       ...(trustPillars.length > 0 ? { trustPillars } : {}),
       ...(aboutHighlights.length > 0 ? { aboutHighlights } : {}),
       policyOverrides,
+      ...socialLinks,
     }
 
     await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })
@@ -661,6 +688,7 @@ export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<
 export async function setOrderFulfillment(
   orderNumber: string,
   payload: Record<string, unknown>,
+  actor?: { adminRole?: string },
 ): Promise<ActionResult> {
   const disabled = requireDb()
   if (disabled) return disabled
@@ -673,6 +701,22 @@ export async function setOrderFulfillment(
     const order = await OrderModel.findOne({ orderNumber })
     if (!order) return { ok: false, message: 'Order not found.' }
 
+    const currentPaymentStatus = order.paymentStatus ?? 'pending'
+    const paymentStatusChanged =
+      Boolean(parsed.data.paymentStatus) && parsed.data.paymentStatus !== currentPaymentStatus
+
+    if (paymentStatusChanged && actor?.adminRole === 'staff') {
+      return {
+        ok: false,
+        message: 'Only an owner or admin can change payment status.',
+      }
+    }
+    if (parsed.data.paymentStatus === 'refunded' && currentPaymentStatus !== 'refunded') {
+      return {
+        ok: false,
+        message: 'Issue a Razorpay refund instead of setting the payment status to refunded.',
+      }
+    }
     if (
       parsed.data.paymentStatus === 'paid' &&
       (order.status === 'cancelled' || order.status === 'refunded')
@@ -680,6 +724,16 @@ export async function setOrderFulfillment(
       return {
         ok: false,
         message: `Cannot mark a ${order.status} order as paid.`,
+      }
+    }
+    if (
+      parsed.data.paymentStatus === 'paid' &&
+      currentPaymentStatus !== 'paid' &&
+      order.isPartialPaymentOrder
+    ) {
+      return {
+        ok: false,
+        message: 'This is a partial-payment order. Use "Record Balance Received" instead.',
       }
     }
 
@@ -699,7 +753,12 @@ export async function setOrderFulfillment(
       }
       setFields.paymentStatus = parsed.data.paymentStatus
       if (parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid') {
+        const totalAmount =
+          typeof order.totalAmount === 'number' ? order.totalAmount : (order.subtotal ?? 0)
         setFields.paidAt = new Date()
+        setFields.onlinePaidAmount = totalAmount
+        setFields.outstandingBalance = 0
+        setFields.paymentLedgerStatus = 'PAID'
         unsetFields.expiresAt = 1
         if (order.status === 'pending' || order.status === 'sent-via-whatsapp') {
           setFields.status = 'confirmed'
@@ -766,7 +825,9 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
   if (disabled) return disabled
   try {
     await connectToDatabase()
-    const order = await OrderModel.findOne({ orderNumber }).select('status paymentStatus').lean()
+    const order = await OrderModel.findOne({ orderNumber })
+      .select('status paymentStatus couponCode couponReserved items subtotal totalAmount onlineAdvanceExpected isPartialPaymentOrder')
+      .lean()
     if (!order) return { ok: false, message: 'Order not found.' }
     if (order.status === 'cancelled' || order.status === 'refunded') {
       return { ok: false, message: `Cannot mark a ${order.status} order as paid.` }
@@ -783,13 +844,26 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
       await incrementCouponUsage(order.couponCode).catch(() => null)
       claimedCoupon = true
     }
-    await OrderModel.updateOne(
-      { orderNumber },
+    if (order.isPartialPaymentOrder) {
+      if (claimedCoupon && order.couponCode) {
+        await releaseCouponUsage(order.couponCode).catch(() => null)
+      }
+      return {
+        ok: false,
+        message: 'This is a partial-payment order. Use "Record Balance Received" instead.',
+      }
+    }
+    const totalAmount = order.totalAmount ?? order.subtotal ?? 0
+    const updated = await OrderModel.findOneAndUpdate(
+      { orderNumber, paymentStatus: { $ne: 'paid' } },
       {
         $set: {
           paymentStatus: 'paid',
           paidAt: new Date(),
           status: nextStatus,
+          onlinePaidAmount: totalAmount,
+          outstandingBalance: 0,
+          paymentLedgerStatus: 'PAID',
           ...(claimedCoupon ? { couponReserved: true } : {}),
         },
         $unset: { expiresAt: 1 },
@@ -802,7 +876,14 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
           },
         },
       },
+      { returnDocument: 'after' },
     )
+    if (!updated) {
+      if (claimedCoupon && order.couponCode) {
+        await releaseCouponUsage(order.couponCode).catch(() => null)
+      }
+      return { ok: true, message: `Order #${orderNumber} is already paid.` }
+    }
     await logAdminAction({
       action: 'order.markPaid',
       entityType: 'order',

@@ -7,6 +7,10 @@ import { toast } from 'sonner'
 import { apiFetch } from '@/frontend/lib/api-client'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
+import {
+  TurnstileWidget,
+  turnstileSiteKey,
+} from '@/frontend/components/shared/turnstile-widget'
 import { whatsappLink } from '@/shared/config/site'
 
 export function ContactForm({ studioPhone }: { studioPhone?: string }) {
@@ -16,6 +20,8 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
   const [website, setWebsite] = useState('')
   const [agreedPrivacy, setAgreedPrivacy] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileReset, setTurnstileReset] = useState(0)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -42,9 +48,14 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
           message: cleanMsg,
           channel: 'whatsapp',
           website,
+          ...(turnstileToken ? { turnstileToken } : {}),
         }),
       })
-      const data = (await res.json().catch(() => null)) as { whatsappUrl?: string } | null
+      const data = (await res.json().catch(() => null)) as { whatsappUrl?: string; error?: string } | null
+      if (!res.ok) {
+        toast.error(data?.error || 'Could not submit inquiry right now. Please check your details.')
+        return
+      }
       toast.success('Inquiry saved! Opening WhatsApp so our studio can reply right away.')
       window.open(data?.whatsappUrl || fallbackUrl, '_blank', 'noopener,noreferrer')
     } catch {
@@ -52,6 +63,8 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
       window.open(fallbackUrl, '_blank', 'noopener,noreferrer')
     } finally {
       setSubmitting(false)
+      setTurnstileToken('')
+      setTurnstileReset((n) => n + 1)
     }
   }
 
@@ -119,9 +132,14 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
         </Link>
         .
       </Checkbox>
+      <TurnstileWidget onToken={setTurnstileToken} resetCounter={turnstileReset} />
       <button
         type="submit"
-        disabled={!agreedPrivacy || submitting}
+        disabled={
+          !agreedPrivacy ||
+          submitting ||
+          Boolean(turnstileSiteKey && !turnstileToken)
+        }
         className="flex h-11 items-center justify-center gap-2 rounded-full bg-whatsapp px-6 text-sm font-medium text-white transition-colors hover:bg-[#0e7367] disabled:opacity-50"
       >
         {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <WhatsAppIcon className="h-4 w-4" />}

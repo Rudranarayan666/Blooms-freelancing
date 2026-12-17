@@ -42,9 +42,11 @@ export function AdminUsersPanel({ users }: { users: AdminUserRecord[] }) {
 
   return (
     <section className="rounded-lg border border-border bg-card p-5">
-      <h2 className="text-sm font-semibold text-foreground">Role-Based Admin Access (Owner Only)</h2>
+      <h2 className="text-sm font-semibold text-foreground">Admin Login Accounts (Owner Only)</h2>
       <p className="mt-1 text-xs text-muted-foreground">
-        Staff can manage order fulfilment &amp; reviews but cannot view cost prices, issue refunds, change business settings, or toggle maintenance mode.
+        Your primary admin login has full access to every page. Use this panel to add team logins.
+        Admin accounts can change catalog, prices, charges, refunds and all settings. Staff accounts
+        can handle orders, stock and reviews but cannot see cost prices or change settings.
       </p>
 
       <form onSubmit={handleCreate} className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -76,9 +78,9 @@ export function AdminUsersPanel({ users }: { users: AdminUserRecord[] }) {
             onChange={(e) => setRole(e.target.value as AdminRole)}
             className="h-9 rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="staff">Staff (Orders &amp; Stock Only)</option>
-            <option value="admin">Admin (Catalog, Cost, Refunds)</option>
-            <option value="owner">Owner (Full Studio Control)</option>
+            <option value="staff">Staff (Orders, Stock &amp; Reviews only)</option>
+            <option value="admin">Admin (Everything except login accounts)</option>
+            <option value="owner">Owner (Full studio control + login accounts)</option>
           </select>
         </div>
         <div className="flex flex-col gap-1.5">

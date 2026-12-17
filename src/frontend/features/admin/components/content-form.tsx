@@ -423,6 +423,57 @@ export function ContentForm({ content }: { content: SiteContent }) {
       <Separator className="my-6" />
 
       <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">Social &amp; Map Links</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Used by footer icons, the contact page and the contact map. Links must start with https://.
+        </p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="instagramUrl">Instagram link</Label>
+            <Input
+              id="instagramUrl"
+              name="instagramUrl"
+              type="url"
+              defaultValue={content.instagramUrl || ''}
+              placeholder="https://www.instagram.com/yourpage"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="youtubeUrl">YouTube link</Label>
+            <Input
+              id="youtubeUrl"
+              name="youtubeUrl"
+              type="url"
+              defaultValue={content.youtubeUrl || ''}
+              placeholder="https://www.youtube.com/@yourchannel"
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mapsUrl">Google Maps link</Label>
+            <Input
+              id="mapsUrl"
+              name="mapsUrl"
+              type="url"
+              defaultValue={content.mapsUrl || ''}
+              placeholder="https://maps.app.goo.gl/..."
+            />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="mapEmbedUrl">Map embed URL</Label>
+            <Input
+              id="mapEmbedUrl"
+              name="mapEmbedUrl"
+              type="url"
+              defaultValue={content.mapEmbedUrl || ''}
+              placeholder="https://www.google.com/maps?q=...&output=embed"
+            />
+          </div>
+        </div>
+      </section>
+
+      <Separator className="my-6" />
+
+      <section className="rounded-lg border border-border bg-card p-5">
         <h2 className="text-sm font-semibold text-foreground">Store Policy Overrides</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Customize any footer policy page. Leave the body blank to keep Bloom Blossom&apos;s default text. Separate paragraphs with a blank line.
@@ -472,7 +523,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
       </section>
 
       <div className="mt-4 rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
-        Looking for Phone, Email, Studio Address, Delivery Fees, or Social Links?{' '}
+        Looking for Phone, Email, Studio Address, or Delivery Fees?{' '}
         <Link href="/admin/dashboard/settings" className="font-semibold text-foreground underline">
           Manage them in Store Settings →
         </Link>

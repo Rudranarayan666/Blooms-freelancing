@@ -555,7 +555,7 @@ export function ProductForm({
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="minAdvancePercent">Partial Payment Min % (CR)</Label>
+              <Label htmlFor="minAdvancePercent">Allow Partial Payment for This Product — Minimum Advance %</Label>
               <div className="flex items-center gap-2">
                 <Switch
                   id="partial-pay-toggle"

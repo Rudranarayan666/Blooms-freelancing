@@ -425,7 +425,7 @@ export function OrdersAdminClient({
                           </p>
                         </div>
                       )}
-                      {canCollectBalance && (o.outstandingBalance ?? 0) > 0 && o.status !== 'cancelled' && o.status !== 'refunded' && (
+                      {canCollectBalance && o.isPartialPaymentOrder && (o.outstandingBalance ?? 0) > 0 && o.status !== 'cancelled' && o.status !== 'refunded' && (
                         <button
                           type="button"
                           onClick={() => {

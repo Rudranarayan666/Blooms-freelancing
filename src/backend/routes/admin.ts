@@ -323,7 +323,11 @@ export async function handleAdminProductsGet(req: Request): Promise<Response> {
 export async function handleAdminCategoriesGet(req: Request): Promise<Response> {
   const guard = await requireAdmin(req)
   if (guard.err) return guard.err
-  const [categories, products] = await Promise.all([getCategories(), getAllProductsForAdmin()])
+  const canManageCost = guard.session.adminRole !== 'staff'
+  const [categories, products] = await Promise.all([
+    getCategories(),
+    getAllProductsForAdmin(canManageCost),
+  ])
   const countsBySlug: Record<string, number> = {}
   for (const c of categories) {
     countsBySlug[c.slug] = products.filter(
@@ -376,9 +380,10 @@ export async function handleAdminPaymentsGet(req: Request): Promise<Response> {
 export async function handleAdminHampersGet(req: Request): Promise<Response> {
   const guard = await requireAdmin(req)
   if (guard.err) return guard.err
+  const canManageCost = guard.session.adminRole !== 'staff'
   const [configs, products] = await Promise.all([
     getAllHamperConfigsAdmin(),
-    getAllProductsForAdmin(),
+    getAllProductsForAdmin(canManageCost),
   ])
   return apiSuccess({ configs, products }, 200, PRIVATE_HEADERS)
 }
@@ -503,7 +508,10 @@ export async function handleAdminQuickUpdateInventory(req: Request): Promise<Res
   }>(req, 16 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)
   try {
-    await quickUpdateProductInventoryAndPricing(body.data, getClientIp(req.headers))
+    await quickUpdateProductInventoryAndPricing(body.data, getClientIp(req.headers), {
+      adminRole: guard.session.adminRole,
+      adminId: guard.session.adminId,
+    })
     invalidateCatalogAndScheduleRebuild([CATALOG_CACHE_TAGS.products], 'inventory-update')
     return actionJson({ ok: true, message: 'Inventory & pricing updated.' })
   } catch (error) {
@@ -628,13 +636,17 @@ export async function handleAdminUpdateOrderFulfillment(
   const fd = await readFormDataFromReq(req)
   const cleanOrder = decodeURIComponent(orderNumber || String(fd.get('orderNumber') || '')).trim()
   if (!cleanOrder) return actionJson({ ok: false, message: 'Missing order number.' })
-  const res = await setOrderFulfillment(cleanOrder, {
-    paymentStatus: fd.get('paymentStatus') || undefined,
-    courierName: fd.get('courierName') || '',
-    awbCode: fd.get('awbCode') || '',
-    trackingUrl: fd.get('trackingUrl') || '',
-    substitutionNote: fd.get('substitutionNote') || '',
-  })
+  const res = await setOrderFulfillment(
+    cleanOrder,
+    {
+      paymentStatus: fd.get('paymentStatus') || undefined,
+      courierName: fd.get('courierName') || '',
+      awbCode: fd.get('awbCode') || '',
+      trackingUrl: fd.get('trackingUrl') || '',
+      substitutionNote: fd.get('substitutionNote') || '',
+    },
+    { adminRole: guard.session.adminRole },
+  )
   return actionJson(res)
 }
 
@@ -963,7 +975,10 @@ export async function handleAdminSaveSettings(req: Request): Promise<Response> {
       adminRole: guard.session.adminRole,
       adminId: guard.session.adminId,
     })
-    invalidateCatalogAndScheduleRebuild([SETTINGS_CACHE_TAG], 'site-settings')
+    invalidateCatalogAndScheduleRebuild(
+      [SETTINGS_CACHE_TAG, CATALOG_CACHE_TAGS.siteContent],
+      'site-settings',
+    )
     return actionJson({ ok: true, message: 'Business settings saved to database.' })
   } catch (error) {
     return actionJson({ ok: false, message: errMsg(error, 'Failed to save settings.') })

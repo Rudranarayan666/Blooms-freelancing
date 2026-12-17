@@ -5,12 +5,18 @@ import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiFetch } from '@/frontend/lib/api-client'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
+import {
+  TurnstileWidget,
+  turnstileSiteKey,
+} from '@/frontend/components/shared/turnstile-widget'
 import { whatsappLink } from '@/shared/config/site'
 
 export function NewsletterSubscribe({ phone }: { phone?: string }) {
   const [contact, setContact] = useState('')
   const [website, setWebsite] = useState('')
   const [saving, setSaving] = useState(false)
+  const [turnstileToken, setTurnstileToken] = useState('')
+  const [turnstileReset, setTurnstileReset] = useState(0)
 
   const optInLink = whatsappLink(
     'Hi Bloom Blossom! Please share festive hamper updates and seasonal bouquet launches with me.',
@@ -27,7 +33,13 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
       const res = await apiFetch('/api/newsletter', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contact: clean, channel, source: 'footer', website }),
+        body: JSON.stringify({
+          contact: clean,
+          channel,
+          source: 'footer',
+          website,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
       })
       const data = (await res.json().catch(() => null)) as { error?: string } | null
       if (!res.ok) {
@@ -40,6 +52,8 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
       toast.error('Could not save right now. Try messaging us on WhatsApp below.')
     } finally {
       setSaving(false)
+      setTurnstileToken('')
+      setTurnstileReset((n) => n + 1)
     }
   }
 
@@ -76,12 +90,17 @@ export function NewsletterSubscribe({ phone }: { phone?: string }) {
         />
         <button
           type="submit"
-          disabled={saving || !contact.trim()}
+          disabled={
+            saving ||
+            !contact.trim() ||
+            Boolean(turnstileSiteKey && !turnstileToken)
+          }
           className="inline-flex h-10 shrink-0 items-center justify-center rounded-full bg-foreground px-5 text-xs font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Subscribe'}
         </button>
       </form>
+      <TurnstileWidget onToken={setTurnstileToken} resetCounter={turnstileReset} />
 
       <a
         href={optInLink}

@@ -1293,13 +1293,46 @@ export function AdminSettingsView() {
   if (!data) return <AdminErrorBox message={error || 'Unable to load settings.'} onRetry={reload} />
 
   const { session, isOwner, isPrivileged, settings, logs, adminUsers } = data
+  const controlsDirectory = [
+    { label: 'Delivery fees, free-delivery limits, service zones', href: '/admin/dashboard/settings#settings-charges' },
+    { label: 'Partial advance, minimum advance and balance-at-delivery fee', href: '/admin/dashboard/settings#settings-payments' },
+    { label: 'Product prices, MRP, stock levels and cost price', href: '/admin/dashboard/inventory' },
+    { label: 'Product details, photos, discounts and partial-payment eligibility', href: '/admin/dashboard/products' },
+    { label: 'Categories and display order', href: '/admin/dashboard/categories' },
+    { label: 'Custom hamper packaging fee and bundle discount', href: '/admin/dashboard/hampers' },
+    { label: 'Discount coupons', href: '/admin/dashboard/coupons' },
+    { label: 'Homepage text, banners, policies and social links', href: '/admin/dashboard/content' },
+    { label: 'Orders, refunds and balance receipts', href: '/admin/dashboard/orders' },
+    { label: 'Payments list and reconciliation', href: '/admin/dashboard/payments' },
+    { label: 'Shipments, courier tracking and dispatch', href: '/admin/dashboard/shipments' },
+    { label: 'Customers, reviews, newsletter and inquiries', href: '/admin/dashboard/customers' },
+  ]
   return (
     <div className="max-w-3xl space-y-8">
       <PageHeader
         title="Business Settings"
-        description={`Signed in as ${session.adminId} (${session.adminRole}). Persisted store availability, shipping rules, feature controls, and audit log.`}
+        description={`Signed in as ${session.adminId} (${session.adminRole}). Change charges, payment rules, delivery limits, feature switches, contact details and store availability here.`}
         action={<RebuildStorefrontButton />}
       />
+
+      <section className="rounded-lg border border-border bg-card p-5">
+        <h2 className="text-sm font-semibold text-foreground">Everything you can control</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Use this list to find the right page. Your primary admin login has full access to every
+          page. Saving a setting updates new checkouts immediately; click Publish Static Storefront
+          to refresh pre-built public pages.
+        </p>
+        <ul className="mt-3 grid gap-x-5 gap-y-1.5 text-xs sm:grid-cols-2">
+          {controlsDirectory.map((item) => (
+            <li key={item.href} className="flex gap-1.5">
+              <span className="text-plum">→</span>
+              <Link href={item.href} className="text-foreground underline decoration-border underline-offset-2 hover:text-plum">
+                {item.label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {isPrivileged ? (
         <SettingsForm initial={settings} />

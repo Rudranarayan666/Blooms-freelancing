@@ -9,7 +9,41 @@ import { Label } from '@/frontend/components/ui/label'
 import { Switch } from '@/frontend/components/ui/switch'
 import { Button } from '@/frontend/components/ui/button'
 import { saveSiteSettingsAction } from '@/frontend/lib/admin-api'
+import { formatPrice } from '@/frontend/lib/format'
 import type { SiteSettings, StoreMode } from '@/shared/types/commerce'
+
+function Section({
+  id,
+  step,
+  title,
+  description,
+  children,
+}: {
+  id: string
+  step: string
+  title: string
+  description: string
+  children: React.ReactNode
+}) {
+  return (
+    <section id={id} className="scroll-mt-6 rounded-lg border border-border bg-card p-5">
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blush text-[11px] font-bold text-plum">
+          {step}
+        </span>
+        <div>
+          <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{description}</p>
+        </div>
+      </div>
+      <div className="mt-4">{children}</div>
+    </section>
+  )
+}
+
+function FieldHint({ children }: { children: React.ReactNode }) {
+  return <p className="text-[11px] leading-relaxed text-muted-foreground">{children}</p>
+}
 
 export function SettingsForm({ initial }: { initial: SiteSettings }) {
   const [pending, startTransition] = useTransition()
@@ -33,9 +67,16 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
     maintenanceMessage: initial.maintenanceMessage || '',
     storeModeReason: initial.storeModeReason || '',
     partialPaymentEnabled: Boolean(initial.partialPaymentEnabled),
+    partialPaymentMinAdvance: String(initial.partialPaymentMinAdvance ?? 1500),
+    partialPaymentFee: String(initial.partialPaymentFee ?? 0),
   })
 
   const modeChanged = form.storeMode !== initial.storeMode
+
+  const previewLocalFee = Number(form.localShippingFee) || 0
+  const previewLocalFree = Number(form.freeShippingThresholdLocal) || 0
+  const previewPanFee = Number(form.panIndiaShippingFee) || 0
+  const previewPanFree = Number(form.freeShippingThresholdPanIndia) || 0
 
   function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -69,6 +110,8 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
         storeModeReason: form.storeModeReason,
         storeModeConfirm: confirmModeSwitch,
         partialPaymentEnabled: form.partialPaymentEnabled,
+        partialPaymentMinAdvance: Number(form.partialPaymentMinAdvance || 0),
+        partialPaymentFee: Number(form.partialPaymentFee || 0),
       })
       if (res.ok) {
         setConfirmModeSwitch(false)
@@ -80,10 +123,213 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
-      <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Contact details</h2>
+    <form onSubmit={onSubmit} className="space-y-5">
+      <Section
+        id="settings-charges"
+        step="1"
+        title="Charges & delivery zones"
+        description="These numbers are used for every new cart quote and order. Save, then test a pincode at checkout."
+      >
+        <div className="mb-4 rounded-md border border-border bg-muted/30 p-3 text-xs text-foreground">
+          <span className="font-semibold">Current delivery rule: </span>
+          Mumbai &amp; Thane ({form.localPincodePrefixes || 'no prefixes'}) charge{' '}
+          <strong>{formatPrice(previewLocalFee)}</strong>
+          {previewLocalFree > 0
+            ? ` and are free from ${formatPrice(previewLocalFree)}`
+            : ' with no free-delivery limit set'}
+          . Rest of India charges <strong>{formatPrice(previewPanFee)}</strong>
+          {previewPanFree > 0
+            ? ` and is free from ${formatPrice(previewPanFree)}`
+            : ' with no free-delivery limit set'}
+          .
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="local-fee">Mumbai &amp; Thane delivery fee (₹)</Label>
+            <Input
+              id="local-fee"
+              type="number"
+              min={0}
+              value={form.localShippingFee}
+              onChange={(e) => setForm({ ...form, localShippingFee: e.target.value })}
+            />
+            <FieldHint>Set 0 to offer free delivery in Mumbai and Thane.</FieldHint>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="local-free">Mumbai &amp; Thane free delivery from (₹)</Label>
+            <Input
+              id="local-free"
+              type="number"
+              min={0}
+              value={form.freeShippingThresholdLocal}
+              onChange={(e) => setForm({ ...form, freeShippingThresholdLocal: e.target.value })}
+            />
+            <FieldHint>Orders of this amount or more pay no delivery fee in this zone. Set 0 for no limit.</FieldHint>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="pan-fee">Rest of India delivery fee (₹)</Label>
+            <Input
+              id="pan-fee"
+              type="number"
+              min={0}
+              value={form.panIndiaShippingFee}
+              onChange={(e) => setForm({ ...form, panIndiaShippingFee: e.target.value })}
+            />
+            <FieldHint>Used for pincodes outside the Mumbai &amp; Thane list below.</FieldHint>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="pan-free">Rest of India free delivery from (₹)</Label>
+            <Input
+              id="pan-free"
+              type="number"
+              min={0}
+              value={form.freeShippingThresholdPanIndia}
+              onChange={(e) => setForm({ ...form, freeShippingThresholdPanIndia: e.target.value })}
+            />
+            <FieldHint>Set 0 for no free-delivery limit in this zone.</FieldHint>
+          </div>
+          <div className="flex flex-col gap-2 sm:col-span-2">
+            <Label htmlFor="prefixes">Mumbai &amp; Thane pincode prefixes (comma-separated)</Label>
+            <Input
+              id="prefixes"
+              value={form.localPincodePrefixes}
+              onChange={(e) => setForm({ ...form, localPincodePrefixes: e.target.value })}
+              placeholder="400, 401, 421"
+            />
+            <FieldHint>
+              Any pincode that starts with these digits uses the Mumbai &amp; Thane fee. All other pincodes use
+              the Rest of India fee.
+            </FieldHint>
+          </div>
+        </div>
+      </Section>
+
+      <Section
+        id="settings-payments"
+        step="2"
+        title="Payments & partial advance"
+        description="Control whether customers can pay part online and the rest at delivery. Apply partial payment per product in the Products page."
+      >
+        <div className="divide-y divide-border">
+          <div className="flex items-start justify-between gap-4 pb-3">
+            <div>
+              <Label htmlFor="partialPaymentEnabled" className="cursor-pointer text-sm font-normal text-foreground">
+                Enable partial advance payments
+              </Label>
+              <FieldHint>
+                Shows “Pay in full” and “Pay part now + rest at delivery” choices at checkout. Turn off to
+                collect full payment only.
+              </FieldHint>
+            </div>
+            <Switch
+              id="partialPaymentEnabled"
+              checked={form.partialPaymentEnabled}
+              onCheckedChange={(v) => setForm({ ...form, partialPaymentEnabled: v })}
+            />
+          </div>
+        </div>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="partialPaymentMinAdvance">Minimum online advance (₹)</Label>
+            <Input
+              id="partialPaymentMinAdvance"
+              type="number"
+              min={0}
+              value={form.partialPaymentMinAdvance}
+              onChange={(e) => setForm({ ...form, partialPaymentMinAdvance: e.target.value })}
+            />
+            <FieldHint>
+              Lowest amount a customer must pay online for a partial-payment order (for example 1500).
+            </FieldHint>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="partialPaymentFee">Balance-at-delivery fee (₹)</Label>
+            <Input
+              id="partialPaymentFee"
+              type="number"
+              min={0}
+              value={form.partialPaymentFee}
+              onChange={(e) => setForm({ ...form, partialPaymentFee: e.target.value })}
+            />
+            <FieldHint>
+              Extra charge added only to partial-payment orders. It is included in the balance due at
+              delivery. Set 0 for no fee. If set above 0, checkout shows a “Save ₹…” badge on full payment.
+            </FieldHint>
+          </div>
+        </div>
+      </Section>
+
+      <Section
+        id="settings-features"
+        step="3"
+        title="Storefront features"
+        description="Turn public sections and checkout features on or off without touching code."
+      >
+        <div className="divide-y divide-border">
+          {[
+            {
+              id: 'showFloatingWhatsApp',
+              label: 'Show floating WhatsApp button',
+              hint: 'Shows the chat button on all storefront pages.',
+              value: form.showFloatingWhatsApp,
+              onChange: (v: boolean) => setForm({ ...form, showFloatingWhatsApp: v }),
+            },
+            {
+              id: 'showBestSellers',
+              label: 'Feature Best Sellers on homepage',
+              hint: 'Shows the best-seller product section on the home page.',
+              value: form.showBestSellers,
+              onChange: (v: boolean) => setForm({ ...form, showBestSellers: v }),
+            },
+            {
+              id: 'showTestimonials',
+              label: 'Show customer testimonials / standards',
+              hint: 'Shows the social proof section on the home page.',
+              value: form.showTestimonials,
+              onChange: (v: boolean) => setForm({ ...form, showTestimonials: v }),
+            },
+            {
+              id: 'customHamperEnabled',
+              label: 'Enable Custom Hamper builder',
+              hint: 'Lets customers build a hamper from allowed base items and add-ons.',
+              value: form.customHamperEnabled,
+              onChange: (v: boolean) => setForm({ ...form, customHamperEnabled: v }),
+            },
+            {
+              id: 'couponsEnabled',
+              label: 'Enable coupon discounts at checkout',
+              hint: 'Allows active coupons on the Coupons page to be applied.',
+              value: form.couponsEnabled,
+              onChange: (v: boolean) => setForm({ ...form, couponsEnabled: v }),
+            },
+            {
+              id: 'reviewsRequireApproval',
+              label: 'Require approval before publishing reviews',
+              hint: 'New customer reviews wait on the Reviews page for approval.',
+              value: form.reviewsRequireApproval,
+              onChange: (v: boolean) => setForm({ ...form, reviewsRequireApproval: v }),
+            },
+          ].map((row) => (
+            <div key={row.id} className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <div>
+                <Label htmlFor={row.id} className="cursor-pointer text-sm font-normal text-foreground">
+                  {row.label}
+                </Label>
+                <FieldHint>{row.hint}</FieldHint>
+              </div>
+              <Switch id={row.id} checked={row.value} onCheckedChange={row.onChange} />
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <Section
+        id="settings-contact"
+        step="4"
+        title="Contact details"
+        description="Shown in the footer, contact page, WhatsApp buttons and customer messages. Changes apply to the storefront after the public pages refresh."
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-2">
             <Label htmlFor="phone">WhatsApp / phone number</Label>
             <Input
@@ -111,130 +357,20 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
               onChange={(e) => setForm({ ...form, contactAddress: e.target.value })}
               required
             />
+            <FieldHint>Social media and map links are on the Site Content page.</FieldHint>
           </div>
         </div>
-      </section>
+      </Section>
 
-      <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Shipping &amp; Zone Rules</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <Section
+        id="settings-availability"
+        step="5"
+        title="Website availability & maintenance"
+        description="Pause checkout or show a maintenance screen without stopping admin access or payment webhooks."
+      >
+        <div className="space-y-4">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="local-fee">Mumbai &amp; Thane Fee (₹)</Label>
-            <Input
-              id="local-fee"
-              type="number"
-              min={0}
-              value={form.localShippingFee}
-              onChange={(e) => setForm({ ...form, localShippingFee: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="local-free">Mumbai &amp; Thane Free Above (₹)</Label>
-            <Input
-              id="local-free"
-              type="number"
-              min={0}
-              value={form.freeShippingThresholdLocal}
-              onChange={(e) => setForm({ ...form, freeShippingThresholdLocal: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pan-fee">Pan-India Fee (₹)</Label>
-            <Input
-              id="pan-fee"
-              type="number"
-              min={0}
-              value={form.panIndiaShippingFee}
-              onChange={(e) => setForm({ ...form, panIndiaShippingFee: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="pan-free">Pan-India Free Above (₹)</Label>
-            <Input
-              id="pan-free"
-              type="number"
-              min={0}
-              value={form.freeShippingThresholdPanIndia}
-              onChange={(e) => setForm({ ...form, freeShippingThresholdPanIndia: e.target.value })}
-            />
-          </div>
-          <div className="flex flex-col gap-2 sm:col-span-2">
-            <Label htmlFor="prefixes">Local Mumbai/Thane Pincode Prefixes (comma-separated)</Label>
-            <Input
-              id="prefixes"
-              value={form.localPincodePrefixes}
-              onChange={(e) => setForm({ ...form, localPincodePrefixes: e.target.value })}
-              placeholder="400, 401, 421"
-            />
-          </div>
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Storefront &amp; Business Controls</h2>
-        <div className="mt-4 divide-y divide-border">
-          {[
-            {
-              id: 'showFloatingWhatsApp',
-              label: 'Show floating WhatsApp button',
-              value: form.showFloatingWhatsApp,
-              onChange: (v: boolean) => setForm({ ...form, showFloatingWhatsApp: v }),
-            },
-            {
-              id: 'showBestSellers',
-              label: 'Feature Best Sellers on homepage',
-              value: form.showBestSellers,
-              onChange: (v: boolean) => setForm({ ...form, showBestSellers: v }),
-            },
-            {
-              id: 'showTestimonials',
-              label: 'Show customer testimonials / standards',
-              value: form.showTestimonials,
-              onChange: (v: boolean) => setForm({ ...form, showTestimonials: v }),
-            },
-            {
-              id: 'customHamperEnabled',
-              label: 'Enable Custom Hamper Engine',
-              value: form.customHamperEnabled,
-              onChange: (v: boolean) => setForm({ ...form, customHamperEnabled: v }),
-            },
-            {
-              id: 'couponsEnabled',
-              label: 'Enable Coupon Discounts at Checkout',
-              value: form.couponsEnabled,
-              onChange: (v: boolean) => setForm({ ...form, couponsEnabled: v }),
-            },
-            {
-              id: 'reviewsRequireApproval',
-              label: 'Require Admin Approval Before Publishing Reviews',
-              value: form.reviewsRequireApproval,
-              onChange: (v: boolean) => setForm({ ...form, reviewsRequireApproval: v }),
-            },
-            {
-              id: 'partialPaymentEnabled',
-              label: 'Enable Split/Partial Advance Payments [Change Request — Off Until Approved]',
-              value: form.partialPaymentEnabled,
-              onChange: (v: boolean) => setForm({ ...form, partialPaymentEnabled: v }),
-            },
-          ].map((row) => (
-            <div key={row.id} className="flex items-center justify-between py-3 first:pt-0 last:pb-0">
-              <Label htmlFor={row.id} className="cursor-pointer text-sm font-normal text-foreground">
-                {row.label}
-              </Label>
-              <Switch id={row.id} checked={row.value} onCheckedChange={row.onChange} />
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-lg border border-border bg-card p-5">
-        <h2 className="text-sm font-semibold text-foreground">Website Availability &amp; Maintenance Controls</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Controls storefront checkout and customer availability without stopping admin access or Razorpay webhooks.
-        </p>
-        <div className="mt-4 space-y-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="storeMode">Active Storefront Mode</Label>
+            <Label htmlFor="storeMode">Active storefront mode</Label>
             <select
               id="storeMode"
               value={form.storeMode}
@@ -244,13 +380,13 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
               }}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm"
             >
-              <option value="NORMAL">NORMAL — Full Shopping &amp; Checkout Active</option>
-              <option value="PAUSE_NEW_ORDERS">PAUSE_NEW_ORDERS — Browsing Active, Checkout Blocked</option>
-              <option value="MAINTENANCE_MODE">MAINTENANCE_MODE — Storefront Maintenance Screen</option>
+              <option value="NORMAL">NORMAL — shopping and checkout active</option>
+              <option value="PAUSE_NEW_ORDERS">PAUSE_NEW_ORDERS — browsing active, checkout blocked</option>
+              <option value="MAINTENANCE_MODE">MAINTENANCE_MODE — maintenance screen shown</option>
             </select>
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="storeModeReason">Operator Reason (Audit Log / Checkout Notice)</Label>
+            <Label htmlFor="storeModeReason">Reason (audit log / checkout notice)</Label>
             <Input
               id="storeModeReason"
               value={form.storeModeReason}
@@ -259,7 +395,7 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <Label htmlFor="maintenanceMessage">Customer Maintenance Message</Label>
+            <Label htmlFor="maintenanceMessage">Customer maintenance message</Label>
             <Textarea
               id="maintenanceMessage"
               rows={2}
@@ -280,9 +416,12 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
             </div>
           )}
         </div>
-      </section>
+      </Section>
 
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          All fields save together. Every change is recorded in the Admin Audit Log.
+        </p>
         <Button type="submit" disabled={pending} className="gap-2">
           {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
           Save Business Settings

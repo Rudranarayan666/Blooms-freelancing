@@ -465,7 +465,11 @@ export async function getAdminDashboardAnalytics(
   }
 }
 
-export async function quickUpdateProductInventoryAndPricing(raw: unknown, ip?: string) {
+export async function quickUpdateProductInventoryAndPricing(
+  raw: unknown,
+  ip?: string,
+  actor?: { adminRole?: string; adminId?: string },
+) {
   requireDb()
   const parsed = quickInventoryUpdateSchema.safeParse(raw)
   if (!parsed.success) {
@@ -473,27 +477,46 @@ export async function quickUpdateProductInventoryAndPricing(raw: unknown, ip?: s
   }
 
   await connectToDatabase()
-  const { slug, price, originalPrice, stockQuantity, lowStockThreshold, trackInventory, inStock } =
+  const canManagePricing = actor?.adminRole !== 'staff'
+  const { slug, price, originalPrice, stockQuantity, lowStockThreshold, trackInventory, inStock, costPrice } =
     parsed.data
 
   const setFields: Record<string, unknown> = {
-    price,
     stockQuantity,
     lowStockThreshold,
     trackInventory,
     inStock: trackInventory && stockQuantity === 0 ? false : inStock,
   }
-  if (typeof originalPrice === 'number' && originalPrice > 0) {
-    setFields.originalPrice = originalPrice
+  const unsetFields: Record<string, 1> = {}
+
+  if (canManagePricing) {
+    setFields.price = price
+    if (typeof originalPrice === 'number' && originalPrice > 0) {
+      setFields.originalPrice = originalPrice
+      setFields.discountAmount = Math.round((originalPrice - price) * 100) / 100
+      setFields.discountPercent = Math.min(
+        95,
+        Math.round(((originalPrice - price) / originalPrice) * 100),
+      )
+      if (originalPrice <= price) {
+        unsetFields.discountAmount = 1
+        unsetFields.discountPercent = 1
+      }
+    } else {
+      unsetFields.originalPrice = 1
+      unsetFields.discountAmount = 1
+      unsetFields.discountPercent = 1
+    }
+    if (typeof costPrice === 'number' && costPrice >= 0) {
+      setFields.costPrice = costPrice
+    }
   }
 
   const updated = await ProductModel.findOneAndUpdate(
     { slug },
     {
       $set: setFields,
-      ...(typeof originalPrice !== 'number' || originalPrice <= 0
-        ? { $unset: { originalPrice: 1 } }
-        : {}),
+      ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
     },
     { returnDocument: 'after' },
   ).lean()
@@ -506,7 +529,9 @@ export async function quickUpdateProductInventoryAndPricing(raw: unknown, ip?: s
     action: 'inventory.quick_update',
     entityType: 'product',
     entityId: slug,
-    summary: `Updated "${slug}": ₹${price}, stock=${stockQuantity}, tracked=${trackInventory}, inStock=${setFields.inStock}`,
+    actorRole: actor?.adminRole,
+    actorId: actor?.adminId,
+    summary: `Updated "${slug}": ₹${canManagePricing ? price : updated.price}, stock=${stockQuantity}, tracked=${trackInventory}, inStock=${setFields.inStock}`,
     ip,
   })
 }

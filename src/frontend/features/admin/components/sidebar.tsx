@@ -23,20 +23,43 @@ import {
 import { cn } from "@/frontend/lib/utils"
 import { adminLogout } from "@/frontend/lib/admin-api"
 
-const items = [
-  { href: "/admin/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/admin/dashboard/orders", label: "Orders", icon: ShoppingBag },
-  { href: "/admin/dashboard/inventory", label: "Inventory & Pricing", icon: Boxes },
-  { href: "/admin/dashboard/products", label: "Products", icon: Package },
-  { href: "/admin/dashboard/categories", label: "Categories", icon: Tag },
-  { href: "/admin/dashboard/hampers", label: "Hampers", icon: Gift },
-  { href: "/admin/dashboard/payments", label: "Payments", icon: CreditCard },
-  { href: "/admin/dashboard/shipments", label: "Shipments", icon: Truck },
-  { href: "/admin/dashboard/coupons", label: "Coupons", icon: TicketPercent },
-  { href: "/admin/dashboard/customers", label: "Customers", icon: Users },
-  { href: "/admin/dashboard/reviews", label: "Reviews", icon: MessageSquareHeart },
-  { href: "/admin/dashboard/content", label: "Site Content", icon: ImageIcon },
-  { href: "/admin/dashboard/settings", label: "Settings", icon: Settings },
+const groups = [
+  {
+    label: "Overview",
+    items: [{ href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard }],
+  },
+  {
+    label: "Orders & Payments",
+    items: [
+      { href: "/admin/dashboard/orders", label: "Orders", icon: ShoppingBag },
+      { href: "/admin/dashboard/payments", label: "Payments", icon: CreditCard },
+      { href: "/admin/dashboard/shipments", label: "Shipments", icon: Truck },
+    ],
+  },
+  {
+    label: "Catalog",
+    items: [
+      { href: "/admin/dashboard/products", label: "Products", icon: Package },
+      { href: "/admin/dashboard/inventory", label: "Inventory & Pricing", icon: Boxes },
+      { href: "/admin/dashboard/categories", label: "Categories", icon: Tag },
+      { href: "/admin/dashboard/hampers", label: "Hampers", icon: Gift },
+    ],
+  },
+  {
+    label: "Marketing",
+    items: [
+      { href: "/admin/dashboard/coupons", label: "Coupons", icon: TicketPercent },
+      { href: "/admin/dashboard/reviews", label: "Reviews", icon: MessageSquareHeart },
+      { href: "/admin/dashboard/customers", label: "Customers", icon: Users },
+    ],
+  },
+  {
+    label: "Website",
+    items: [
+      { href: "/admin/dashboard/content", label: "Site Content", icon: ImageIcon },
+      { href: "/admin/dashboard/settings", label: "Settings & Charges", icon: Settings },
+    ],
+  },
 ]
 
 export function AdminSidebar() {
@@ -73,25 +96,35 @@ export function AdminSidebar() {
         </Link>
       </div>
 
-      <nav className="no-scrollbar flex flex-1 flex-row gap-1 overflow-x-auto p-3 md:flex-col md:overflow-visible">
-        {items.map((item) => {
-          const active = pathname === item.href
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={cn(
-                "flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors",
-                active
-                  ? "bg-blush font-semibold text-plum"
-                  : "text-muted-foreground hover:bg-blush-soft hover:text-foreground",
-              )}
-            >
-              <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-              {item.label}
-            </Link>
-          )
-        })}
+      <nav className="no-scrollbar flex flex-1 flex-row gap-2 overflow-x-auto p-3 md:flex-col md:gap-1 md:overflow-visible">
+        {groups.map((group) => (
+          <div
+            key={group.label}
+            className="flex shrink-0 flex-row gap-1 md:mt-3 md:flex-col md:first:mt-0"
+          >
+            <p className="hidden px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground md:block">
+              {group.label}
+            </p>
+            {group.items.map((item) => {
+              const active = pathname === item.href
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center gap-3 whitespace-nowrap rounded-md px-3 py-2 text-sm transition-colors",
+                    active
+                      ? "bg-blush font-semibold text-plum"
+                      : "text-muted-foreground hover:bg-blush-soft hover:text-foreground",
+                  )}
+                >
+                  <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+                  {item.label}
+                </Link>
+              )
+            })}
+          </div>
+        ))}
       </nav>
 
       <div className="border-t border-border p-3">
