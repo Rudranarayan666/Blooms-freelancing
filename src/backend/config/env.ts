@@ -97,6 +97,16 @@ export function assertProductionAuthEnv(): void {
     process.env.CUSTOMER_SESSION_SECRET?.trim() || process.env.SESSION_SECRET?.trim() || ''
   if (hmacSecret.length < 16) missing.push('CUSTOMER_SESSION_SECRET/SESSION_SECRET (>=16 chars)')
   if (!process.env.TURNSTILE_SECRET_KEY?.trim()) missing.push('TURNSTILE_SECRET_KEY')
+  const adminHash = process.env.ADMIN_PASSWORD_HASH?.trim() || ''
+  if (!/^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(adminHash)) {
+    missing.push('ADMIN_PASSWORD_HASH (valid bcrypt hash)')
+  }
+  if ((process.env.CRON_SECRET?.trim() || '').length < 16) {
+    missing.push('CRON_SECRET (>=16 chars)')
+  }
+  if (!process.env.RAZORPAY_KEY_ID?.trim()) missing.push('RAZORPAY_KEY_ID')
+  if (!process.env.RAZORPAY_KEY_SECRET?.trim()) missing.push('RAZORPAY_KEY_SECRET')
+  if (!process.env.RAZORPAY_WEBHOOK_SECRET?.trim()) missing.push('RAZORPAY_WEBHOOK_SECRET')
 
   if (missing.length > 0) {
     throw new Error(`Missing required production auth environment variables: ${missing.join(', ')}`)

@@ -122,6 +122,9 @@ export function createBackendServer() {
 
 async function startServer() {
   assertProductionAuthEnv()
+  if (isProduction() && process.env.RAZORPAY_KEY_ID?.trim().startsWith('rzp_test_')) {
+    console.warn('[render-backend] WARNING: Razorpay is in TEST mode in production. Add live keys before accepting payments.')
+  }
 
   if (isDbEnabled()) {
     await connectToDatabase()

@@ -2,6 +2,7 @@ import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { RateLimitModel } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
+import { safeCompareStrings } from '@/backend/security/hmac-token'
 
 const MAX_ENTRIES = 10_000
 const rateLimits = new Map<string, { count: number; expires: number }>()
@@ -27,6 +28,15 @@ function sanitizeIpToken(raw: string | null | undefined, fromRight = false): str
 }
 
 export function getClientIp(reqHeaders: Headers): string {
+  // Verify shared secret when fronted by our Cloudflare Pages /api/* proxy function.
+  const proxySecret = process.env.PROXY_SHARED_SECRET?.trim()
+  if (proxySecret) {
+    const providedSecret = reqHeaders.get('x-bb-proxy-secret')?.trim() || ''
+    if (providedSecret && safeCompareStrings(providedSecret, proxySecret)) {
+      const proxiedIp = sanitizeIpToken(reqHeaders.get('x-bb-client-ip'))
+      if (proxiedIp) return proxiedIp
+    }
+  }
   // Trust forwarding headers only from explicitly configured proxy infrastructure.
   if (process.env.CLOUDFLARE_PROXY_ENABLED === 'true') {
     const cfIp = sanitizeIpToken(reqHeaders.get('cf-connecting-ip'))

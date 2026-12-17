@@ -50,6 +50,15 @@ export function isAllowedOrigin(
     if (origin === 'null' || allowedHosts.size === 0) return false
     try {
       const parsed = new URL(origin)
+      const isLocalOrigin =
+        parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'
+      const isLocalHost =
+        host === 'localhost' || Boolean(host?.startsWith('localhost:')) ||
+        host === '127.0.0.1' || Boolean(host?.startsWith('127.0.0.1:'))
+      // Local development: Next dev runs on localhost:3000 while the API runs on localhost:4000.
+      if (process.env.NODE_ENV !== 'production' && isLocalOrigin && isLocalHost) {
+        return true
+      }
       if (!allowedHosts.has(parsed.host.toLowerCase())) return false
       const proto = req.headers.get('x-forwarded-proto')?.toLowerCase()
       const isLocalhost = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'

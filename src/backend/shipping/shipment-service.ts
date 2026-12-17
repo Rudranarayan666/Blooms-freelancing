@@ -472,21 +472,38 @@ export async function processShiprocketWebhook(params: {
 
   await connectToDatabase()
 
+  // Atomic deduplication gate with reclaim of failed or stale (>5m) processing events.
+  const staleProcessingCutoff = new Date(Date.now() - 5 * 60 * 1000)
   try {
     await WebhookEventModel.create({
       provider: 'shiprocket',
       eventId,
       eventType: currentStatus || 'tracking_update',
       signatureValid: true,
-      status: 'processed',
+      status: 'processing',
+      processedAt: new Date(),
       payload,
     })
   } catch (err: unknown) {
     const code = (err as { code?: number } | null)?.code
     if (code === 11000) {
-      return { duplicate: true, handled: false }
+      const reclaimed = await WebhookEventModel.findOneAndUpdate(
+        {
+          provider: 'shiprocket',
+          eventId,
+          $or: [
+            { status: 'failed' },
+            { status: 'processing', processedAt: { $lt: staleProcessingCutoff } },
+          ],
+        },
+        { $set: { status: 'processing', error: '', processedAt: new Date() } },
+      ).lean()
+      if (!reclaimed) {
+        return { duplicate: true, handled: false }
+      }
+    } else {
+      throw err
     }
-    throw err
   }
 
   const shipment = await ShipmentModel.findOne(
@@ -495,7 +512,7 @@ export async function processShiprocketWebhook(params: {
   if (!shipment) {
     await WebhookEventModel.updateOne(
       { provider: 'shiprocket', eventId },
-      { $set: { status: 'ignored', error: 'Matching shipment not found' } },
+      { $set: { status: 'ignored', processedAt: new Date(), error: 'Matching shipment not found' } },
     )
     return { duplicate: false, handled: false }
   }
@@ -538,6 +555,11 @@ export async function processShiprocketWebhook(params: {
     }
     await order.save()
   }
+
+  await WebhookEventModel.updateOne(
+    { provider: 'shiprocket', eventId },
+    { $set: { status: 'processed', processedAt: new Date(), error: '' } },
+  ).catch(() => null)
 
   return { duplicate: false, handled: true, status: mapped.shipmentStatus }
 }
