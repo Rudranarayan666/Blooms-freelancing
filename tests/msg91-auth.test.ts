@@ -25,6 +25,7 @@ import {
   verifyPendingGoogleLinkToken,
 } from '../src/backend/auth/google-oidc'
 import {
+  resolveGoogleSignInIdentity,
   resolveReturningGoogleUser,
   resolveVerifiedPhoneIdentity,
 } from '../src/backend/auth/customer-identity'
@@ -56,6 +57,7 @@ function matchesFilterValue(docVal: unknown, cond: unknown): boolean {
   if (cond && typeof cond === 'object' && !Array.isArray(cond) && !(cond instanceof Date)) {
     const obj = cond as AnyRecord
     if ('$in' in obj && Array.isArray(obj.$in)) return obj.$in.includes(docVal)
+    if ('$ne' in obj) return docVal !== obj.$ne
     if ('$exists' in obj) return obj.$exists ? docVal !== undefined : docVal === undefined
     if ('$lt' in obj) return Number(docVal ?? 0) < Number(obj.$lt)
     if ('$gt' in obj) {
@@ -390,7 +392,7 @@ function installInMemoryAuthDbStub() {
   }
   ;(UserModel as unknown as AnyRecord).updateOne = async (
     filter: AnyRecord,
-    update: { $set?: AnyRecord; $inc?: { tokenVersion?: number; sessionVersion?: number } },
+    update: { $set?: AnyRecord; $unset?: AnyRecord; $inc?: { tokenVersion?: number; sessionVersion?: number } },
   ) => {
     let target: AnyRecord | undefined
     for (const u of users.values()) {
@@ -401,6 +403,9 @@ function installInMemoryAuthDbStub() {
     }
     if (!target) return { matchedCount: 0, modifiedCount: 0 }
     if (update.$set) Object.assign(target, update.$set)
+    if (update.$unset) {
+      for (const k of Object.keys(update.$unset)) delete target[k]
+    }
     if (update.$inc?.tokenVersion) {
       target.tokenVersion = Number(target.tokenVersion ?? 1) + update.$inc.tokenVersion
     }
@@ -961,13 +966,23 @@ test('Checkout/Razorpay block unverified phone and incomplete profile; name-only
       'customer',
     )
 
-    // 1. Forged/unverified token with phoneVerified=false is rejected completely (401 Unauthorized)
+    // 1. Google-first session (phoneVerified=false in DB and/or token) can access account,
+    // but checkout & Razorpay routes enforce 403 PHONE_NOT_VERIFIED
+    await UserModel.updateOne({ uid }, { $set: { phoneVerified: false, isProfileComplete: true } })
     const unverifiedCookie = encodeSignedToken(
       'customer',
-      { uid, phone, phoneVerified: false, isProfileComplete: false, sessionVersion: 1, tokenVersion: 1 },
+      { uid, phone: null, phoneVerified: false, isProfileComplete: true, sessionVersion: 1, tokenVersion: 1 },
       3600,
       secret,
     )
+    const unvSession = await getCustomerSession(
+      new Request('https://bloomblossom.in/api/customer/profile', {
+        headers: { cookie: `${CUSTOMER_COOKIE_NAME}=${encodeURIComponent(unverifiedCookie)}` },
+      }),
+    )
+    assert.equal(unvSession?.uid, uid)
+    assert.equal(unvSession?.phoneVerified, false)
+
     const chkUnv = await checkoutPost(
       new Request('https://bloomblossom.in/api/checkout', {
         method: 'POST',
@@ -980,13 +995,14 @@ test('Checkout/Razorpay block unverified phone and incomplete profile; name-only
         body: '{}',
       }),
     )
-    assert.equal(chkUnv.status, 401)
+    assert.equal(chkUnv.status, 403)
+    assert.equal((await chkUnv.json()).code, 'PHONE_NOT_VERIFIED')
 
-    // And if DB user itself has phoneVerified=false, session is rejected at getCustomerSession
-    await UserModel.updateOne({ uid }, { $set: { phoneVerified: false } })
+    // And even if an older token claims phoneVerified=true while DB has phoneVerified=false,
+    // DB remains authoritative and blocks checkout with 403 PHONE_NOT_VERIFIED
     const validClaimsUnverifiedDb = encodeSignedToken(
       'customer',
-      { uid, phone, phoneVerified: true, isProfileComplete: false, sessionVersion: 1, tokenVersion: 1 },
+      { uid, phone, phoneVerified: true, isProfileComplete: true, sessionVersion: 1, tokenVersion: 1 },
       3600,
       secret,
     )
@@ -1002,8 +1018,9 @@ test('Checkout/Razorpay block unverified phone and incomplete profile; name-only
         body: '{}',
       }),
     )
-    assert.equal(chkDbUnv.status, 401)
-    await UserModel.updateOne({ uid }, { $set: { phoneVerified: true } })
+    assert.equal(chkDbUnv.status, 403)
+    assert.equal((await chkDbUnv.json()).code, 'PHONE_NOT_VERIFIED')
+    await UserModel.updateOne({ uid }, { $set: { phoneVerified: true, isProfileComplete: false } })
 
     // 2. Phone-verified but incomplete profile blocked on checkout, order, verify
     const incompleteCookie = encodeSignedToken(
@@ -1453,6 +1470,164 @@ test('Google callback route sets no bb_customer session for unknown Google user 
     ;(process.env as AnyRecord).NODE_ENV = prevErr
     if (prevApp === undefined) delete process.env.NEXT_PUBLIC_APP_URL
     else process.env.NEXT_PUBLIC_APP_URL = prevApp
+    stub.restore()
+  }
+})
+
+test('Google-first signup logs in immediately, enforces one-time OTP before checkout, merges safely, and enforces OTP on phone change', async () => {
+  const stub = installInMemoryAuthDbStub()
+  const prevFetch = globalThis.fetch
+  const prevKey = process.env.MSG91_AUTH_KEY
+  const prevTpl = process.env.MSG91_TEMPLATE_ID
+  const prevSender = process.env.MSG91_SENDER_ID
+
+  process.env.MSG91_AUTH_KEY = 'msg91_test_google_first'
+  process.env.MSG91_TEMPLATE_ID = 'tmpl_google_first'
+  process.env.MSG91_SENDER_ID = 'BLMBLS'
+
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ type: 'success', request_id: 'req_gf_1' }), { status: 200 })) as typeof fetch
+
+  try {
+    // 1. New customer signs in via Google directly without phone OTP upfront
+    const gUser1 = await resolveGoogleSignInIdentity({
+      googleSub: 'g_first_sub_1',
+      googleEmail: 'meera.google@gmail.com',
+      googleName: 'Meera Kapoor',
+      ip: '198.51.100.60',
+    })
+    assert.equal(gUser1.isNewUser, true)
+    assert.equal(gUser1.phoneVerified, false)
+    assert.equal(gUser1.phone, '')
+    assert.equal(gUser1.email, 'meera.google@gmail.com')
+    assert.equal(gUser1.isProfileComplete, true)
+
+    // Returning Google sign-in before verifying phone stays on same UID without asking OTP
+    const gUser1Repeat = await resolveGoogleSignInIdentity({
+      googleSub: 'g_first_sub_1',
+      googleEmail: 'meera.google@gmail.com',
+      googleName: 'Meera Kapoor',
+      ip: '198.51.100.61',
+    })
+    assert.equal(gUser1Repeat.isNewUser, false)
+    assert.equal(gUser1Repeat.uid, gUser1.uid)
+    assert.equal(gUser1Repeat.phoneVerified, false)
+
+    // 2. Session allows /account/profile access, but checkout & Razorpay block with 403 PHONE_NOT_VERIFIED
+    const unverifiedTok = await createCustomerSession({
+      uid: gUser1.uid,
+      phone: null,
+      email: gUser1.email,
+      name: gUser1.name,
+      phoneVerified: false,
+      isProfileComplete: true,
+      sessionVersion: 1,
+      tokenVersion: 1,
+    })
+    const chkBlocked = await checkoutPost(
+      new Request('https://bloomblossom.in/api/checkout', {
+        method: 'POST',
+        headers: {
+          host: 'bloomblossom.in',
+          origin: 'https://bloomblossom.in',
+          'Content-Type': 'application/json',
+          cookie: `${CUSTOMER_COOKIE_NAME}=${encodeURIComponent(unverifiedTok)}`,
+        },
+        body: '{}',
+      }),
+    )
+    assert.equal(chkBlocked.status, 403)
+    assert.equal((await chkBlocked.json()).code, 'PHONE_NOT_VERIFIED')
+
+    // 3. One-time OTP verification while logged in verifies & attaches +919870004444 to gUser1.uid
+    const otpProv = new Msg91OtpProvider()
+    await otpProv.sendOtp({ e164Phone: '+919870004444', ip: '198.51.100.62' })
+    const otpVerifyRes = await otpVerifyPost(
+      new Request('https://bloomblossom.in/api/auth/otp/verify', {
+        method: 'POST',
+        headers: {
+          host: 'bloomblossom.in',
+          origin: 'https://bloomblossom.in',
+          'Content-Type': 'application/json',
+          cookie: `${CUSTOMER_COOKIE_NAME}=${encodeURIComponent(unverifiedTok)}`,
+        },
+        body: JSON.stringify({ phone: '+919870004444', otp: '123456' }),
+      }),
+    )
+    assert.equal(otpVerifyRes.status, 200)
+    const verifyBody = await otpVerifyRes.json()
+    assert.equal(verifyBody.user.uid, gUser1.uid)
+    assert.equal(verifyBody.user.phone, '+919870004444')
+    assert.equal(verifyBody.phoneVerified, true)
+
+    // Subsequent returning Google sign-in stays verified (no OTP required again!)
+    const gUser1AfterOtp = await resolveGoogleSignInIdentity({
+      googleSub: 'g_first_sub_1',
+      googleEmail: 'meera.google@gmail.com',
+      ip: '198.51.100.63',
+    })
+    assert.equal(gUser1AfterOtp.uid, gUser1.uid)
+    assert.equal(gUser1AfterOtp.phoneVerified, true)
+    assert.equal(gUser1AfterOtp.phone, '+919870004444')
+
+    // 4. Existing phone-only user + unverified Google shell merge onto canonical phone UID cleanly
+    await UserModel.create({
+      uid: 'usr_existing_phone_55',
+      phone: '+919870005555',
+      phoneKey: hashIndianPhone('+919870005555'),
+      phoneVerified: true,
+      name: 'Existing Phone Buyer',
+      firstName: 'Existing',
+      isProfileComplete: true,
+      status: 'active',
+      sessionVersion: 1,
+      tokenVersion: 1,
+    })
+    const shellGoogle = await resolveGoogleSignInIdentity({
+      googleSub: 'g_shell_sub_2',
+      googleEmail: 'shell@gmail.com',
+      googleName: 'Shell Buyer',
+      ip: '198.51.100.64',
+    })
+    assert.equal(shellGoogle.phoneVerified, false)
+    const mergedIdentity = await resolveVerifiedPhoneIdentity({
+      e164Phone: '+919870005555',
+      signedInUid: shellGoogle.uid,
+      ip: '198.51.100.65',
+    })
+    assert.equal(mergedIdentity.uid, 'usr_existing_phone_55')
+    assert.equal(mergedIdentity.phoneVerified, true)
+    assert.equal(stub.users.get('usr_existing_phone_55')?.googleSub, 'g_shell_sub_2')
+    assert.equal(stub.users.get(shellGoogle.uid)?.status, 'deleted')
+    assert.equal(stub.users.get(shellGoogle.uid)?.googleSub, undefined)
+
+    // 5. Verified customer changing mobile number: rejects if number owned by another UID (409 PHONE_IN_USE), succeeds if unclaimed
+    await assert.rejects(
+      () =>
+        resolveVerifiedPhoneIdentity({
+          e164Phone: '+919870005555',
+          signedInUid: gUser1.uid,
+          ip: '198.51.100.66',
+        }),
+      (e: Error & { code?: string; status?: number }) =>
+        e.code === 'PHONE_IN_USE' && e.status === 409,
+    )
+    const changedIdentity = await resolveVerifiedPhoneIdentity({
+      e164Phone: '+919870006666',
+      signedInUid: gUser1.uid,
+      ip: '198.51.100.67',
+    })
+    assert.equal(changedIdentity.uid, gUser1.uid)
+    assert.equal(changedIdentity.phone, '+919870006666')
+    assert.equal(changedIdentity.phoneVerified, true)
+  } finally {
+    globalThis.fetch = prevFetch
+    if (prevKey === undefined) delete process.env.MSG91_AUTH_KEY
+    else process.env.MSG91_AUTH_KEY = prevKey
+    if (prevTpl === undefined) delete process.env.MSG91_TEMPLATE_ID
+    else process.env.MSG91_TEMPLATE_ID = prevTpl
+    if (prevSender === undefined) delete process.env.MSG91_SENDER_ID
+    else process.env.MSG91_SENDER_ID = prevSender
     stub.restore()
   }
 })
