@@ -44,33 +44,38 @@ export async function authenticateAdminCredentials(
 ): Promise<{ ok: true; adminRole: AdminRole; adminId: string; displayName: string } | { ok: false }> {
   if (!password) return { ok: false }
   const username = usernameInput?.trim().toLowerCase() || ''
+  const configuredOwnerUser = process.env.ADMIN_USERNAME?.trim().toLowerCase() || ''
+  const isConfiguredOwner =
+    !username || username === 'owner' || (Boolean(configuredOwnerUser) && username === configuredOwnerUser)
 
-  if (username && username !== 'owner' && isDbEnabled()) {
+  if (username && !isConfiguredOwner && isDbEnabled()) {
     try {
       await connectToDatabase()
-      const account = await AdminUserModel.findOne({ username, active: true })
-        .select('username displayName role passwordHash')
+      const account = await AdminUserModel.findOne({ username })
+        .select('active username displayName role passwordHash')
         .lean()
-      if (account && bcrypt.compareSync(password, account.passwordHash)) {
-        await AdminUserModel.updateOne(
-          { _id: account._id },
-          { $set: { lastLoginAt: new Date() } },
-        ).catch(() => null)
-        return {
-          ok: true,
-          adminRole: (account.role as AdminRole) || 'staff',
-          adminId: account.username,
-          displayName: account.displayName || account.username,
+      if (account) {
+        if (account.active && bcrypt.compareSync(password, account.passwordHash)) {
+          await AdminUserModel.updateOne(
+            { _id: account._id },
+            { $set: { lastLoginAt: new Date() } },
+          ).catch(() => null)
+          return {
+            ok: true,
+            adminRole: (account.role as AdminRole) || 'staff',
+            adminId: account.username,
+            displayName: account.displayName || account.username,
+          }
         }
+        return { ok: false }
       }
-      return { ok: false }
     } catch (error) {
       console.error('[auth] admin user lookup failed:', error)
       return { ok: false }
     }
   }
 
-  if (username && username !== 'owner') {
+  if (!isConfiguredOwner && username !== 'admin') {
     return { ok: false }
   }
 
