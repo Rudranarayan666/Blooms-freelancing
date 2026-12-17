@@ -4,7 +4,7 @@ Coordination contract between the **Standalone Render Backend (`src/server/route
 
 ## Conventions
 
-- **Base URL:** `NEXT_PUBLIC_API_BASE_URL` (e.g., `https://api.bloomblossom.in`, or relative `/api/...` when same-origin)
+- **Base URL:** same-origin `/api/...` in the default single-domain setup (Cloudflare Pages Function proxies to Render via `BACKEND_ORIGIN`). Optional split-domain: set `NEXT_PUBLIC_API_BASE_URL=https://api.bloomblossom.in` on Cloudflare Pages.
 - **Content-Type:** `application/json` (except `POST /api/upload` which also supports `multipart/form-data`, and webhooks which verify raw request text)
 - **Credentials & CORS:** All frontend requests pass `credentials: 'include'`. Render returns `Access-Control-Allow-Origin: <allowlisted origin>` + `Access-Control-Allow-Credentials: true` + `Vary: Origin`.
 - **Authentication:**

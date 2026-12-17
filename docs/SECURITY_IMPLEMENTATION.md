@@ -1,15 +1,17 @@
 # Bloom Blossom — Security Implementation Reference (`docs/SECURITY_IMPLEMENTATION.md`)
 
+> **Updated for the standalone backend.** Authentication now uses MSG91 Phone OTP + Google OIDC (PKCE) in `src/backend/auth/otp-provider.ts`, `google-oidc.ts` and `src/backend/routes/auth.ts`. Admin login is `POST /api/admin/login` (`src/backend/routes/admin.ts`). See `docs/API_CONTRACTS.md` and `docs/FINAL_PROJECT_AUDIT.md`.
+
 ## 1. Authentication & Session Lifecycle
-- **Customer Auth (`src/app/api/auth/verify/route.ts`, `src/backend/auth/firebase-admin.ts`, `src/backend/auth/customer-auth.ts`)**:
-  - Verifies Firebase Phone OTP ID tokens via `getAuth(app).verifyIdToken(idToken, true)` (enforcing upstream revocation).
-  - Enforces single-use Firebase token replay protection (`RevokedTokenModel` key `fb:<sha256>`).
+- **Customer Auth (`src/backend/routes/auth.ts`, `src/backend/auth/customer-auth.ts`, `src/backend/auth/otp-provider.ts`, `src/backend/auth/google-oidc.ts`)**:
+  - Verifies MSG91 OTP challenges (hashed code, expiry, atomic attempt lockout, single-use) and Google OIDC ID tokens (PKCE, state, nonce, JOSE signature check).
+  - Enforces single-use replay protection for Turnstile tokens and challenges in `RevokedTokenModel`.
   - Binds customer identity (`uid`, verified `phone`) into `bb_customer` HMAC-SHA256 `HttpOnly`, `SameSite=Lax`, `Secure` (prod) cookie with `14`-day lifetime, mandatory `jti`, and domain-derived secret (`CUSTOMER_SESSION_SECRET` or `deriveDomainSecret(SESSION_SECRET)`).
   - `getCustomerSession()` fails closed in production if DB is disabled/unreachable, rejects revoked `jti`, rejects `RevokedSubjectModel` deleted/migrated tombstones, rejects blocked users (`isBlocked`), and checks `tokenVersion`.
-- **Admin Auth (`src/app/admin/actions.ts`, `src/backend/auth/admin-auth.ts`, `src/backend/auth/admin-token.ts`)**:
-  - Uses `bcryptjs.compareSync` against `ADMIN_PASSWORD_HASH`; fails closed when hash unset.
+- **Admin Auth (`src/backend/routes/admin.ts`, `src/backend/auth/admin-auth.ts`, `src/backend/auth/admin-token.ts`)**:
+  - Uses `bcryptjs.compareSync` against `ADMIN_PASSWORD_HASH` and RBAC accounts in `AdminUserModel` (`owner` / `admin` / `staff`); fails closed when the hash is unset.
   - Enforces pre-hash dual distributed IP windows (`5 req / 5 min`, `12 req / 30 min`).
-  - Rotates admin sessions on re-login (revoking previous `jti`), sets `bb_admin` (`HttpOnly`, `SameSite=Strict`, `Secure` prod, `8h` TTL), and checks `RevokedTokenModel` via `isAuthenticated()` across all admin pages, Server Actions, and `/api/upload`.
+  - Rotates admin sessions on re-login (revoking previous `jti`), sets `bb_admin` (`HttpOnly`, `SameSite=Strict`, `Secure` prod, `8h` TTL), and checks `RevokedTokenModel` via `getAdminSession()` / `requireAdmin()` across all admin API routes and `/api/upload`.
 
 ## 2. CSRF, Rate Limiting, Input & Bot Defense
 - **Origin Guard (`src/backend/security/request-guards.ts`)**:
@@ -32,6 +34,6 @@
   - Requires `dispatchApproved` and `paymentStatus === 'paid'`; uses atomic `dispatchInProgress` lock to prevent duplicate AWB creation; enforces monotonic forward carrier transitions and fail-closed `x-api-key` webhook validation.
 
 ## 4. Media, Database & Security Headers
-- **Media (`src/backend/media/cloudinary.ts`, `src/app/api/upload/route.ts`)**: Magic-byte validation (JPG/PNG/WebP), 5MB limit, bounded streaming multipart parser (8MB), image header dimension caps (`8000px` / `40MP`), review upload folder isolation (`bloom-blossom/reviews/`), sibling image ref-checks on product delete.
-- **Headers (`next.config.mjs`)**: CSP (`object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`, optional `CSP_REPORT_ONLY=true`), `HSTS` in prod, `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `no-store`/`noindex` on `/admin`, `/account`, `/checkout`, and private APIs.
+- **Media (`src/backend/media/cloudinary.ts`, `src/backend/routes/commerce.ts`)**: Magic-byte validation (JPG/PNG/WebP), 5MB limit, bounded streaming multipart parser (8MB), image header dimension caps (`8000px` / `40MP`), review upload folder isolation (`bloom-blossom/reviews/`), sibling image ref-checks on product delete.
+- **Headers (`public/_headers` via `scripts/sync-cloudflare-headers.mjs`, `src/server/router.ts`)**: CSP (`object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'self'`), HSTS, `X-Frame-Options`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `no-store`/`noindex` on `/admin`, `/account`, `/checkout`, and private APIs.
 - **Database (`src/backend/database/*`)**: `maxPoolSize: 15`, startup unique index enforcement (`indexes.ts`), TTL cleanup on `RateLimit`, `RevokedToken`, `RevokedSubject`, `WebhookEvent` (90d), `Cart` (90d), `AdminAuditLog` (180d), plus full PII scrub & session tombstone on account deletion.

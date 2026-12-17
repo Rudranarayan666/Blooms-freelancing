@@ -1,5 +1,7 @@
 # Bloom Blossom — Master Project & Architecture Audit
 
+> **Historical baseline (pre-split).** This audit shows the state before Stages 3–10 and the Cloudflare Pages + Render split. File paths such as `src/app/api/*` and Firebase Admin refer to removed code. For current state, see `docs/FINAL_PROJECT_AUDIT.md` and `docs/architecture.md`.
+
 **Repository:** `https://github.com/Rudranarayan666/Blooms-freelancing`  
 **Workspace Path:** `Blooms-freelancing/` (`main` branch baseline `caa66f2`)  
 **Audit Method:** Direct code inspection, test execution (`npm test`, `tsc`, `eslint`), dependency audit (`npm audit --json`), and headless Edge baseline capture.

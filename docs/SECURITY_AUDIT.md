@@ -1,5 +1,7 @@
 # Bloom Blossom — Security Audit (`docs/SECURITY_AUDIT.md`)
 
+> **Historical baseline (pre-split).** All findings below were fixed. Old file paths (`src/app/api/*`, Firebase Admin, Server Actions) no longer exist in the current standalone backend (`src/server/`, `src/backend/`). Current auth uses MSG91 OTP + Google OIDC. See `docs/FINAL_PROJECT_AUDIT.md`.
+
 **Baseline Audited:** Commit `9cf1866` (`main` / `feature/commerce-backend`)  
 **Stack:** Next.js 16.4.6 (App Router), MongoDB Atlas + Mongoose 9, Firebase Phone OTP + Firebase Admin, Cloudinary, Razorpay, Shiprocket, Vercel.
 
@@ -38,6 +40,5 @@
 
 ---
 
-### Dependency Scan (`npm audit --json`)
-- **0 Critical**, **0 Moderate**, **0 Low** vulnerabilities.
-- **4 High** transitive advisories in `@grpc/grpc-js <1.13.6` (`GHSA-m9gg-hp2v-232j`, `GHSA-f596-whhp-79r4`) pulled indirectly via `firebase@12.16.0 -> @firebase/firestore` (Firestore is not used at runtime; upgrade to `firebase@13.5.0` scheduled manually due to semver-major client API review).
+### Dependency Scan (`npm audit --omit=dev`)
+- **0 vulnerabilities** (17 December 2026). The legacy `firebase` dependency was removed after the MSG91 + Google OIDC migration.
