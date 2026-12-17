@@ -1,9 +1,9 @@
-import 'server-only'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { OrderModel, ProductModel, UserModel } from '@/backend/database/models'
 import { AppError } from '@/backend/http/api-response'
+import { logAuthEvent } from '@/backend/auth/auth-audit'
 import { toProduct } from '@/backend/catalog/catalog-service'
 import { getOrderByNumberForCustomer, getOrdersByCustomer, getSavedAddresses } from '@/backend/orders/order-service'
 import type { BrowsingHistoryEntry, CustomerProfile, SavedAddress } from '@/shared/types/commerce'
@@ -58,9 +58,98 @@ export async function getCustomerProfile(
     email: doc.email ?? '',
     addresses,
     browsingHistory,
-    isBlocked: Boolean(doc.isBlocked),
+    isProfileComplete: Boolean(doc.isProfileComplete || (resolvedFirst && addresses.length > 0)),
+    status: (doc.status as 'active' | 'blocked' | 'deleted') || (doc.isBlocked ? 'blocked' : 'active'),
+    isBlocked: Boolean(doc.isBlocked || doc.status === 'blocked'),
+    ...(doc.lastLoginAt ? { lastLoginAt: new Date(doc.lastLoginAt).toISOString() } : {}),
     ...(doc.createdAt ? { createdAt: new Date(doc.createdAt).toISOString() } : {}),
   }
+}
+
+export async function completeCustomerProfile(
+  uid: string,
+  phone: string | null,
+  input: {
+    firstName: string
+    lastName?: string
+    email?: string
+    address?: {
+      label?: string
+      address: string
+      addressLine2?: string
+      landmark?: string
+      city: string
+      state?: string
+      pincode: string
+      deliveryInstructions?: string
+    }
+  },
+): Promise<CustomerProfile> {
+  requireDb()
+  await connectToDatabase()
+
+  const first = input.firstName.trim()
+  const last = (input.lastName || '').trim()
+  const fullName = [first, last].filter(Boolean).join(' ').trim()
+  const existing = await UserModel.findOne({ uid }).select('addresses isBlocked status')
+  if (!existing || existing.isBlocked || existing.status === 'blocked' || existing.status === 'deleted') {
+    throw new AppError('Account not found or restricted.', 404, 'ACCOUNT_NOT_FOUND')
+  }
+
+  let nextAddresses: Array<Record<string, unknown>> | null = null
+  if (input.address) {
+    const nextAddress = {
+      label: (input.address.label || 'Home').trim().slice(0, 40),
+      recipientName: fullName.slice(0, 100),
+      recipientPhone: (phone || '').trim().slice(0, 20),
+      address: input.address.address.trim().slice(0, 400),
+      addressLine2: (input.address.addressLine2 || '').trim().slice(0, 200),
+      landmark: (input.address.landmark || '').trim().slice(0, 160),
+      city: input.address.city.trim().slice(0, 80),
+      state: (input.address.state || '').trim().slice(0, 80),
+      pincode: input.address.pincode.trim(),
+      deliveryInstructions: (input.address.deliveryInstructions || '').trim().slice(0, 300),
+      isDefault: true,
+    }
+
+    nextAddresses = [
+      nextAddress,
+      ...(existing.addresses ?? []).slice(0, 4).map((a) => ({
+        label: a.label || 'Delivery Address',
+        recipientName: a.recipientName || fullName,
+        recipientPhone: a.recipientPhone || phone || '',
+        address: a.address,
+        addressLine2: a.addressLine2 || '',
+        landmark: a.landmark || '',
+        city: a.city,
+        state: a.state || '',
+        pincode: a.pincode,
+        deliveryInstructions: a.deliveryInstructions || '',
+        isDefault: false,
+      })),
+    ]
+  }
+
+  await UserModel.updateOne(
+    { uid },
+    {
+      $set: {
+        firstName: first,
+        lastName: last,
+        name: fullName,
+        ...(input.email !== undefined ? { email: input.email.trim() } : {}),
+        ...(nextAddresses ? { addresses: nextAddresses } : {}),
+        isProfileComplete: Boolean(first),
+      },
+    },
+  )
+
+  await logAuthEvent({
+    event: 'profile_completed',
+    uid,
+  })
+
+  return getCustomerProfile(uid, phone)
 }
 
 export async function updateCustomerProfile(

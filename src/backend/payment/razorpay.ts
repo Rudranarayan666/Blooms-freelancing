@@ -1,4 +1,3 @@
-import 'server-only'
 import { createHmac } from 'crypto'
 import { isRazorpayEnabled, isRazorpayWebhookEnabled } from '@/backend/config/env'
 import { safeCompareStrings } from '@/backend/security/hmac-token'

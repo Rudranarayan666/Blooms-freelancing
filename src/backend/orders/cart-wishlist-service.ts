@@ -1,4 +1,3 @@
-import 'server-only'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'

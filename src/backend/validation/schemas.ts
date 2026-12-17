@@ -1,4 +1,3 @@
-import 'server-only'
 import { z } from 'zod'
 import { ORDER_STATUSES } from '@/shared/types/order'
 import { isAllowedReviewCloudinaryUrl, validateDataUrlImage } from '@/backend/media/cloudinary'
@@ -46,8 +45,48 @@ export function isSafeExternalHttpsUrl(value: string | null | undefined): boolea
   }
 }
 
-export const authVerifySchema = z.object({
-  idToken: z.string().trim().min(10).max(4096),
+export const otpSendSchema = z.object({
+  phone: z.string().trim().min(10, 'Enter a valid 10-digit Indian mobile number').max(16),
+  turnstileToken: z.string().trim().max(2048).optional(),
+  consentAccepted: z.boolean().optional(),
+})
+
+export const otpResendSchema = z.object({
+  phone: z.string().trim().min(10, 'Enter a valid 10-digit Indian mobile number').max(16),
+  channel: z.enum(['sms', 'voice']).optional().default('sms'),
+  turnstileToken: z.string().trim().max(2048).optional(),
+})
+
+export const otpVerifySchema = z.object({
+  phone: z.string().trim().min(10, 'Enter a valid 10-digit Indian mobile number').max(16),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP'),
+})
+
+export const completeProfileSchema = z.object({
+  firstName: z.string().trim().min(1, 'First name is required').max(60),
+  lastName: z.string().trim().max(60).optional().default(''),
+  email: z
+    .string()
+    .trim()
+    .email('Enter a valid email address')
+    .max(160)
+    .optional()
+    .or(z.literal('')),
+  address: z
+    .object({
+      label: z.string().trim().min(1).max(40).optional().default('Home'),
+      address: z.string().trim().min(5, 'Full delivery address is required').max(400),
+      addressLine2: z.string().trim().max(200).optional().default(''),
+      landmark: z.string().trim().max(160).optional().default(''),
+      city: z.string().trim().min(2, 'City is required').max(80),
+      state: z.string().trim().max(80).optional().default('Maharashtra'),
+      pincode: z.string().trim().regex(/^\d{6}$/, 'Enter a valid 6-digit pincode'),
+      deliveryInstructions: z.string().trim().max(300).optional().default(''),
+    })
+    .optional(),
 })
 
 export const checkoutItemInputSchema = z.object({

@@ -1,5 +1,9 @@
-import 'dotenv/config'
+import dotenv from 'dotenv'
+import path from 'node:path'
 import { seedDatabase } from '../src/backend/database/seed/seed-service'
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env.local') })
+dotenv.config({ path: path.resolve(process.cwd(), '.env') })
 
 async function main() {
   try {

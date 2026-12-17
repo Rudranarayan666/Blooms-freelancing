@@ -1,4 +1,3 @@
-import 'server-only'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { HamperConfigModel, ProductModel } from '@/backend/database/models'

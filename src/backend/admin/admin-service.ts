@@ -1,4 +1,3 @@
-import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { CategoryModel, PaymentModel, ProductModel, ShipmentModel, SiteContentModel } from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'

@@ -1,4 +1,3 @@
-import 'server-only'
 import mongoose from 'mongoose'
 import { isDbEnabled } from '@/backend/config/env'
 import { whatsappLink } from '@/shared/config/site'

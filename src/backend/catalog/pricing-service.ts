@@ -1,6 +1,4 @@
-import 'server-only'
-import { cache } from 'react'
-import { unstable_cache } from 'next/cache'
+import { cachedFetch } from '@/backend/cache/ttl-cache'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { CouponModel, OrderModel, SiteSettingsModel } from '@/backend/database/models'
@@ -10,17 +8,19 @@ import { DEFAULT_SITE_SETTINGS, type SiteSettings } from '@/shared/types/commerc
 
 export const SETTINGS_CACHE_TAG = 'site-settings'
 
-const fetchCachedSettings = unstable_cache(
-  async (): Promise<SiteSettings> => {
-    await connectToDatabase()
-    const doc = await SiteSettingsModel.findOne({ key: 'default' })
-      .select('-_id -__v -key -createdAt -updatedAt')
-      .lean<Partial<SiteSettings>>()
-    return normalizeSiteSettings(doc)
-  },
-  ['site-settings-v2'],
-  { tags: [SETTINGS_CACHE_TAG], revalidate: 60 },
-)
+const fetchCachedSettings = () =>
+  cachedFetch(
+    'site-settings-v2',
+    60,
+    [SETTINGS_CACHE_TAG],
+    async (): Promise<SiteSettings> => {
+      await connectToDatabase()
+      const doc = await SiteSettingsModel.findOne({ key: 'default' })
+        .select('-_id -__v -key -createdAt -updatedAt')
+        .lean<Partial<SiteSettings>>()
+      return normalizeSiteSettings(doc)
+    },
+  )
 
 function normalizeSiteSettings(doc?: Partial<SiteSettings> | null): SiteSettings {
   if (!doc) return DEFAULT_SITE_SETTINGS
@@ -64,7 +64,7 @@ export function assertStoreAcceptsNewOrders(settings: SiteSettings) {
   }
 }
 
-export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
+export async function getSiteSettings(): Promise<SiteSettings> {
   if (!isDbEnabled()) return DEFAULT_SITE_SETTINGS
   try {
     return await fetchCachedSettings()
@@ -72,7 +72,7 @@ export const getSiteSettings = cache(async (): Promise<SiteSettings> => {
     console.warn('[settings] getSiteSettings fallback to defaults:', error)
     return DEFAULT_SITE_SETTINGS
   }
-})
+}
 
 export async function getLiveSiteSettings(): Promise<SiteSettings> {
   if (!isDbEnabled()) return DEFAULT_SITE_SETTINGS

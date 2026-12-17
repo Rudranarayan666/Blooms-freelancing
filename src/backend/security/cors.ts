@@ -1,5 +1,3 @@
-import { NextResponse } from 'next/server'
-
 function parseOrigin(raw: string | undefined): string | null {
   const trimmed = raw?.trim()
   if (!trimmed) return null
@@ -81,36 +79,45 @@ export function resolveAllowedCorsOrigin(req: Request): string | null {
 
 export function applyCorsHeaders<T extends Response>(res: T, req: Request): T {
   const allowedOrigin = resolveAllowedCorsOrigin(req)
-  const existingVary = res.headers.get('Vary')
+  const headers = new Headers(res.headers)
+  const existingVary = headers.get('Vary')
   if (!existingVary) {
-    res.headers.set('Vary', 'Origin')
+    headers.set('Vary', 'Origin')
   } else if (!existingVary.toLowerCase().includes('origin')) {
-    res.headers.set('Vary', `${existingVary}, Origin`)
+    headers.set('Vary', `${existingVary}, Origin`)
   }
 
   if (allowedOrigin) {
-    res.headers.set('Access-Control-Allow-Origin', allowedOrigin)
-    res.headers.set('Access-Control-Allow-Credentials', 'true')
-    res.headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
-    res.headers.set(
+    headers.set('Access-Control-Allow-Origin', allowedOrigin)
+    headers.set('Access-Control-Allow-Credentials', 'true')
+    headers.set('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS')
+    headers.set(
       'Access-Control-Allow-Headers',
       'Content-Type, Authorization, X-CSRF-Token, X-Requested-With',
     )
-    res.headers.set('Access-Control-Max-Age', '600')
+    headers.set('Access-Control-Max-Age', '600')
   }
 
-  return res
+  return new Response(res.body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers,
+  }) as T
 }
 
-export function handleCorsPreflight(req: Request): NextResponse {
-  const origin = req.headers.get('origin')
-  const allowedOrigin = resolveAllowedCorsOrigin(req)
-  if (origin && !allowedOrigin) {
-    return NextResponse.json(
-      { error: 'CORS origin denied' },
-      { status: 403, headers: { Vary: 'Origin' } },
+export function handleCorsPreflight(req: Request): Response {
+  const originHeader = req.headers.get('origin')?.trim()
+  const allowed = resolveAllowedCorsOrigin(req)
+  if (originHeader && !allowed) {
+    return applyCorsHeaders(
+      new Response(JSON.stringify({ ok: false, error: 'CORS origin not allowed', code: 'CORS_FORBIDDEN' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      }),
+      req,
     )
   }
-  const res = new NextResponse(null, { status: 204 })
+
+  const res = new Response(null, { status: 204 })
   return applyCorsHeaders(res, req)
 }

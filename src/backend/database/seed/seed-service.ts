@@ -1,4 +1,3 @@
-import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import {
   CategoryModel,

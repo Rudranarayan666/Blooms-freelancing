@@ -1,4 +1,3 @@
-import 'server-only'
 import { v2 as cloudinary } from 'cloudinary'
 import { isCloudinaryEnabled, isDbEnabled, isProduction } from '@/backend/config/env'
 import { AppError } from '@/backend/http/api-response'

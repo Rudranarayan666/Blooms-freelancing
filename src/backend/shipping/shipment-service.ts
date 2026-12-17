@@ -1,4 +1,3 @@
-import 'server-only'
 import { createHash } from 'crypto'
 import { isDbEnabled, isShiprocketEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'

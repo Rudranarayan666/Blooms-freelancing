@@ -1,4 +1,3 @@
-import 'server-only'
 import mongoose from 'mongoose'
 import { ensureDatabaseIndexes } from '@/backend/database/indexes'
 

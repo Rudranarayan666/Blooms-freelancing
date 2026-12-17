@@ -1,5 +1,3 @@
-import 'server-only'
-import { cookies } from 'next/headers'
 import bcrypt from 'bcryptjs'
 import {
   ADMIN_COOKIE_NAME,
@@ -10,7 +8,11 @@ import {
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { AdminUserModel, RevokedTokenModel } from '@/backend/database/models'
+import { AppError } from '@/backend/http/api-response'
+import { getRequestCookie, queueResponseCookie } from '@/backend/http/request-context'
 import type { AdminRole } from '@/shared/types/commerce'
+
+export { ADMIN_COOKIE_NAME, ADMIN_SESSION_MAX_AGE }
 
 export type AdminSession = {
   adminRole: AdminRole
@@ -101,26 +103,31 @@ async function revokeAdminTokenIfPresent(token: string | undefined) {
 }
 
 export async function createSession(options?: { adminRole?: AdminRole; adminId?: string }) {
-  const store = await cookies()
-  await revokeAdminTokenIfPresent(store.get(ADMIN_COOKIE_NAME)?.value)
-  store.set(ADMIN_COOKIE_NAME, encodeAdminToken(options), {
+  await revokeAdminTokenIfPresent(getRequestCookie(ADMIN_COOKIE_NAME))
+  const token = encodeAdminToken(options)
+  queueResponseCookie(ADMIN_COOKIE_NAME, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'strict',
     path: '/',
     maxAge: ADMIN_SESSION_MAX_AGE,
   })
+  return token
 }
 
 export async function destroySession() {
-  const store = await cookies()
-  await revokeAdminTokenIfPresent(store.get(ADMIN_COOKIE_NAME)?.value)
-  store.delete(ADMIN_COOKIE_NAME)
+  await revokeAdminTokenIfPresent(getRequestCookie(ADMIN_COOKIE_NAME))
+  queueResponseCookie(ADMIN_COOKIE_NAME, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/',
+    maxAge: 0,
+  })
 }
 
-export async function getAdminSession(): Promise<AdminSession | null> {
-  const store = await cookies()
-  const token = store.get(ADMIN_COOKIE_NAME)?.value
+export async function getAdminSession(req?: Request): Promise<AdminSession | null> {
+  const token = getRequestCookie(ADMIN_COOKIE_NAME, req)
   const parsed = parseAdminToken(token)
   if (!parsed) return null
 
@@ -160,19 +167,18 @@ export async function getAdminSession(): Promise<AdminSession | null> {
   }
 }
 
-export async function isAuthenticated() {
-  return (await getAdminSession()) !== null
+export async function isAuthenticated(req?: Request) {
+  return (await getAdminSession(req)) !== null
 }
 
 export function isRoleAllowed(role: AdminRole, allowedRoles: readonly AdminRole[]): boolean {
   return allowedRoles.includes(role)
 }
 
-export async function requireAdminSession(): Promise<AdminSession> {
-  const session = await getAdminSession()
+export async function requireAdminSession(req?: Request): Promise<AdminSession> {
+  const session = await getAdminSession(req)
   if (!session) {
-    const { redirect } = await import('next/navigation')
-    redirect('/admin')
+    throw new AppError('Admin authentication required.', 401, 'ADMIN_UNAUTHORIZED')
   }
-  return session!
+  return session
 }

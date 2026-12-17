@@ -1,4 +1,3 @@
-import 'server-only'
 import mongoose, { type ClientSession } from 'mongoose'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { ProductModel } from '@/backend/database/models'

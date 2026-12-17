@@ -1,4 +1,3 @@
-import 'server-only'
 import { createHash, randomUUID } from 'crypto'
 import {
   getPrepaidOrderExpiryMs,
@@ -66,15 +65,36 @@ function requireDbEnabled() {
   }
 }
 
-async function assertCustomerNotBlocked(uid: string) {
+async function assertCustomerEligibleForCheckout(uid: string) {
   if (!isDbEnabled()) return
   await connectToDatabase()
-  const customer = await UserModel.findOne({ uid }).select('isBlocked').lean<{ isBlocked?: boolean }>()
-  if (customer?.isBlocked) {
+  const customer = await UserModel.findOne({ uid })
+    .select('isBlocked status phoneVerified isProfileComplete')
+    .lean<{
+      isBlocked?: boolean
+      status?: string
+      phoneVerified?: boolean
+      isProfileComplete?: boolean
+    }>()
+  if (customer?.isBlocked || customer?.status === 'blocked' || customer?.status === 'deleted') {
     throw new AppError(
       'Your account is currently restricted. Please contact studio support.',
       403,
       'ACCOUNT_BLOCKED',
+    )
+  }
+  if (customer && customer.phoneVerified === false) {
+    throw new AppError(
+      'Please verify your mobile number via OTP before placing an order.',
+      403,
+      'PHONE_NOT_VERIFIED',
+    )
+  }
+  if (customer && customer.isProfileComplete === false) {
+    throw new AppError(
+      'Please complete your profile details before placing an order.',
+      403,
+      'PROFILE_INCOMPLETE',
     )
   }
 }
@@ -173,7 +193,7 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
   const liveSettings = await getLiveSiteSettings()
   assertStoreAcceptsNewOrders(liveSettings)
 
-  await assertCustomerNotBlocked(params.uid)
+  await assertCustomerEligibleForCheckout(params.uid)
 
   const razorpayConfigured = isRazorpayEnabled()
   if (params.requestedPaymentMethod === 'razorpay' && !razorpayConfigured) {
@@ -222,7 +242,9 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
         ? {
             keyId: getRazorpayKeyId(),
             orderId: mapped.razorpayOrderId!,
-            amountPaise: Math.round((mapped.totalAmount ?? mapped.subtotal) * 100),
+            amountPaise: Math.round(
+              (mapped.onlineAdvanceExpected ?? mapped.totalAmount ?? mapped.subtotal) * 100,
+            ),
             currency: 'INR' as const,
           }
         : null
@@ -293,6 +315,12 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       },
       paymentMethod: 'prepaid-whatsapp',
       paymentStatus: 'pending',
+      paymentLedgerStatus: 'UNPAID',
+      isPartialPaymentOrder: quote.partialPayment.eligible,
+      onlineAdvanceExpected: onlinePayable,
+      onlinePaidAmount: 0,
+      offlineCollectedAmount: 0,
+      outstandingBalance: quote.totalAmount,
       shippingZone: quote.shippingZone,
       ...(params.personalisation ? { personalisation: params.personalisation } : {}),
       ...(params.substitutionPreference ? { substitutionPreference: params.substitutionPreference } : {}),
@@ -508,7 +536,7 @@ export async function createRazorpayOrderForExistingOrder(params: {
       'STORE_MAINTENANCE',
     )
   }
-  await assertCustomerNotBlocked(params.uid)
+  await assertCustomerEligibleForCheckout(params.uid)
   await connectToDatabase()
 
   const order = await OrderModel.findOne({

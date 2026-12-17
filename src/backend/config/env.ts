@@ -1,4 +1,3 @@
-import 'server-only'
 
 /**
  * Central feature-flag helpers. The whole app is designed to run with seed data
@@ -15,20 +14,94 @@ export const isCloudinaryEnabled = () =>
       process.env.CLOUDINARY_API_SECRET,
   )
 
-export const isFirebaseClientEnabled = () =>
+export const isMsg91Enabled = () =>
   Boolean(
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
-      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN &&
-      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID &&
-      process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+    process.env.MSG91_AUTH_KEY?.trim() &&
+      process.env.MSG91_TEMPLATE_ID?.trim() &&
+      process.env.MSG91_SENDER_ID?.trim(),
   )
 
-export const isFirebaseAdminEnabled = () =>
-  Boolean(
-    process.env.FIREBASE_PROJECT_ID &&
-      process.env.FIREBASE_CLIENT_EMAIL &&
-      process.env.FIREBASE_PRIVATE_KEY,
-  )
+export const isMsg91VoiceFallbackEnabled = () =>
+  process.env.MSG91_VOICE_FALLBACK_ENABLED?.trim().toLowerCase() === 'true'
+
+export const getMsg91MonthlyOtpCap = (): number => {
+  const raw = Number(process.env.MSG91_MONTHLY_OTP_CAP)
+  if (Number.isInteger(raw) && raw > 0) return raw
+  return 5000
+}
+
+export const getMsg91Config = () => {
+  const expiryRaw = Number(process.env.MSG91_OTP_EXPIRY_MINUTES)
+  const expiryMinutes =
+    Number.isFinite(expiryRaw) && expiryRaw >= 1 && expiryRaw <= 15 ? Math.floor(expiryRaw) : 5
+  return {
+    authKey: process.env.MSG91_AUTH_KEY?.trim() || '',
+    templateId: process.env.MSG91_TEMPLATE_ID?.trim() || '',
+    senderId: process.env.MSG91_SENDER_ID?.trim() || 'BLMBLS',
+    expiryMinutes,
+    monthlyCap: getMsg91MonthlyOtpCap(),
+    voiceFallbackEnabled: isMsg91VoiceFallbackEnabled(),
+  }
+}
+
+export const isGoogleOAuthEnabled = () =>
+  Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim())
+
+export const getGoogleOAuthConfig = () => {
+  const baseUrl = getAppUrl().replace(/\/+$/, '')
+  return {
+    clientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
+    redirectUri:
+      process.env.GOOGLE_REDIRECT_URI?.trim() || `${baseUrl}/api/auth/google/callback`,
+  }
+}
+
+export const getPhoneHmacConfig = () => {
+  const verRaw = Number(process.env.PHONE_HMAC_KEY_VERSION)
+  const currentVersion = Number.isInteger(verRaw) && verRaw >= 1 ? verRaw : 1
+  const legacyRaw = process.env.PHONE_HMAC_LEGACY_SECRETS?.trim() || ''
+  const legacySecrets = legacyRaw
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 16)
+  return {
+    secret: process.env.PHONE_HMAC_SECRET?.trim() || '',
+    currentVersion,
+    legacySecrets,
+  }
+}
+
+/**
+ * Fails fast in production when mandatory customer auth / OTP / CAPTCHA / SMS cap /
+ * phone HMAC / session signing secrets are absent. Also rejects ALLOW_DEMO_AUTH in production.
+ */
+export function assertProductionAuthEnv(): void {
+  if (process.env.NODE_ENV !== 'production') return
+  if (process.env.ALLOW_DEMO_AUTH === 'true') {
+    throw new Error('ALLOW_DEMO_AUTH must never be enabled in production.')
+  }
+  const missing: string[] = []
+  if (!process.env.MSG91_AUTH_KEY?.trim()) missing.push('MSG91_AUTH_KEY')
+  if (!process.env.MSG91_TEMPLATE_ID?.trim()) missing.push('MSG91_TEMPLATE_ID')
+  if (!process.env.MSG91_SENDER_ID?.trim()) missing.push('MSG91_SENDER_ID')
+  const monthlyCap = Number(process.env.MSG91_MONTHLY_OTP_CAP)
+  if (!Number.isInteger(monthlyCap) || monthlyCap < 1) {
+    missing.push('MSG91_MONTHLY_OTP_CAP (positive integer)')
+  }
+  const phoneHmacSecret = process.env.PHONE_HMAC_SECRET?.trim() || ''
+  if (phoneHmacSecret.length < 16) {
+    missing.push('PHONE_HMAC_SECRET (>=16 chars)')
+  }
+  const hmacSecret =
+    process.env.CUSTOMER_SESSION_SECRET?.trim() || process.env.SESSION_SECRET?.trim() || ''
+  if (hmacSecret.length < 16) missing.push('CUSTOMER_SESSION_SECRET/SESSION_SECRET (>=16 chars)')
+  if (!process.env.TURNSTILE_SECRET_KEY?.trim()) missing.push('TURNSTILE_SECRET_KEY')
+
+  if (missing.length > 0) {
+    throw new Error(`Missing required production auth environment variables: ${missing.join(', ')}`)
+  }
+}
 
 export const isRazorpayEnabled = () =>
   Boolean(process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim())

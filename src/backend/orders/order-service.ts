@@ -1,4 +1,3 @@
-import 'server-only'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import {
   CartModel,
@@ -581,6 +580,7 @@ export async function updateCustomerProfileAndAddresses(
       $set: {
         name: name.trim().slice(0, 100),
         addresses: cleanAddresses,
+        ...(name.trim() && cleanAddresses.length > 0 ? { isProfileComplete: true } : {}),
       },
     },
   )
@@ -656,6 +656,7 @@ export async function deleteCustomerAccountAndData(
         'items.$[].personalisation.recipientName': '',
         'items.$[].personalisation.senderName': '',
       },
+      $unset: { idempotencyKey: 1 },
     }),
     PaymentModel.updateMany(
       { uid },

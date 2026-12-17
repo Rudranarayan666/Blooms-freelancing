@@ -1,4 +1,3 @@
-import 'server-only'
 import { Schema } from 'mongoose'
 import {
   ORDER_STATUSES,
@@ -190,6 +189,7 @@ OrderSchema.index(
   {
     unique: true,
     partialFilterExpression: {
+      'customer.uid': { $type: 'string' },
       idempotencyKey: { $type: 'string' },
     },
   },

@@ -1,6 +1,4 @@
-import 'server-only'
-import { cache } from 'react'
-import { unstable_cache } from 'next/cache'
+import { cachedFetch } from '@/backend/cache/ttl-cache'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { CategoryModel, OrderModel, ProductModel, SiteContentModel } from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'
@@ -9,7 +7,7 @@ import {
   categories as seedCategories,
   defaultSiteContent,
 } from '@/backend/database/seed/catalog-data'
-import { BUDGETS, OCCASIONS, type BudgetId, type OccasionId } from '@/frontend/features/catalog/discovery-config'
+import { BUDGETS, OCCASIONS, type BudgetId, type OccasionId } from '@/shared/config/discovery'
 import type { AdminProduct, Category, Product, ProductVariant } from '@/shared/types/catalog'
 import type { SiteContent } from '@/shared/types/site'
 
@@ -191,56 +189,60 @@ function toCategory(doc: RawCategoryDoc): Category {
 
 /* ----------------------------- Products ----------------------------- */
 
-const fetchFastSellingSalesMap = unstable_cache(
-  async (): Promise<Record<string, number>> => {
-    await connectToDatabase()
-    const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000)
-    const rows = await OrderModel.aggregate<{ _id: string; units: number }>([
-      {
-        $match: {
-          createdAt: { $gte: cutoff },
-          status: { $nin: ['cancelled', 'refunded'] },
-          $or: [
-            { paymentStatus: 'paid' },
-            { status: { $in: ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'] } },
-          ],
+const fetchFastSellingSalesMap = () =>
+  cachedFetch(
+    'catalog-fast-selling-v1',
+    300,
+    [CATALOG_CACHE_TAGS.products],
+    async (): Promise<Record<string, number>> => {
+      await connectToDatabase()
+      const cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000)
+      const rows = await OrderModel.aggregate<{ _id: string; units: number }>([
+        {
+          $match: {
+            createdAt: { $gte: cutoff },
+            status: { $nin: ['cancelled', 'refunded'] },
+            $or: [
+              { paymentStatus: 'paid' },
+              { status: { $in: ['confirmed', 'preparing', 'ready-for-dispatch', 'out-for-delivery', 'delivered'] } },
+            ],
+          },
         },
-      },
-      { $unwind: '$items' },
-      {
-        $group: {
-          _id: '$items.slug',
-          units: { $sum: '$items.quantity' },
+        { $unwind: '$items' },
+        {
+          $group: {
+            _id: '$items.slug',
+            units: { $sum: '$items.quantity' },
+          },
         },
-      },
-    ])
-    const out: Record<string, number> = {}
-    for (const r of rows) {
-      if (r._id && r.units > 0) out[r._id] = r.units
-    }
-    return out
-  },
-  ['catalog-fast-selling-v1'],
-  { tags: [CATALOG_CACHE_TAGS.products], revalidate: 300 },
-)
+      ])
+      const out: Record<string, number> = {}
+      for (const r of rows) {
+        if (r._id && r.units > 0) out[r._id] = r.units
+      }
+      return out
+    },
+  )
 
-const fetchCachedProducts = unstable_cache(
-  async (): Promise<Product[]> => {
-    await connectToDatabase()
-    const [docs, salesMap] = await Promise.all([
-      ProductModel.find(PUBLIC_PRODUCT_FILTER)
-        .select('-__v -costPrice')
-        .sort({ displayOrder: 1, createdAt: -1 })
-        .lean<RawProductDoc[]>(),
-      fetchFastSellingSalesMap().catch(() => ({} as Record<string, number>)),
-    ])
-    return docs.map((d) => toProduct(d, salesMap[d.slug] ?? 0))
-  },
-  ['catalog-products-v3'],
-  { tags: [CATALOG_CACHE_TAGS.products], revalidate: 300 },
-)
+const fetchCachedProducts = () =>
+  cachedFetch(
+    'catalog-products-v3',
+    300,
+    [CATALOG_CACHE_TAGS.products],
+    async (): Promise<Product[]> => {
+      await connectToDatabase()
+      const [docs, salesMap] = await Promise.all([
+        ProductModel.find(PUBLIC_PRODUCT_FILTER)
+          .select('-__v -costPrice')
+          .sort({ displayOrder: 1, createdAt: -1 })
+          .lean<RawProductDoc[]>(),
+        fetchFastSellingSalesMap().catch(() => ({} as Record<string, number>)),
+      ])
+      return docs.map((d) => toProduct(d, salesMap[d.slug] ?? 0))
+    },
+  )
 
-export const getProducts = cache(async (): Promise<Product[]> => {
+export async function getProducts(): Promise<Product[]> {
   if (!isDbEnabled()) return seedProducts
   try {
     return await fetchCachedProducts()
@@ -249,9 +251,9 @@ export const getProducts = cache(async (): Promise<Product[]> => {
     if (isBuildPhase()) return []
     throw error
   }
-})
+}
 
-export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
+export async function getProductBySlug(slug: string): Promise<Product | null> {
   if (!isDbEnabled()) {
     return seedProducts.find((p) => p.slug === slug) ?? null
   }
@@ -269,7 +271,7 @@ export const getProductBySlug = cache(async (slug: string): Promise<Product | nu
     if (isBuildPhase()) return null
     throw error
   }
-})
+}
 
 /**
  * Uncached live lookup for checkout price & stock verification.
@@ -319,20 +321,22 @@ export async function getAllProductsForAdmin(includeCostPrice = true): Promise<A
 
 /* ---------------------------- Categories ---------------------------- */
 
-const fetchCachedCategories = unstable_cache(
-  async (): Promise<Category[]> => {
-    await connectToDatabase()
-    const docs = await CategoryModel.find()
-      .select('-__v')
-      .sort({ order: 1, createdAt: 1 })
-      .lean<RawCategoryDoc[]>()
-    return docs.map(toCategory)
-  },
-  ['catalog-categories-v2'],
-  { tags: [CATALOG_CACHE_TAGS.categories], revalidate: 300 },
-)
+const fetchCachedCategories = () =>
+  cachedFetch(
+    'catalog-categories-v2',
+    300,
+    [CATALOG_CACHE_TAGS.categories],
+    async (): Promise<Category[]> => {
+      await connectToDatabase()
+      const docs = await CategoryModel.find()
+        .select('-__v')
+        .sort({ order: 1, createdAt: 1 })
+        .lean<RawCategoryDoc[]>()
+      return docs.map(toCategory)
+    },
+  )
 
-export const getCategories = cache(async (): Promise<Category[]> => {
+export async function getCategories(): Promise<Category[]> {
   if (!isDbEnabled()) return seedCategories
   try {
     return await fetchCachedCategories()
@@ -341,7 +345,7 @@ export const getCategories = cache(async (): Promise<Category[]> => {
     if (isBuildPhase()) return []
     throw error
   }
-})
+}
 
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
   const all = await getCategories()
@@ -353,19 +357,21 @@ export async function getCategoryBySlug(slug: string): Promise<Category | null> 
 export type { SiteContent }
 export { defaultSiteContent }
 
-const fetchCachedSiteContent = unstable_cache(
-  async (): Promise<SiteContent> => {
-    await connectToDatabase()
-    const doc = await SiteContentModel.findOne({ key: 'site' })
-      .select('value -_id')
-      .lean<{ value: Partial<SiteContent> }>()
-    return { ...defaultSiteContent, ...(doc?.value ?? {}) }
-  },
-  ['catalog-site-content-v1'],
-  { tags: [CATALOG_CACHE_TAGS.siteContent], revalidate: 300 },
-)
+const fetchCachedSiteContent = () =>
+  cachedFetch(
+    'catalog-site-content-v1',
+    300,
+    [CATALOG_CACHE_TAGS.siteContent],
+    async (): Promise<SiteContent> => {
+      await connectToDatabase()
+      const doc = await SiteContentModel.findOne({ key: 'site' })
+        .select('value -_id')
+        .lean<{ value: Partial<SiteContent> }>()
+      return { ...defaultSiteContent, ...(doc?.value ?? {}) }
+    },
+  )
 
-export const getSiteContent = cache(async (): Promise<SiteContent> => {
+export async function getSiteContent(): Promise<SiteContent> {
   if (!isDbEnabled()) return defaultSiteContent
   try {
     return await fetchCachedSiteContent()
@@ -373,7 +379,7 @@ export const getSiteContent = cache(async (): Promise<SiteContent> => {
     console.error('[catalog] getSiteContent fell back to default:', error)
     return defaultSiteContent
   }
-})
+}
 
 export type CatalogQueryInput = {
   q?: string

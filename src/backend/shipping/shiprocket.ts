@@ -1,4 +1,3 @@
-import 'server-only'
 import { isShiprocketEnabled, isShiprocketWebhookEnabled } from '@/backend/config/env'
 import { safeCompareStrings } from '@/backend/security/hmac-token'
 import { AppError } from '@/backend/http/api-response'

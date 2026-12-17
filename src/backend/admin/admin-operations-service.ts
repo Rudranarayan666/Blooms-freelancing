@@ -1,4 +1,3 @@
-import 'server-only'
 import mongoose from 'mongoose'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
@@ -751,7 +750,16 @@ export async function getAdminCustomersList(limit = 100): Promise<AdminCustomerS
 export async function setCustomerBlockedAdmin(uid: string, blocked: boolean, ip?: string) {
   requireDb()
   await connectToDatabase()
-  await UserModel.updateOne({ uid }, { $set: { isBlocked: blocked } })
+  await UserModel.updateOne(
+    { uid },
+    {
+      $set: {
+        isBlocked: blocked,
+        status: blocked ? 'blocked' : 'active',
+      },
+      ...(blocked ? { $inc: { tokenVersion: 1 } } : {}),
+    },
+  )
   await logAdminAction({
     action: blocked ? 'customer.block' : 'customer.unblock',
     entityType: 'customer',

@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
   globalIgnores([
     ".next/**",
     "out/**",
+    "dist-backend/**",
     "build/**",
     ".agents/**",
     ".freebuff/**",
