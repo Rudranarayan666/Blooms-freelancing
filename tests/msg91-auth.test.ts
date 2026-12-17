@@ -761,6 +761,11 @@ test('OTP provider enforces limits, voice gate, monthly SMS cap concurrency, ato
   const prevTpl = process.env.MSG91_TEMPLATE_ID
   const prevSender = process.env.MSG91_SENDER_ID
   const prevNodeEnv = process.env.NODE_ENV
+  const prevAdminHash = process.env.ADMIN_PASSWORD_HASH
+  const prevCron = process.env.CRON_SECRET
+  const prevRzpId = process.env.RAZORPAY_KEY_ID
+  const prevRzpSecret = process.env.RAZORPAY_KEY_SECRET
+  const prevRzpWebhook = process.env.RAZORPAY_WEBHOOK_SECRET
 
   process.env.MSG91_AUTH_KEY = 'test_auth_key'
   process.env.MSG91_TEMPLATE_ID = 'tmpl_123'
@@ -899,6 +904,11 @@ test('OTP provider enforces limits, voice gate, monthly SMS cap concurrency, ato
     // 12. Production fail-closed rate limit when DB unavailable
     ;(process.env as AnyRecord).NODE_ENV = 'production'
     process.env.TURNSTILE_SECRET_KEY = 'ts_prod'
+    process.env.ADMIN_PASSWORD_HASH = `$2b$10$${'a'.repeat(53)}`
+    process.env.CRON_SECRET = 'c'.repeat(32)
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_test'
+    process.env.RAZORPAY_KEY_SECRET = 'rzp_secret_prod'
+    process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_prod'
     delete process.env.MONGODB_URI
     await assert.rejects(
       () => provider.sendOtp({ e164Phone: '+919888880001', ip: '203.0.113.99' }),
@@ -915,6 +925,16 @@ test('OTP provider enforces limits, voice gate, monthly SMS cap concurrency, ato
     else process.env.MSG91_TEMPLATE_ID = prevTpl
     if (prevSender === undefined) delete process.env.MSG91_SENDER_ID
     else process.env.MSG91_SENDER_ID = prevSender
+    if (prevAdminHash === undefined) delete process.env.ADMIN_PASSWORD_HASH
+    else process.env.ADMIN_PASSWORD_HASH = prevAdminHash
+    if (prevCron === undefined) delete process.env.CRON_SECRET
+    else process.env.CRON_SECRET = prevCron
+    if (prevRzpId === undefined) delete process.env.RAZORPAY_KEY_ID
+    else process.env.RAZORPAY_KEY_ID = prevRzpId
+    if (prevRzpSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET
+    else process.env.RAZORPAY_KEY_SECRET = prevRzpSecret
+    if (prevRzpWebhook === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET
+    else process.env.RAZORPAY_WEBHOOK_SECRET = prevRzpWebhook
     stub.restore()
   }
 })

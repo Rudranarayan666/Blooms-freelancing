@@ -14,6 +14,7 @@ import {
   verifySignedToken,
 } from '../src/backend/security/hmac-token'
 import { isAllowedOrigin } from '../src/backend/security/request-guards'
+import { getClientIp } from '../src/backend/security/rate-limit'
 import { assertProductionAuthEnv } from '../src/backend/config/env'
 import { escapeCsvCell } from '../src/frontend/lib/format'
 import { safeExternalHttpsUrl } from '../src/shared/config/site'
@@ -78,6 +79,11 @@ test('ALLOW_DEMO_AUTH and missing MSG91/Turnstile config fail closed in producti
   const prevSecret = process.env.SESSION_SECRET
   const prevPhoneSecret = process.env.PHONE_HMAC_SECRET
   const prevMonthlyCap = process.env.MSG91_MONTHLY_OTP_CAP
+  const prevAdminHash = process.env.ADMIN_PASSWORD_HASH
+  const prevCron = process.env.CRON_SECRET
+  const prevRzpId = process.env.RAZORPAY_KEY_ID
+  const prevRzpSecret = process.env.RAZORPAY_KEY_SECRET
+  const prevRzpWebhook = process.env.RAZORPAY_WEBHOOK_SECRET
 
   try {
     ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
@@ -89,11 +95,20 @@ test('ALLOW_DEMO_AUTH and missing MSG91/Turnstile config fail closed in producti
     process.env.TURNSTILE_SECRET_KEY = 'turnstile_prod'
     process.env.SESSION_SECRET = 'a'.repeat(32)
     process.env.PHONE_HMAC_SECRET = 'b'.repeat(32)
+    process.env.ADMIN_PASSWORD_HASH = `$2b$10$${'a'.repeat(53)}`
+    process.env.CRON_SECRET = 'c'.repeat(32)
+    process.env.RAZORPAY_KEY_ID = 'rzp_live_test'
+    process.env.RAZORPAY_KEY_SECRET = 'rzp_secret_prod'
+    process.env.RAZORPAY_WEBHOOK_SECRET = 'whsec_prod'
 
     assert.throws(() => assertProductionAuthEnv(), /ALLOW_DEMO_AUTH/i)
 
     delete process.env.ALLOW_DEMO_AUTH
     assert.doesNotThrow(() => assertProductionAuthEnv())
+
+    delete process.env.ADMIN_PASSWORD_HASH
+    assert.throws(() => assertProductionAuthEnv(), /ADMIN_PASSWORD_HASH/i)
+    process.env.ADMIN_PASSWORD_HASH = `$2b$10$${'a'.repeat(53)}`
 
     delete process.env.MSG91_AUTH_KEY
     assert.throws(() => assertProductionAuthEnv(), /MSG91_AUTH_KEY/i)
@@ -101,6 +116,16 @@ test('ALLOW_DEMO_AUTH and missing MSG91/Turnstile config fail closed in producti
     ;(process.env as Record<string, string | undefined>).NODE_ENV = prevEnv
     if (prevDemo === undefined) delete process.env.ALLOW_DEMO_AUTH
     else process.env.ALLOW_DEMO_AUTH = prevDemo
+    if (prevAdminHash === undefined) delete process.env.ADMIN_PASSWORD_HASH
+    else process.env.ADMIN_PASSWORD_HASH = prevAdminHash
+    if (prevCron === undefined) delete process.env.CRON_SECRET
+    else process.env.CRON_SECRET = prevCron
+    if (prevRzpId === undefined) delete process.env.RAZORPAY_KEY_ID
+    else process.env.RAZORPAY_KEY_ID = prevRzpId
+    if (prevRzpSecret === undefined) delete process.env.RAZORPAY_KEY_SECRET
+    else process.env.RAZORPAY_KEY_SECRET = prevRzpSecret
+    if (prevRzpWebhook === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET
+    else process.env.RAZORPAY_WEBHOOK_SECRET = prevRzpWebhook
     if (prevMsg91Key === undefined) delete process.env.MSG91_AUTH_KEY
     else process.env.MSG91_AUTH_KEY = prevMsg91Key
     if (prevTemplate === undefined) delete process.env.MSG91_TEMPLATE_ID
@@ -291,4 +316,27 @@ test('order route rejects unauthenticated calls and Turnstile enforces token whe
     }),
   )
   assert.equal(unauthDel.status, 401)
+})
+
+test('getClientIp trusts x-bb-client-ip only when PROXY_SHARED_SECRET matches', () => {
+  const prevSecret = process.env.PROXY_SHARED_SECRET
+  process.env.PROXY_SHARED_SECRET = 'proxy_secret_test_value_123456'
+  try {
+    const spoofed = new Headers({
+      'x-bb-client-ip': '203.0.113.99',
+      'x-bb-proxy-secret': 'wrong-secret',
+      'x-forwarded-for': '198.51.100.20',
+    })
+    assert.equal(getClientIp(spoofed), '198.51.100.20')
+
+    const trusted = new Headers({
+      'x-bb-client-ip': '203.0.113.55',
+      'x-bb-proxy-secret': 'proxy_secret_test_value_123456',
+      'x-forwarded-for': '198.51.100.20',
+    })
+    assert.equal(getClientIp(trusted), '203.0.113.55')
+  } finally {
+    if (prevSecret === undefined) delete process.env.PROXY_SHARED_SECRET
+    else process.env.PROXY_SHARED_SECRET = prevSecret
+  }
 })

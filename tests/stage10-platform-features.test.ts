@@ -342,6 +342,71 @@ test('Partial-payment Change Request stays OFF by default and clamps mixed carts
   assert.equal(customHigherQuote.selectedOnlinePayable, 2400)
   assert.equal(customHigherQuote.remainingBalance, 400)
 
+  // Explicit full-payment choice: pay everything now, keep min advance for UI display
+  const fullChoiceQuote = calculateMixedCartPartialPayment({
+    items,
+    subtotal: 3000,
+    discountAmount: 300,
+    shippingFee: 100,
+    totalAmount: 2800,
+    catalogBySlug: catalogMap,
+    settings: { partialPaymentEnabled: true },
+    paymentChoice: 'full',
+  })
+  assert.equal(fullChoiceQuote.eligible, false)
+  assert.equal(fullChoiceQuote.minOnlinePayable, 1900)
+  assert.equal(fullChoiceQuote.selectedOnlinePayable, 2800)
+  assert.equal(fullChoiceQuote.remainingBalance, 0)
+
+  // Explicit partial choice defaults to the minimum advance
+  const partialChoiceQuote = calculateMixedCartPartialPayment({
+    items,
+    subtotal: 3000,
+    discountAmount: 300,
+    shippingFee: 100,
+    totalAmount: 2800,
+    catalogBySlug: catalogMap,
+    settings: { partialPaymentEnabled: true },
+    paymentChoice: 'partial',
+  })
+  assert.equal(partialChoiceQuote.eligible, true)
+  assert.equal(partialChoiceQuote.selectedOnlinePayable, 1900)
+  assert.equal(partialChoiceQuote.remainingBalance, 900)
+
+  // Admin-configured balance-at-delivery fee applies only when partial payment is used
+  const partialWithFeeQuote = calculateMixedCartPartialPayment({
+    items,
+    subtotal: 3000,
+    discountAmount: 300,
+    shippingFee: 100,
+    totalAmount: 2800,
+    catalogBySlug: catalogMap,
+    settings: { partialPaymentEnabled: true, partialPaymentFee: 200 },
+    requestedOnlineAmount: 1900,
+    paymentChoice: 'partial',
+  })
+  assert.equal(partialWithFeeQuote.eligible, true)
+  assert.equal(partialWithFeeQuote.partialPaymentFee, 200)
+  assert.equal(partialWithFeeQuote.totalAmount, 3000)
+  assert.equal(partialWithFeeQuote.maxOnlinePayable, 2800)
+  assert.equal(partialWithFeeQuote.selectedOnlinePayable, 1900)
+  assert.equal(partialWithFeeQuote.remainingBalance, 1100)
+
+  const fullWithFeeQuote = calculateMixedCartPartialPayment({
+    items,
+    subtotal: 3000,
+    discountAmount: 300,
+    shippingFee: 100,
+    totalAmount: 2800,
+    catalogBySlug: catalogMap,
+    settings: { partialPaymentEnabled: true, partialPaymentFee: 200 },
+    paymentChoice: 'full',
+  })
+  assert.equal(fullWithFeeQuote.eligible, false)
+  assert.equal(fullWithFeeQuote.partialPaymentFee, 200)
+  assert.equal(fullWithFeeQuote.totalAmount, 2800)
+  assert.equal(fullWithFeeQuote.remainingBalance, 0)
+
   // Ledger state derivation
   assert.equal(deriveLedgerStatus(2800, 0), 'UNPAID')
   assert.equal(deriveLedgerStatus(2800, 1900), 'PARTIALLY_PAID')
