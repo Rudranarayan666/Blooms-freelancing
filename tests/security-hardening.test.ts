@@ -14,14 +14,12 @@ import {
   verifySignedToken,
 } from '../src/backend/security/hmac-token'
 import { isAllowedOrigin } from '../src/backend/security/request-guards'
-import { verifyIdToken } from '../src/backend/auth/firebase-admin'
+import { assertProductionAuthEnv } from '../src/backend/config/env'
 import { escapeCsvCell } from '../src/frontend/lib/format'
 import { safeExternalHttpsUrl } from '../src/shared/config/site'
 import { customerAddressPatchSchema, reviewCreateSchema } from '../src/backend/validation/schemas'
-import { GET as healthGet } from '../src/app/api/health/route'
-import { GET as orderDetailGet } from '../src/app/api/orders/[orderNumber]/route'
-import { POST as contactPost } from '../src/app/api/contact/route'
-import { DELETE as newsletterDelete, POST as newsletterPost } from '../src/app/api/newsletter/route'
+import { handleHealthCheck as healthGet } from '../src/backend/routes/webhooks'
+import { handleContactPost as contactPost, handleNewsletterDelete as newsletterDelete, handleNewsletterPost as newsletterPost, handleOrderByNumberGet as orderDetailGet } from '../src/backend/routes/commerce'
 
 test('production secret resolution enforces presence and 16+ char minimum length', () => {
   const prevEnv = process.env.NODE_ENV
@@ -70,24 +68,53 @@ test('verifySignedToken enforces mandatory jti and safeCompareStrings handles un
   assert.equal(verifySignedToken<{ uid: string; exp: number }>(valid, 'customer', secret)?.uid, 'u1')
 })
 
-test('ALLOW_DEMO_AUTH cannot bypass Firebase verification outside NODE_ENV=development', async () => {
+test('ALLOW_DEMO_AUTH and missing MSG91/Turnstile config fail closed in production', () => {
   const prevEnv = process.env.NODE_ENV
   const prevDemo = process.env.ALLOW_DEMO_AUTH
-  const prevFb = process.env.FIREBASE_PROJECT_ID
-  delete process.env.FIREBASE_PROJECT_ID
-  process.env.ALLOW_DEMO_AUTH = 'true'
+  const prevMsg91Key = process.env.MSG91_AUTH_KEY
+  const prevTemplate = process.env.MSG91_TEMPLATE_ID
+  const prevSender = process.env.MSG91_SENDER_ID
+  const prevTurnstile = process.env.TURNSTILE_SECRET_KEY
+  const prevSecret = process.env.SESSION_SECRET
+  const prevPhoneSecret = process.env.PHONE_HMAC_SECRET
+  const prevMonthlyCap = process.env.MSG91_MONTHLY_OTP_CAP
 
   try {
     ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
-    assert.equal(await verifyIdToken('any-token-value-123456'), null)
+    process.env.ALLOW_DEMO_AUTH = 'true'
+    process.env.MSG91_AUTH_KEY = 'authkey_prod'
+    process.env.MSG91_TEMPLATE_ID = 'tmpl_prod'
+    process.env.MSG91_SENDER_ID = 'BLMBLS'
+    process.env.MSG91_MONTHLY_OTP_CAP = '5000'
+    process.env.TURNSTILE_SECRET_KEY = 'turnstile_prod'
+    process.env.SESSION_SECRET = 'a'.repeat(32)
+    process.env.PHONE_HMAC_SECRET = 'b'.repeat(32)
 
-    ;(process.env as Record<string, string | undefined>).NODE_ENV = 'test'
-    assert.equal(await verifyIdToken('any-token-value-123456'), null)
+    assert.throws(() => assertProductionAuthEnv(), /ALLOW_DEMO_AUTH/i)
+
+    delete process.env.ALLOW_DEMO_AUTH
+    assert.doesNotThrow(() => assertProductionAuthEnv())
+
+    delete process.env.MSG91_AUTH_KEY
+    assert.throws(() => assertProductionAuthEnv(), /MSG91_AUTH_KEY/i)
   } finally {
     ;(process.env as Record<string, string | undefined>).NODE_ENV = prevEnv
     if (prevDemo === undefined) delete process.env.ALLOW_DEMO_AUTH
     else process.env.ALLOW_DEMO_AUTH = prevDemo
-    if (prevFb !== undefined) process.env.FIREBASE_PROJECT_ID = prevFb
+    if (prevMsg91Key === undefined) delete process.env.MSG91_AUTH_KEY
+    else process.env.MSG91_AUTH_KEY = prevMsg91Key
+    if (prevTemplate === undefined) delete process.env.MSG91_TEMPLATE_ID
+    else process.env.MSG91_TEMPLATE_ID = prevTemplate
+    if (prevSender === undefined) delete process.env.MSG91_SENDER_ID
+    else process.env.MSG91_SENDER_ID = prevSender
+    if (prevMonthlyCap === undefined) delete process.env.MSG91_MONTHLY_OTP_CAP
+    else process.env.MSG91_MONTHLY_OTP_CAP = prevMonthlyCap
+    if (prevTurnstile === undefined) delete process.env.TURNSTILE_SECRET_KEY
+    else process.env.TURNSTILE_SECRET_KEY = prevTurnstile
+    if (prevSecret === undefined) delete process.env.SESSION_SECRET
+    else process.env.SESSION_SECRET = prevSecret
+    if (prevPhoneSecret === undefined) delete process.env.PHONE_HMAC_SECRET
+    else process.env.PHONE_HMAC_SECRET = prevPhoneSecret
   }
 })
 
