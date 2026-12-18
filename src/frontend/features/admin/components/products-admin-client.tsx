@@ -212,7 +212,7 @@ export function ProductsAdminClient({
                       <div className="flex items-center gap-3">
                         <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-muted/40">
                           <Image
-                            src={p.images[0] || '/placeholder.svg'}
+                            src={p.images[0] || '/logo/bloom-blossom-logo.png'}
                             alt={p.name}
                             fill
                             unoptimized={isUnoptimizedImageSrc(p.images[0])}

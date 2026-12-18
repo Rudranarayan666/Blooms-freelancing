@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/frontend/lib/api-client'
@@ -45,61 +45,70 @@ export function AccountHydrator({
   const [addresses, setAddresses] = useState<SavedAddress[]>([])
   const [catalogProducts, setCatalogProducts] = useState<Product[]>(staticCatalogProducts)
   const [resolvedPhone, setResolvedPhone] = useState(studioPhone)
+  const inFlightRef = useRef<Promise<void> | null>(null)
 
   const loadAccountState = useCallback(async () => {
-    try {
-      const [overviewRes, catalogRes, statusRes] = await Promise.all([
-        apiFetch('/api/account/overview'),
-        staticCatalogProducts.length === 0
-          ? apiFetch('/api/catalog?limit=50').catch(() => null)
-          : Promise.resolve(null),
-        apiFetch('/api/store-status').catch(() => null),
-      ])
+    if (inFlightRef.current) return inFlightRef.current
+    const job = (async () => {
+      try {
+        const [overviewRes, catalogRes, statusRes] = await Promise.all([
+          apiFetch('/api/account/overview'),
+          staticCatalogProducts.length === 0
+            ? apiFetch('/api/catalog?limit=50').catch(() => null)
+            : Promise.resolve(null),
+          apiFetch('/api/store-status').catch(() => null),
+        ])
 
-      if (!overviewRes.ok) {
-        setSession(null)
-        setOrders([])
-        setAddresses([])
-        if (overviewRes.status >= 500) {
-          setErrorMsg('Unable to reach your account service right now. Please try again shortly.')
+        if (!overviewRes.ok) {
+          setSession(null)
+          setOrders([])
+          setAddresses([])
+          if (overviewRes.status >= 500) {
+            setErrorMsg('We could not reach your account right now. Please try again in a moment.')
+          }
+          return
         }
-        return
-      }
 
-      const data = (await overviewRes.json().catch(() => null)) as OverviewResponse | null
-      setErrorMsg(null)
-      if (data?.authenticated && data.session) {
-        setSession(data.session)
-        setName(data.profile?.name || data.session.name || '')
-        setIsProfileComplete(Boolean(data.profile?.isProfileComplete ?? data.session.isProfileComplete))
-        setLastLoginAt(data.profile?.lastLoginAt)
-        setAddresses(Array.isArray(data.profile?.addresses) ? data.profile!.addresses : [])
-        setOrders(Array.isArray(data.orders) ? data.orders : [])
-      } else {
-        setSession(null)
-        setName('')
-        setIsProfileComplete(false)
-        setLastLoginAt(undefined)
-        setAddresses([])
-        setOrders([])
-      }
-
-      if (catalogRes?.ok) {
-        const catBody = (await catalogRes.json().catch(() => null)) as { products?: Product[] } | null
-        if (Array.isArray(catBody?.products) && catBody.products.length > 0) {
-          setCatalogProducts(catBody.products)
+        const data = (await overviewRes.json().catch(() => null)) as OverviewResponse | null
+        setErrorMsg(null)
+        if (data?.authenticated && data.session) {
+          setSession(data.session)
+          setName(data.profile?.name || data.session.name || '')
+          setIsProfileComplete(Boolean(data.profile?.isProfileComplete ?? data.session.isProfileComplete))
+          setLastLoginAt(data.profile?.lastLoginAt)
+          setAddresses(Array.isArray(data.profile?.addresses) ? data.profile!.addresses : [])
+          setOrders(Array.isArray(data.orders) ? data.orders : [])
+          try { sessionStorage.setItem('bb_authed', '1') } catch {}
+        } else {
+          setSession(null)
+          setName('')
+          setIsProfileComplete(false)
+          setLastLoginAt(undefined)
+          setAddresses([])
+          setOrders([])
+          try { sessionStorage.removeItem('bb_authed') } catch {}
         }
+
+        if (catalogRes?.ok) {
+          const catBody = (await catalogRes.json().catch(() => null)) as { products?: Product[] } | null
+          if (Array.isArray(catBody?.products) && catBody.products.length > 0) {
+            setCatalogProducts(catBody.products)
+          }
+        }
+        if (statusRes?.ok) {
+          const stBody = (await statusRes.json().catch(() => null)) as { contactPhone?: string } | null
+          if (stBody?.contactPhone) setResolvedPhone(stBody.contactPhone)
+        }
+      } catch {
+        setSession(null)
+        setErrorMsg('Unable to connect right now. Please check your connection and try again.')
+      } finally {
+        setLoading(false)
+        inFlightRef.current = null
       }
-      if (statusRes?.ok) {
-        const stBody = (await statusRes.json().catch(() => null)) as { contactPhone?: string } | null
-        if (stBody?.contactPhone) setResolvedPhone(stBody.contactPhone)
-      }
-    } catch {
-      setSession(null)
-      setErrorMsg('Unable to connect to the backend right now. Please retry in a moment.')
-    } finally {
-      setLoading(false)
-    }
+    })()
+    inFlightRef.current = job
+    return job
   }, [staticCatalogProducts.length])
 
   useEffect(() => {
@@ -125,7 +134,7 @@ export function AccountHydrator({
     return (
       <div className="flex min-h-[260px] flex-col items-center justify-center rounded-xl border border-border bg-white p-10 text-center">
         <Loader2 className="h-6 w-6 animate-spin text-plum" aria-hidden="true" />
-        <p className="mt-3 text-sm text-muted-foreground">Checking your verified account session...</p>
+        <p className="mt-3 text-sm text-muted-foreground">Loading your account...</p>
       </div>
     )
   }
@@ -151,7 +160,7 @@ export function AccountHydrator({
         </div>
       )}
       <AccountClient
-        key={`${session?.uid || 'anon'}:${name}:${addresses.length}:${orders.length}`}
+        key={session?.uid || 'anon'}
         session={session}
         initialName={name}
         isProfileComplete={isProfileComplete}

@@ -20,9 +20,9 @@ export default function cloudinaryLoader({
       const idx = parsed.pathname.indexOf(marker)
       const prefix = parsed.pathname.slice(0, idx + marker.length)
       const rest = parsed.pathname.slice(idx + marker.length)
-      // Avoid duplicating transforms if URL already begins with f_auto/w_/c_
-      const cleanRest = rest.replace(/^(?:[a-z]_[^/]+,)*[a-z]_[^/]+\/(?=v\d+\/|[^/]+\/)/i, (m) => {
-        return /(?:^|,)(?:f_auto|q_auto|w_\d+|c_limit)/.test(m) ? '' : m
+      // Avoid duplicating transforms when URL already has a leading transform segment
+      const cleanRest = rest.replace(/^(?:[a-z]{1,3}_[^/]+,)*[a-z]{1,3}_[^/]+\//i, (m) => {
+        return /(?:^|,)(?:f_|q_|w_|h_|c_|fl_|ar_|dpr_|e_|g_|t_)/i.test(m) ? '' : m
       })
       const transforms = ['f_auto', 'c_limit', `w_${width}`, `q_${quality || 'auto'}`].join(',')
       parsed.pathname = `${prefix}${transforms}/${cleanRest}`

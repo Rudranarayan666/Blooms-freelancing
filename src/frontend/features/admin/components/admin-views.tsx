@@ -69,6 +69,7 @@ import type {
 
 function useAdminData<T>(path: string) {
   const [data, setData] = useState<T | null>(null)
+  const [loadedPath, setLoadedPath] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -85,6 +86,7 @@ function useAdminData<T>(path: string) {
     } catch {
       setError('Unable to reach the admin backend right now.')
     } finally {
+      setLoadedPath(path)
       setLoading(false)
     }
   }, [path])
@@ -104,7 +106,7 @@ function useAdminData<T>(path: string) {
     }
   }, [reload])
 
-  return { data, loading, error, reload }
+  return { data, loading: loading || loadedPath !== path, error, reload }
 }
 
 function AdminLoadingBox() {

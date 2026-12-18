@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/frontend/lib/api-client'
 import { AdminSidebar } from '@/frontend/features/admin/components/sidebar'
-import { Toaster } from '@/frontend/components/ui/sonner'
 
 export function AdminDashboardShell({ children }: { children: ReactNode }) {
   const router = useRouter()
@@ -47,8 +46,7 @@ export function AdminDashboardShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-muted md:flex-row">
       <AdminSidebar />
-      <main className="flex-1 overflow-y-auto p-5 md:p-8">{children}</main>
-      <Toaster position="top-center" />
+      <main className="min-w-0 flex-1 overflow-y-auto p-5 md:p-8">{children}</main>
     </div>
   )
 }

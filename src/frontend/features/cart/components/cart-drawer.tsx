@@ -345,7 +345,7 @@ export function CartDrawer() {
             <SheetFooter className="border-t border-border bg-white px-5 py-4">
               {totalSavings > 0 && (
                 <div className="mb-1 flex w-full items-center justify-between text-xs font-semibold text-plum">
-                  <span>Product discounts saved</span>
+                  <span>You save</span>
                   <span>−{formatPrice(totalSavings)}</span>
                 </div>
               )}

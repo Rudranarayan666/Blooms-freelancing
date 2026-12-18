@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 declare global {
   interface Window {
@@ -36,6 +36,7 @@ export function TurnstileWidget({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const widgetIdRef = useRef<string | null>(null)
   const callbackRef = useRef(onToken)
+  const [loadError, setLoadError] = useState(false)
 
   useEffect(() => {
     callbackRef.current = onToken
@@ -47,6 +48,7 @@ export function TurnstileWidget({
 
     function renderWidget() {
       if (!mounted || !containerRef.current || !window.turnstile) return
+      setLoadError(false)
       if (widgetIdRef.current) {
         try {
           window.turnstile.remove(widgetIdRef.current)
@@ -64,6 +66,13 @@ export function TurnstileWidget({
       })
     }
 
+    function handleScriptError() {
+      if (mounted) {
+        setLoadError(true)
+        callbackRef.current('')
+      }
+    }
+
     if (window.turnstile) {
       renderWidget()
     } else {
@@ -77,9 +86,12 @@ export function TurnstileWidget({
         document.head.appendChild(script)
       }
       script.addEventListener('load', renderWidget)
+      script.addEventListener('error', handleScriptError)
       return () => {
         mounted = false
+        callbackRef.current('')
         script?.removeEventListener('load', renderWidget)
+        script?.removeEventListener('error', handleScriptError)
         if (widgetIdRef.current && window.turnstile) {
           try {
             window.turnstile.remove(widgetIdRef.current)
@@ -93,6 +105,7 @@ export function TurnstileWidget({
 
     return () => {
       mounted = false
+      callbackRef.current('')
       if (widgetIdRef.current && window.turnstile) {
         try {
           window.turnstile.remove(widgetIdRef.current)
@@ -118,8 +131,15 @@ export function TurnstileWidget({
   if (!turnstileSiteKey) return null
 
   return (
-    <div className="min-h-[65px] flex items-center justify-center">
-      <div ref={containerRef} />
+    <div className="flex flex-col items-center justify-center gap-1">
+      <div className="flex min-h-[65px] items-center justify-center">
+        <div ref={containerRef} />
+      </div>
+      {loadError && (
+        <p className="text-center text-[11px] text-amber-800">
+          Security check could not load. Please disable strict blockers or refresh the page.
+        </p>
+      )}
     </div>
   )
 }

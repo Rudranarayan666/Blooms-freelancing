@@ -186,8 +186,9 @@ export function AuthModal({
           router.refresh()
         }
       } catch {
-        setErrorMsg('Network error verifying OTP. Please retry.')
-        toast.error('Network error verifying OTP. Please retry.')
+        const msg = 'We could not verify that code right now. Please try again.'
+        setErrorMsg(msg)
+        toast.error(msg)
       } finally {
         setLoading(false)
       }
@@ -213,7 +214,7 @@ export function AuthModal({
       const cleanEmail = authEmail.trim().toLowerCase()
       if (!cleanEmail || code.length !== 6) return
       if (expiryCountdown <= 0) {
-        setErrorMsg('This verification code has expired. Please tap Resend OTP.')
+        setErrorMsg('This verification code has expired. Please tap Resend Code below.')
         return
       }
       setLoading(true)
@@ -245,8 +246,9 @@ export function AuthModal({
         if (onSuccess) onSuccess()
         router.refresh()
       } catch {
-        setErrorMsg('Network error verifying email code. Please retry.')
-        toast.error('Network error verifying email code. Please retry.')
+        const msg = 'We could not verify your email code right now. Please try again.'
+        setErrorMsg(msg)
+        toast.error(msg)
       } finally {
         setLoading(false)
       }
@@ -286,7 +288,7 @@ export function AuthModal({
       return
     }
     if (turnstileSiteKey && !turnstileToken) {
-      const msg = 'Please complete the human verification check first.'
+      const msg = 'Please complete the quick security check first.'
       setErrorMsg(msg)
       toast.error(msg)
       return
@@ -323,14 +325,17 @@ export function AuthModal({
       }
 
       setOtp('')
+      setTurnstileToken('')
+      setTurnstileReset((c) => c + 1)
       lastAutoSubmittedOtpRef.current = ''
       setStep('otp')
       setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
       setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
       toast.success('6-digit OTP sent to your mobile number.')
     } catch {
-      setErrorMsg('Network issue reaching SMS service. Please try again.')
-      toast.error('Network issue reaching SMS service. Please try again.')
+      const msg = 'Could not send OTP right now. Please check your connection and try again.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -339,6 +344,12 @@ export function AuthModal({
   async function handleResendOtp(channel: 'sms' | 'voice') {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10)
     if (!INDIAN_MOBILE_RE.test(cleanPhone)) return
+    if (turnstileSiteKey && !turnstileToken) {
+      const msg = 'Please complete the quick security check below before resending.'
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
 
     setLoading(true)
     setErrorMsg('')
@@ -362,11 +373,14 @@ export function AuthModal({
         const msg = body?.error || 'Unable to resend OTP right now.'
         setErrorMsg(msg)
         toast.error(msg)
+        setTurnstileToken('')
         setTurnstileReset((c) => c + 1)
         return
       }
 
       setOtp('')
+      setTurnstileToken('')
+      setTurnstileReset((c) => c + 1)
       lastAutoSubmittedOtpRef.current = ''
       setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
       setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
@@ -390,7 +404,7 @@ export function AuthModal({
       return
     }
     if (turnstileSiteKey && !turnstileToken) {
-      const msg = 'Please complete the human verification check first.'
+      const msg = 'Please complete the quick security check first.'
       setErrorMsg(msg)
       toast.error(msg)
       return
@@ -452,6 +466,8 @@ export function AuthModal({
 
         setEmailOtpPurpose('signup')
         setEmailOtp('')
+        setTurnstileToken('')
+        setTurnstileReset((c) => c + 1)
         lastAutoSubmittedEmailOtpRef.current = ''
         setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
         setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
@@ -478,6 +494,7 @@ export function AuthModal({
         const msg = body?.error || 'Could not send reset code.'
         setErrorMsg(msg)
         toast.error(msg)
+        setTurnstileToken('')
         setTurnstileReset((c) => c + 1)
         return
       }
@@ -485,14 +502,17 @@ export function AuthModal({
       setEmailOtpPurpose('reset')
       setEmailOtp('')
       setNewPassword('')
+      setTurnstileToken('')
+      setTurnstileReset((c) => c + 1)
       lastAutoSubmittedEmailOtpRef.current = ''
       setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
       setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
       setStep('email-otp')
-      toast.success('If that email exists, a 6-digit reset code was sent.')
+      toast.success('If an account matches that email, a 6-digit reset code is on its way.')
     } catch {
-      setErrorMsg('Network issue connecting to authentication server.')
-      toast.error('Network issue connecting to authentication server.')
+      const msg = 'Could not complete your request right now. Please check your connection and try again.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -501,6 +521,12 @@ export function AuthModal({
   async function handleResendEmailCode() {
     const cleanEmail = authEmail.trim().toLowerCase()
     if (!cleanEmail) return
+    if (turnstileSiteKey && !turnstileToken) {
+      const msg = 'Please complete the quick security check below before resending.'
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
     setLoading(true)
     setErrorMsg('')
     try {
@@ -522,10 +548,13 @@ export function AuthModal({
         const msg = body?.error || 'Unable to resend code right now.'
         setErrorMsg(msg)
         toast.error(msg)
+        setTurnstileToken('')
         setTurnstileReset((c) => c + 1)
         return
       }
       setEmailOtp('')
+      setTurnstileToken('')
+      setTurnstileReset((c) => c + 1)
       lastAutoSubmittedEmailOtpRef.current = ''
       setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
       setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
@@ -549,7 +578,7 @@ export function AuthModal({
       return
     }
     if (expiryCountdown <= 0) {
-      setErrorMsg('This reset code has expired. Please tap Resend OTP.')
+      setErrorMsg('This reset code has expired. Please tap Resend Code below.')
       return
     }
     setLoading(true)
@@ -583,8 +612,9 @@ export function AuthModal({
       if (onSuccess) onSuccess()
       router.refresh()
     } catch {
-      setErrorMsg('Network error resetting password. Please retry.')
-      toast.error('Network error resetting password. Please retry.')
+      const msg = 'Could not update your password right now. Please try again.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -632,10 +662,14 @@ export function AuthModal({
         return
       }
       window.dispatchEvent(new Event('bb-auth-change'))
-      toast.success('Profile completed! Welcome to Bloom Blossom.')
+      toast.success('Details saved! Welcome to Bloom Blossom.')
       onClose()
       if (onSuccess) onSuccess()
       router.refresh()
+    } catch {
+      const msg = 'We could not save your details right now. Please check your connection and try again.'
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -1130,14 +1164,19 @@ export function AuthModal({
               {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Verify & Login'}
             </button>
 
+            {turnstileSiteKey && cooldown <= 0 && (
+              <TurnstileWidget onToken={setTurnstileToken} resetCounter={turnstileReset} />
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setOtp('')
                   setErrorMsg('')
-                  setStep('phone')
+                  setTurnstileToken('')
                   setTurnstileReset((c) => c + 1)
+                  setStep('phone')
                 }}
                 className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
               >
@@ -1149,7 +1188,7 @@ export function AuthModal({
                 {voiceFallbackEnabled && (
                   <button
                     type="button"
-                    disabled={cooldown > 0 || loading}
+                    disabled={cooldown > 0 || loading || Boolean(turnstileSiteKey && !turnstileToken)}
                     onClick={() => void handleResendOtp('voice')}
                     className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground disabled:opacity-50"
                   >
@@ -1159,7 +1198,7 @@ export function AuthModal({
                 )}
                 <button
                   type="button"
-                  disabled={cooldown > 0 || loading}
+                  disabled={cooldown > 0 || loading || Boolean(turnstileSiteKey && !turnstileToken)}
                   onClick={() => void handleResendOtp('sms')}
                   className="font-semibold text-plum hover:underline disabled:text-muted-foreground disabled:no-underline"
                 >
@@ -1256,14 +1295,19 @@ export function AuthModal({
               )}
             </button>
 
+            {turnstileSiteKey && cooldown <= 0 && (
+              <TurnstileWidget onToken={setTurnstileToken} resetCounter={turnstileReset} />
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
               <button
                 type="button"
                 onClick={() => {
                   setEmailOtp('')
                   setErrorMsg('')
-                  setStep('phone')
+                  setTurnstileToken('')
                   setTurnstileReset((c) => c + 1)
+                  setStep('phone')
                 }}
                 className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
               >
@@ -1273,7 +1317,7 @@ export function AuthModal({
 
               <button
                 type="button"
-                disabled={cooldown > 0 || loading}
+                disabled={cooldown > 0 || loading || Boolean(turnstileSiteKey && !turnstileToken)}
                 onClick={() => void handleResendEmailCode()}
                 className="font-semibold text-plum hover:underline disabled:text-muted-foreground disabled:no-underline"
               >

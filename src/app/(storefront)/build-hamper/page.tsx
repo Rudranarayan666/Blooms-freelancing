@@ -44,10 +44,10 @@ export default async function BuildHamperPage() {
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-3">
                 <Link
-                  href="/shop/hamper"
+                  href="/shop"
                   className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-6 text-xs font-medium text-white"
                 >
-                  Browse Gift Hampers
+                  Browse Gift Shop
                 </Link>
                 <a
                   href={whatsappLink(

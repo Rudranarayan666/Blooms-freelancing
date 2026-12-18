@@ -295,7 +295,7 @@ export function ProductForm({
               {images.map((img, i) => (
                 <span key={`${img}-${i}`} className="group relative h-24 w-24 overflow-hidden rounded-md border border-border bg-muted/40">
                   <Image
-                    src={img || '/placeholder.svg'}
+                    src={img || '/logo/bloom-blossom-logo.png'}
                     alt={`${product?.name || 'Product'} photo ${i + 1}`}
                     fill
                     unoptimized={isUnoptimizedImageSrc(img)}

@@ -60,8 +60,16 @@ export function CouponForm({
     })
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      setDiscountType(coupon?.discountType ?? 'percent')
+      setActive(coupon?.active ?? true)
+    }
+    setOpen(nextOpen)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
           trigger ?? (

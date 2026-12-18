@@ -67,7 +67,14 @@ export function RecordRecentlyViewed({ product }: { product: Product }) {
       // ignore storage quota errors
     }
 
-    // Best-effort isolated server preference sync when customer session cookie exists.
+    // Best-effort isolated server preference sync only when customer session exists.
+    let hasSessionFlag = false
+    try {
+      hasSessionFlag = sessionStorage.getItem('bb_authed') === '1'
+    } catch {
+      hasSessionFlag = false
+    }
+    if (!hasSessionFlag) return
     void apiFetch('/api/customer/personalisation', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

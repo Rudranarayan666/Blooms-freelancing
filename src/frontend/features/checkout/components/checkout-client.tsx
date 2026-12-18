@@ -68,10 +68,25 @@ export function CheckoutClient({
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalStep, setAuthModalStep] = useState<'phone' | 'profile'>('phone')
   const [pendingSubmitOnAuth, setPendingSubmitOnAuth] = useState(false)
-  const [verifiedOverride, setVerifiedOverride] = useState<boolean | null>(null)
-  const [profileOverride, setProfileOverride] = useState<boolean | null>(null)
-  const isVerified = verifiedOverride ?? Boolean(session && session.phoneVerified !== false)
-  const profileComplete = profileOverride ?? (session ? session.isProfileComplete !== false : false)
+  const [verifiedOverride, setVerifiedOverride] = useState<{
+    uid: string
+    value: boolean
+  } | null>(null)
+  const [profileOverride, setProfileOverride] = useState<{
+    uid: string
+    value: boolean
+  } | null>(null)
+  const sessionUidKey = session?.uid || 'anon'
+  const isVerified =
+    verifiedOverride?.uid === sessionUidKey
+      ? verifiedOverride.value
+      : Boolean(session && session.phoneVerified !== false)
+  const profileComplete =
+    profileOverride?.uid === sessionUidKey
+      ? profileOverride.value
+      : session
+        ? session.isProfileComplete !== false
+        : false
   const [agreedTerms, setAgreedTerms] = useState(false)
   const [loading, setLoading] = useState(false)
   const [couponInput, setCouponInput] = useState('')
@@ -124,8 +139,7 @@ export function CheckoutClient({
 
   useEffect(() => {
     const cleanPin = formData.pincode.trim()
-    const hasHamper = items.some((i) => i.itemType === 'custom-hamper')
-    if (items.length === 0 || (!/^\d{6}$/.test(cleanPin) && !hasHamper)) {
+    if (items.length === 0) {
       return
     }
     let cancelled = false
@@ -206,6 +220,7 @@ export function CheckoutClient({
         if (appliedCoupon) {
           if (data.couponError) {
             setCouponDiscount(0)
+            setAppliedCoupon('')
           } else if (typeof data.discountAmount === 'number') {
             setCouponDiscount(data.discountAmount)
           }
@@ -280,7 +295,6 @@ export function CheckoutClient({
     if (!code) {
       setAppliedCoupon('')
       setCouponDiscount(0)
-      setQuotedShipping(null)
       return
     }
     setApplyingCoupon(true)
@@ -327,6 +341,8 @@ export function CheckoutClient({
       setCouponDiscount(data?.discountAmount ?? 0)
       if (typeof data?.shippingFee === 'number') setQuotedShipping(data.shippingFee)
       toast.success(`Coupon ${code} applied!`)
+    } catch {
+      toast.error('Could not check that coupon right now. Please try again.')
     } finally {
       setApplyingCoupon(false)
     }
@@ -406,10 +422,8 @@ export function CheckoutClient({
       substitutionPreference === 'confirm-whatsapp'
         ? '[Substitution: Ask me on WhatsApp before changing stems/shades]'
         : '[Substitution: Artist choice matching theme]'
-    const combinedNotes = [formData.notes.trim(), subLabel]
-      .filter(Boolean)
-      .join(' ')
-      .slice(0, 500)
+    const trimmedNotes = formData.notes.trim().slice(0, Math.max(0, 498 - subLabel.length))
+    const combinedNotes = [trimmedNotes, subLabel].filter(Boolean).join(' ')
 
     const customerPayload = {
       name: formData.name.trim(),
@@ -468,12 +482,12 @@ export function CheckoutClient({
       if (!res.ok || !data?.orderNumber) {
         const errData = data as { error?: string; code?: string } | null
         if (errData?.code === 'PHONE_NOT_VERIFIED') {
-          setVerifiedOverride(false)
+          setVerifiedOverride({ uid: sessionUidKey, value: false })
           setAuthModalStep('phone')
           setPendingSubmitOnAuth(true)
           setAuthModalOpen(true)
         } else if (errData?.code === 'PROFILE_INCOMPLETE') {
-          setProfileOverride(false)
+          setProfileOverride({ uid: sessionUidKey, value: false })
           setAuthModalStep('profile')
           setPendingSubmitOnAuth(true)
           setAuthModalOpen(true)
@@ -902,7 +916,7 @@ export function CheckoutClient({
                 <span>
                   {quotedShipping !== null || deliveryFee > 0
                     ? shippingCost === 0
-                      ? 'Free (threshold met)'
+                      ? 'Free Delivery'
                       : formatPrice(shippingCost)
                     : 'Confirmed via WhatsApp by pincode'}
                 </span>
@@ -1195,13 +1209,31 @@ export function CheckoutClient({
             setPendingSubmitOnAuth(false)
           }}
           onSuccess={() => {
-            setVerifiedOverride(true)
-            setProfileOverride(true)
+            setVerifiedOverride({ uid: sessionUidKey, value: true })
+            setProfileOverride({ uid: sessionUidKey, value: true })
             setAuthModalOpen(false)
             const shouldSubmit = pendingSubmitOnAuth
             setPendingSubmitOnAuth(false)
             if (onRefresh) onRefresh()
             else router.refresh()
+            void apiFetch('/api/account/overview')
+              .then((r) => (r.ok ? r.json() : null))
+              .then((ov: { profile?: { name?: string; addresses?: SavedAddress[] } } | null) => {
+                if (!ov?.profile) return
+                const firstAddr = ov.profile.addresses?.[0]
+                setFormData((prev) => ({
+                  ...prev,
+                  name: prev.name.trim() ? prev.name : ov.profile?.name || prev.name,
+                  address: prev.address.trim() ? prev.address : firstAddr?.address || prev.address,
+                  addressLine2: prev.addressLine2.trim() ? prev.addressLine2 : firstAddr?.addressLine2 || prev.addressLine2,
+                  city: prev.city.trim() && prev.address.trim() ? prev.city : firstAddr?.city || prev.city,
+                  pincode: prev.pincode.trim() ? prev.pincode : firstAddr?.pincode || prev.pincode,
+                  deliveryInstructions: prev.deliveryInstructions.trim()
+                    ? prev.deliveryInstructions
+                    : firstAddr?.deliveryInstructions || prev.deliveryInstructions,
+                }))
+              })
+              .catch(() => null)
             if (shouldSubmit) {
               void handlePlaceOrder(true)
             }

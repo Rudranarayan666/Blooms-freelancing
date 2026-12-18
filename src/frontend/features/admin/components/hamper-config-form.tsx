@@ -71,8 +71,19 @@ export function HamperConfigForm({
     })
   }
 
+  function handleOpenChange(nextOpen: boolean) {
+    if (nextOpen) {
+      setBaseSlugs(config?.baseProductSlugs ?? [])
+      setAddonSlugs(config?.allowedAddonSlugs ?? [])
+      setAllowPersonalisation(config?.allowPersonalisation ?? true)
+      setActive(config?.active ?? true)
+      setFeatured(Boolean(config?.featured))
+    }
+    setOpen(nextOpen)
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger
         render={
           trigger ?? (

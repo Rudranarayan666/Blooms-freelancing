@@ -309,7 +309,7 @@ export function ContentForm({ content }: { content: SiteContent }) {
               {banners.map((img, i) => (
                 <span key={`${img}-${i}`} className="relative h-24 w-36 overflow-hidden rounded-md border border-border">
                   <Image
-                    src={img || '/placeholder.svg'}
+                    src={img || '/logo/bloom-blossom-logo.png'}
                     alt={`Promotional banner ${i + 1} preview`}
                     fill
                     unoptimized={isUnoptimizedImageSrc(img)}

@@ -29,9 +29,21 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
       toast.error('Please accept the Privacy Policy consent to send your inquiry.')
       return
     }
-    const cleanName = name.trim() || '—'
-    const cleanPhone = phone.trim() || 'no phone provided'
-    const cleanMsg = message.trim() || "I'd like to know more about your gifts."
+    const cleanName = name.trim()
+    const cleanPhone = phone.trim()
+    const cleanMsg = message.trim()
+    if (cleanName.length < 2) {
+      toast.error('Please enter your name (at least 2 characters).')
+      return
+    }
+    if (cleanPhone.replace(/\D/g, '').length < 10) {
+      toast.error('Please enter a valid 10-digit WhatsApp or phone number.')
+      return
+    }
+    if (cleanMsg.length < 5) {
+      toast.error('Please share a short message about what you are looking for.')
+      return
+    }
     const fallbackUrl = whatsappLink(
       `Hi Bloom Blossom! My name is ${cleanName} (${cleanPhone}). ${cleanMsg}`,
       studioPhone,

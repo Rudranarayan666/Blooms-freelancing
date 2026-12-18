@@ -40,18 +40,18 @@ export async function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/shop/hamper" className="hover:text-foreground">
+                <Link href="/build-hamper" className="hover:text-foreground">
                   Gift Hampers
                 </Link>
               </li>
               <li>
-                <Link href="/shop/chocolate" className="hover:text-foreground">
-                  Chocolate Bouquets
+                <Link href="/shop/real" className="hover:text-foreground">
+                  Fresh Flowers
                 </Link>
               </li>
               <li>
-                <Link href="/shop/wedding-nikah" className="hover:text-foreground">
-                  Wedding &amp; Nikah Specials
+                <Link href="/shop/artificial" className="hover:text-foreground">
+                  Keepsake Flowers
                 </Link>
               </li>
             </ul>

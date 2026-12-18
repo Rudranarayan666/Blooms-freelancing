@@ -263,9 +263,9 @@ export function GiftFinderClient({
               aria-label="Filter by product age"
               className="h-9 rounded-md border border-border bg-white px-2.5 text-xs text-foreground outline-none focus:border-foreground"
             >
-              <option value="all">New &amp; Older Products</option>
-              <option value="new">New Products (Recent 30d)</option>
-              <option value="older">Older / Classic Catalog</option>
+              <option value="all">All Collections</option>
+              <option value="new">New Arrivals</option>
+              <option value="older">Classic Favourites</option>
             </select>
 
             <select
@@ -370,7 +370,7 @@ export function GiftFinderClient({
             <div className="border border-border bg-white p-8 text-center">
               <p className="text-sm text-foreground/85">
                 {ageFilter === 'older'
-                  ? 'All active catalog products were added recently — switch to "New & Older Products" or sort "Older Products First" to browse from earliest added.'
+                  ? 'All active bouquets are recent studio additions — switch to "All Collections" to view every creation.'
                   : 'No in-stock combinations match every active filter right now.'}
               </p>
               <button

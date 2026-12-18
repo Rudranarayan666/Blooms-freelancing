@@ -286,6 +286,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
           writeCart(serverItems)
         } else if (local.length > 0 && serverItems.length === 0) {
           syncCartToServer(local, readGiftNote(), readSubPref())
+        } else if (local.length > 0 && serverItems.length > 0) {
+          const seenKeys = new Set(local.map((it) => it.lineId || it.slug))
+          const additions = serverItems.filter((it) => !seenKeys.has(it.lineId || it.slug))
+          if (additions.length > 0) {
+            const merged = [...local, ...additions]
+            writeCart(merged)
+            syncCartToServer(merged, readGiftNote(), readSubPref())
+          }
         }
 
         if (remote.giftNote && !readGiftNote()) {
@@ -324,12 +332,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
         // ignore
       }
     }
+    const handleAuthChange = () => {
+      hasServerCartSession = null
+      void syncRemote()
+    }
     void syncRemote()
-    window.addEventListener('bb-auth-change', syncRemote)
+    window.addEventListener('bb-auth-change', handleAuthChange)
     window.addEventListener('bb-auth-clear', handleClear)
     return () => {
       active = false
-      window.removeEventListener('bb-auth-change', syncRemote)
+      window.removeEventListener('bb-auth-change', handleAuthChange)
       window.removeEventListener('bb-auth-clear', handleClear)
     }
   }, [])

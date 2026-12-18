@@ -93,8 +93,19 @@ export function AccountClient({
   const [signingOutAll, setSigningOutAll] = useState(false)
 
   useEffect(() => {
+    if (authParam) {
+      const cleanUrl = new URL(window.location.href)
+      cleanUrl.searchParams.delete('auth')
+      window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search)
+    }
+  }, [authParam])
+
+  useEffect(() => {
     if (authErrorParam) {
       toast.error(authErrorParam)
+      const cleanUrl = new URL(window.location.href)
+      cleanUrl.searchParams.delete('authError')
+      window.history.replaceState({}, '', cleanUrl.pathname + cleanUrl.search)
     }
   }, [authErrorParam])
 
@@ -169,7 +180,7 @@ export function AccountClient({
       if (body.message) toast.info(body.message)
       else toast.success('Order tracking refreshed.')
     } catch {
-      toast.error('Could not reach tracking service right now.')
+      toast.error('We could not reach our tracking partner right now. Please try again in a moment.')
       setTrackingByOrder((prev) => ({
         ...prev,
         [orderNumber]: { ...(prev[orderNumber] || {}), loading: false },
@@ -239,15 +250,22 @@ export function AccountClient({
               triggerRefresh()
             }
           } catch {
-            toast.error('Network issue confirming payment. Please refresh your orders shortly.')
+            toast.error('Could not confirm payment status right now. Refreshing your order...')
+          } finally {
+            setPayingOrder(null)
           }
+        },
+        modal: {
+          ondismiss: () => {
+            setPayingOrder(null)
+            toast.info('Payment paused. Your reserved order stays saved here whenever you are ready.')
+          },
         },
       })
       rzp.open()
     } catch {
-      toast.error('Unable to start online payment right now.')
-    } finally {
       setPayingOrder(null)
+      toast.error('Unable to start online payment right now.')
     }
   }
 
@@ -270,10 +288,12 @@ export function AccountClient({
       setSubApprovedOrders((prev) => ({ ...prev, [orderNumber]: approved }))
       toast.success(
         approved
-          ? 'Substitution approved! Studio will proceed with crafting.'
-          : 'Callback noted — our studio will reach out before substituting.',
+          ? 'Preference saved — our florists will go ahead with crafting.'
+          : 'Callback requested — our studio will message or call you first.',
       )
       triggerRefresh()
+    } catch {
+      toast.error('Could not save your preference right now. Please try again.')
     } finally {
       setSubBusyOrder(null)
     }
@@ -375,6 +395,9 @@ export function AccountClient({
       toast.success('Profile & addresses updated.')
       triggerRefresh()
       return true
+    } catch {
+      toast.error('Could not save your account details right now. Please try again.')
+      return false
     } finally {
       setSavingProfile(false)
     }
@@ -412,9 +435,12 @@ export function AccountClient({
     setSigningOut(true)
     try {
       await apiFetch('/api/auth/logout', { method: 'POST' })
+      try { sessionStorage.removeItem('bb_authed') } catch {}
       window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Signed out.')
       triggerRefresh()
+    } catch {
+      toast.error('Could not sign out right now. Please try again.')
     } finally {
       setSigningOut(false)
     }
@@ -425,12 +451,15 @@ export function AccountClient({
     try {
       const res = await apiFetch('/api/auth/logout-all', { method: 'POST' })
       if (!res.ok) {
-        toast.error('Could not revoke all sessions right now.')
+        toast.error('Could not sign out all devices right now.')
         return
       }
+      try { sessionStorage.removeItem('bb_authed') } catch {}
       window.dispatchEvent(new Event('bb-auth-clear'))
       toast.success('Signed out from all devices.')
       triggerRefresh()
+    } catch {
+      toast.error('Could not sign out all devices right now. Please try again.')
     } finally {
       setSigningOutAll(false)
     }
@@ -446,14 +475,17 @@ export function AccountClient({
       const res = await apiFetch('/api/account/delete', { method: 'DELETE' })
       const body = await res.json().catch(() => null)
       if (!res.ok) {
-        toast.error(body?.error || 'Could not delete your account data.')
+        toast.error(body?.error || 'Could not remove your account details right now.')
         return
       }
       clearCart()
+      try { sessionStorage.removeItem('bb_authed') } catch {}
       window.dispatchEvent(new Event('bb-auth-clear'))
-      toast.success('Your profile, addresses, and personal order identifiers have been deleted.')
+      toast.success('Your profile, saved addresses, and personal details have been removed.')
       setConfirmDeleteData(false)
       triggerRefresh()
+    } catch {
+      toast.error('Could not remove your account right now. Please try again.')
     } finally {
       setDeletingAccount(false)
     }
@@ -467,8 +499,8 @@ export function AccountClient({
         </div>
         <h2 className="mt-4 text-xl font-bold text-foreground">Sign in to view your orders</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Verify your 10-digit mobile number via OTP to inspect your order history, prepaid
-          payment status, saved delivery addresses, and one-click reordering.
+          Sign in with Google, Email, or Mobile OTP to check your orders, delivery tracking,
+          saved addresses, and easy one-click reordering.
         </p>
         <div className="mt-6 flex flex-col gap-2.5">
           <button
@@ -562,8 +594,8 @@ export function AccountClient({
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <p className="text-base font-bold text-foreground">
                 {session.phoneVerified
-                  ? session.phone || session.uid
-                  : session.email || session.name || session.uid}
+                  ? session.phone || session.name || 'Verified Customer'
+                  : session.email || session.name || 'Signed in Customer'}
               </p>
               {session.phoneVerified ? (
                 <button
@@ -803,7 +835,9 @@ export function AccountClient({
                     {order.customer?.notes && (
                       <p className="mt-3 bg-blush-soft px-3 py-2 text-xs text-foreground/85">
                         <span className="font-semibold">Notes: </span>
-                        {order.customer.notes}
+                        {order.customer.notes
+                          .replace(/\[Substitution:\s*/gi, '')
+                          .replace(/\]/g, '')}
                       </p>
                     )}
 
@@ -1173,8 +1207,8 @@ export function AccountClient({
                 checked={confirmDeleteData}
                 onCheckedChange={setConfirmDeleteData}
               >
-                I understand this permanently deletes my saved profile and anonymizes personal
-                order details.
+                I understand this permanently removes my saved profile, addresses, and personal
+                contact details from past orders.
               </Checkbox>
             </div>
             <button

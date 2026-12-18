@@ -157,12 +157,16 @@ export function WishlistProvider({ children }: { children: ReactNode }) {
       }
       window.dispatchEvent(new Event(WISHLIST_EVENT))
     }
+    const handleAuthChange = () => {
+      hasServerWishlistSession = null
+      void syncRemote()
+    }
     void syncRemote()
-    window.addEventListener('bb-auth-change', syncRemote)
+    window.addEventListener('bb-auth-change', handleAuthChange)
     window.addEventListener('bb-auth-clear', handleClear)
     return () => {
       active = false
-      window.removeEventListener('bb-auth-change', syncRemote)
+      window.removeEventListener('bb-auth-change', handleAuthChange)
       window.removeEventListener('bb-auth-clear', handleClear)
     }
   }, [])

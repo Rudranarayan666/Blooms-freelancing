@@ -25,21 +25,30 @@ export function ProductReviews({
   initialReviews: ReviewRecord[]
 }) {
   const [reviews, setReviews] = useState<ReviewRecord[]>(initialReviews)
+  const [reviewsLoading, setReviewsLoading] = useState(true)
+  const [reviewsError, setReviewsError] = useState(false)
+  const [refreshTick, setRefreshTick] = useState(0)
 
   useEffect(() => {
     let cancelled = false
     apiFetch(`/api/reviews?productSlug=${encodeURIComponent(productSlug)}`)
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('load failed'))))
       .then((data: { reviews?: ReviewRecord[] } | null) => {
-        if (!cancelled && Array.isArray(data?.reviews)) {
-          setReviews(data.reviews)
+        if (!cancelled) {
+          if (Array.isArray(data?.reviews)) setReviews(data.reviews)
+          setReviewsError(false)
         }
       })
-      .catch(() => null)
+      .catch(() => {
+        if (!cancelled) setReviewsError(true)
+      })
+      .finally(() => {
+        if (!cancelled) setReviewsLoading(false)
+      })
     return () => {
       cancelled = true
     }
-  }, [productSlug])
+  }, [productSlug, refreshTick])
   const [formOpen, setFormOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [authIntent, setAuthIntent] = useState<'photo' | 'submit'>('submit')
@@ -73,7 +82,7 @@ export function ProductReviews({
       if (res.status === 401) {
         setAuthIntent('photo')
         setAuthOpen(true)
-        toast.info('Please verify your mobile number first to attach a photo.')
+        toast.info('Please sign in first to attach a review photo.')
         return
       }
       const body = (await res.json().catch(() => null)) as { url?: string; error?: string } | null
@@ -121,11 +130,12 @@ export function ProductReviews({
         toast.error(body?.error || 'Could not submit your review.')
         return false
       }
-      toast.success(body?.message || 'Review submitted for studio moderation.')
+      toast.success(body?.message || 'Thank you! Your review has been received.')
       setTitle('')
       setComment('')
       setImageUrl('')
       setFormOpen(false)
+      setRefreshTick((t) => t + 1)
       return true
     } catch {
       toast.error('Network error submitting review. Please try again.')
@@ -167,11 +177,17 @@ export function ProductReviews({
                 ))}
               </span>
               <span className="font-semibold text-foreground">{avgRating}</span>
-              <span>based on {reviews.length} verified studio-approved review{reviews.length === 1 ? '' : 's'}</span>
+              <span>based on {reviews.length} customer review{reviews.length === 1 ? '' : 's'}</span>
             </div>
+          ) : reviewsLoading ? (
+            <p className="mt-1 text-sm text-muted-foreground">Loading customer reviews...</p>
+          ) : reviewsError ? (
+            <p className="mt-1 text-sm text-muted-foreground">
+              Customer reviews are temporarily unavailable. Please try again later.
+            </p>
           ) : (
             <p className="mt-1 text-sm text-muted-foreground">
-              No reviews yet for {productName}. Customers who sign in via mobile OTP can share feedback.
+              Be the first to review {productName}. Sign in to share your experience.
             </p>
           )}
         </div>
@@ -194,7 +210,7 @@ export function ProductReviews({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-foreground">Share your experience</h3>
             <span className="text-xs text-muted-foreground">
-              Reviews publish after studio moderation
+              Published after a quick quality check
             </span>
           </div>
 
