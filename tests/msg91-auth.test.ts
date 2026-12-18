@@ -37,6 +37,7 @@ import {
 import { verifyTurnstileToken } from '../src/backend/security/turnstile'
 import {
   AuthAuditLogModel,
+  CartModel,
   OAuthTransactionModel,
   OtpChallengeModel,
   PendingGoogleLinkModel,
@@ -45,6 +46,7 @@ import {
   RevokedTokenModel,
   SmsMonthlyQuotaModel,
   UserModel,
+  WishlistModel,
 } from '../src/backend/database/models'
 import { completeCustomerProfile } from '../src/backend/customers/customer-service'
 import { handleCustomerLogout as logoutPost, handleCustomerLogoutAll as logoutAllPost, handleGoogleCallback as googleCallbackGet, handleGooglePendingCancel as googlePendingPost, handleGooglePendingGet as googlePendingGet, handleGoogleStart as googleStartGet, handleOtpResend as otpResendPost, handleOtpSend as otpSendPost, handleOtpVerify as otpVerifyPost } from '../src/backend/routes/auth'
@@ -167,6 +169,8 @@ function installInMemoryAuthDbStub() {
       { name: 'phoneHash_1', unique: true },
       { name: 'phoneKey_1', unique: true },
       { name: 'googleSub_1', unique: true },
+      { name: 'authEmail_1', unique: true },
+      { name: 'challengeKey_1', unique: true },
       { name: 'txId_1', unique: true },
       { name: 'pendingId_1', unique: true },
       { name: 'monthKey_1', unique: true },
@@ -485,6 +489,11 @@ function installInMemoryAuthDbStub() {
     return { matchedCount: 1, modifiedCount: 1 }
   }
 
+  const origCartFind = CartModel.findOne
+  const origWishlistFind = WishlistModel.findOne
+  ;(CartModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
+  ;(WishlistModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
+
   return {
     challenges,
     users,
@@ -512,6 +521,8 @@ function installInMemoryAuthDbStub() {
       OtpChallengeModel.findOne = origOtp.findOne
       OtpChallengeModel.findOneAndUpdate = origOtp.findOneAndUpdate
       OtpChallengeModel.updateOne = origOtp.updateOne
+      CartModel.findOne = origCartFind
+      WishlistModel.findOne = origWishlistFind
       OAuthTransactionModel.create = origOAuthTx.create
       OAuthTransactionModel.findOneAndUpdate = origOAuthTx.findOneAndUpdate
       PendingGoogleLinkModel.create = origPending.create
