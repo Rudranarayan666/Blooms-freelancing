@@ -46,8 +46,9 @@ test('shipping zone detection and delivery compatibility enforce Mumbai/Thane fr
     isLocalFreshProduct({ shippingType: 'pan-india', categories: ['single-rose', 'artificial'] }),
     false,
   )
-  // Legacy products without explicit shippingType retain category-based fresh detection
-  assert.equal(isLocalFreshProduct({ categories: ['single-rose'] }), true)
+  // Without explicit shippingType, only 'real' triggers fresh-flower local restriction (single-rose keepsakes ship pan-India)
+  assert.equal(isLocalFreshProduct({ categories: ['single-rose'] }), false)
+  assert.equal(isLocalFreshProduct({ categories: ['real'] }), true)
 })
 
 test('shipping fee thresholds calculate accurately by zone', () => {

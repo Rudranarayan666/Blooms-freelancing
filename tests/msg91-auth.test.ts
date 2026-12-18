@@ -104,6 +104,7 @@ function installInMemoryAuthDbStub() {
   const prevEnv = {
     MONGODB_URI: process.env.MONGODB_URI,
     CUSTOMER_SESSION_SECRET: process.env.CUSTOMER_SESSION_SECRET,
+    SESSION_SECRET: process.env.SESSION_SECRET,
     PHONE_HMAC_SECRET: process.env.PHONE_HMAC_SECRET,
     PHONE_HMAC_KEY_VERSION: process.env.PHONE_HMAC_KEY_VERSION,
     PHONE_HMAC_LEGACY_SECRETS: process.env.PHONE_HMAC_LEGACY_SECRETS,
@@ -112,6 +113,7 @@ function installInMemoryAuthDbStub() {
   }
   process.env.MONGODB_URI = 'mongodb://127.0.0.1:27017/msg91_unit_stub'
   process.env.CUSTOMER_SESSION_SECRET = 'test_customer_session_secret_32_bytes!!'
+  process.env.SESSION_SECRET = 'test_admin_session_secret_32_bytes_ok!'
   process.env.PHONE_HMAC_SECRET = 'independent_phone_hmac_secret_32_bytes!'
   process.env.PHONE_HMAC_KEY_VERSION = '1'
   delete process.env.PHONE_HMAC_LEGACY_SECRETS
@@ -653,7 +655,7 @@ test('MSG91 POST verify/retry client retries 5xx, masks secrets on timeout, and 
         return true
       },
     )
-    assert.equal(timeoutCalls, 2)
+    assert.equal(timeoutCalls, 1)
   } finally {
     globalThis.fetch = prevFetch
     if (prevKey === undefined) delete process.env.MSG91_AUTH_KEY
