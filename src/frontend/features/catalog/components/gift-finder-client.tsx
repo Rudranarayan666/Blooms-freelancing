@@ -16,15 +16,20 @@ import {
   type RecipientId,
 } from '../discovery-config'
 import { ProductCard } from './product-card'
+import { useLiveCatalogData } from '@/frontend/lib/live-catalog-client'
 import { cn } from '@/frontend/lib/utils'
 
 export function GiftFinderClient({
-  products,
-  categories = [],
+  products: initialProducts,
+  categories: initialCategories = [],
 }: {
   products: Product[]
   categories?: Category[]
 }) {
+  const { products, categories } = useLiveCatalogData({
+    products: initialProducts,
+    categories: initialCategories,
+  })
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [occasion, setOccasion] = useState<OccasionId>('birthday')
   const [recipient, setRecipient] = useState<RecipientId>('her')

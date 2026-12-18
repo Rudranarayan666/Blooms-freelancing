@@ -21,11 +21,12 @@ import {
 } from '@/frontend/features/catalog/discovery-config'
 import type { Product, Category } from '@/shared/types/catalog'
 import { whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
+import { useLiveCatalogData } from '@/frontend/lib/live-catalog-client'
 import { cn } from '@/frontend/lib/utils'
 
 export function ShopCatalog({
-  products = [],
-  categories = [],
+  products: initialProducts = [],
+  categories: initialCategories = [],
   studioPhone,
   initialCategory = null,
 }: {
@@ -34,6 +35,10 @@ export function ShopCatalog({
   studioPhone?: string
   initialCategory?: string | null
 }) {
+  const { products, categories } = useLiveCatalogData({
+    products: initialProducts,
+    categories: initialCategories,
+  })
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
