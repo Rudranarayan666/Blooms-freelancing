@@ -36,9 +36,17 @@ import {
 } from '../src/backend/security/hmac-token'
 import { verifyTurnstileToken } from '../src/backend/security/turnstile'
 import {
+  ADMIN_COOKIE_NAME,
+  getAdminSession,
+} from '../src/backend/auth/admin-auth'
+import { encodeAdminToken } from '../src/backend/auth/admin-token'
+import { getOrdersByCustomer } from '../src/backend/orders/order-service'
+import {
+  AdminUserModel,
   AuthAuditLogModel,
   CartModel,
   OAuthTransactionModel,
+  OrderModel,
   OtpChallengeModel,
   PendingGoogleLinkModel,
   RateLimitModel,
@@ -134,13 +142,13 @@ function installInMemoryAuthDbStub() {
   })
   const origConnect = mongoose.connect
   const origStartSession = mongoose.startSession
-  ;(mongoose as unknown as { connect: () => Promise<typeof mongoose> }).connect = async () => mongoose
-  ;(mongoose as unknown as { startSession: () => Promise<unknown> }).startSession = async () => ({
-    withTransaction: async (fn: () => Promise<void>) => {
-      await fn()
-    },
-    endSession: async () => undefined,
-  })
+    ; (mongoose as unknown as { connect: () => Promise<typeof mongoose> }).connect = async () => mongoose
+    ; (mongoose as unknown as { startSession: () => Promise<unknown> }).startSession = async () => ({
+      withTransaction: async (fn: () => Promise<void>) => {
+        await fn()
+      },
+      endSession: async () => undefined,
+    })
   if (g._mongoose) {
     g._mongoose.conn = mongoose
     g._mongoose.promise = Promise.resolve(mongoose)
@@ -175,14 +183,14 @@ function installInMemoryAuthDbStub() {
       { name: 'pendingId_1', unique: true },
       { name: 'monthKey_1', unique: true },
     ]
-    ;(m as unknown as { createIndexes: () => Promise<void> }).createIndexes = async () => undefined
-    ;(m as unknown as { countDocuments: () => Promise<number> }).countDocuments = async () => 0
-    ;(m as unknown as { aggregate: () => Promise<unknown[]> }).aggregate = async () => []
+      ; (m as unknown as { createIndexes: () => Promise<void> }).createIndexes = async () => undefined
+      ; (m as unknown as { countDocuments: () => Promise<number> }).countDocuments = async () => 0
+      ; (m as unknown as { aggregate: () => Promise<unknown[]> }).aggregate = async () => []
     savedIndexStubs.push(() => {
       if (origIndexes) col.indexes = origIndexes
-      ;(m as unknown as { createIndexes: typeof origCreate }).createIndexes = origCreate
-      ;(m as unknown as { countDocuments: typeof origCount }).countDocuments = origCount
-      ;(m as unknown as { aggregate: typeof origAgg }).aggregate = origAgg
+        ; (m as unknown as { createIndexes: typeof origCreate }).createIndexes = origCreate
+        ; (m as unknown as { countDocuments: typeof origCount }).countDocuments = origCount
+        ; (m as unknown as { aggregate: typeof origAgg }).aggregate = origAgg
     })
   }
 
@@ -203,67 +211,67 @@ function installInMemoryAuthDbStub() {
     findOneAndUpdate: OtpChallengeModel.findOneAndUpdate,
     updateOne: OtpChallengeModel.updateOne,
   }
-  ;(OtpChallengeModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
-    for (const c of challenges.values()) {
-      if (matchesDocFilter(c, filter)) return wrapQuery({ ...c })
-    }
-    return wrapQuery(null)
-  }
-  ;(OtpChallengeModel as unknown as AnyRecord).updateOne = async (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord },
-  ) => {
-    const doc = filter.phoneHash ? challenges.get(String(filter.phoneHash)) : undefined
-    if (!doc || !matchesDocFilter(doc, filter)) return { matchedCount: 0, modifiedCount: 0 }
-    if (update.$set) Object.assign(doc, update.$set)
-    return { matchedCount: 1, modifiedCount: 1 }
-  }
-  ;(OtpChallengeModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord; $unset?: AnyRecord; $inc?: AnyRecord },
-    options?: { upsert?: boolean; returnDocument?: string; new?: boolean },
-  ) => {
-    const phoneHash = String(filter.phoneHash || '')
-    let doc = challenges.get(phoneHash)
-    if (!doc && options?.upsert) {
-      doc = { phoneHash, attempts: 0 }
-      challenges.set(phoneHash, doc)
-    }
-    if (!doc || !matchesDocFilter(doc, filter)) return wrapQuery(null)
-
-    const before = { ...doc }
-    if (update.$inc) {
-      for (const [k, v] of Object.entries(update.$inc)) {
-        doc[k] = Number(doc[k] ?? 0) + Number(v)
+    ; (OtpChallengeModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
+      for (const c of challenges.values()) {
+        if (matchesDocFilter(c, filter)) return wrapQuery({ ...c })
       }
+      return wrapQuery(null)
     }
-    if (update.$set) Object.assign(doc, update.$set)
-    if (update.$unset) {
-      for (const k of Object.keys(update.$unset)) delete doc[k]
+    ; (OtpChallengeModel as unknown as AnyRecord).updateOne = async (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord },
+    ) => {
+      const doc = filter.phoneHash ? challenges.get(String(filter.phoneHash)) : undefined
+      if (!doc || !matchesDocFilter(doc, filter)) return { matchedCount: 0, modifiedCount: 0 }
+      if (update.$set) Object.assign(doc, update.$set)
+      return { matchedCount: 1, modifiedCount: 1 }
     }
-    return wrapQuery(options?.returnDocument === 'before' ? before : { ...doc })
-  }
+    ; (OtpChallengeModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord; $unset?: AnyRecord; $inc?: AnyRecord },
+      options?: { upsert?: boolean; returnDocument?: string; new?: boolean },
+    ) => {
+      const phoneHash = String(filter.phoneHash || '')
+      let doc = challenges.get(phoneHash)
+      if (!doc && options?.upsert) {
+        doc = { phoneHash, attempts: 0 }
+        challenges.set(phoneHash, doc)
+      }
+      if (!doc || !matchesDocFilter(doc, filter)) return wrapQuery(null)
+
+      const before = { ...doc }
+      if (update.$inc) {
+        for (const [k, v] of Object.entries(update.$inc)) {
+          doc[k] = Number(doc[k] ?? 0) + Number(v)
+        }
+      }
+      if (update.$set) Object.assign(doc, update.$set)
+      if (update.$unset) {
+        for (const k of Object.keys(update.$unset)) delete doc[k]
+      }
+      return wrapQuery(options?.returnDocument === 'before' ? before : { ...doc })
+    }
 
   // OAuthTransactionModel
   const origOAuthTx = {
     create: OAuthTransactionModel.create,
     findOneAndUpdate: OAuthTransactionModel.findOneAndUpdate,
   }
-  ;(OAuthTransactionModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
-    oauthTxs.set(String(doc.txId), { ...doc })
-    return doc
-  }
-  ;(OAuthTransactionModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord },
-    options?: { returnDocument?: string },
-  ) => {
-    const tx = oauthTxs.get(String(filter.txId || ''))
-    if (!tx || !matchesDocFilter(tx, filter)) return wrapQuery(null)
-    const before = { ...tx }
-    if (update.$set) Object.assign(tx, update.$set)
-    return wrapQuery(options?.returnDocument === 'before' ? before : { ...tx })
-  }
+    ; (OAuthTransactionModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
+      oauthTxs.set(String(doc.txId), { ...doc })
+      return doc
+    }
+    ; (OAuthTransactionModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord },
+      options?: { returnDocument?: string },
+    ) => {
+      const tx = oauthTxs.get(String(filter.txId || ''))
+      if (!tx || !matchesDocFilter(tx, filter)) return wrapQuery(null)
+      const before = { ...tx }
+      if (update.$set) Object.assign(tx, update.$set)
+      return wrapQuery(options?.returnDocument === 'before' ? before : { ...tx })
+    }
 
   // PendingGoogleLinkModel
   const origPending = {
@@ -271,86 +279,92 @@ function installInMemoryAuthDbStub() {
     findOne: PendingGoogleLinkModel.findOne,
     findOneAndUpdate: PendingGoogleLinkModel.findOneAndUpdate,
   }
-  ;(PendingGoogleLinkModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
-    pendingLinks.set(String(doc.pendingId), { ...doc })
-    return doc
-  }
-  ;(PendingGoogleLinkModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
-    for (const p of pendingLinks.values()) {
-      if (matchesDocFilter(p, filter)) return wrapQuery({ ...p })
+    ; (PendingGoogleLinkModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
+      pendingLinks.set(String(doc.pendingId), { ...doc })
+      return doc
     }
-    return wrapQuery(null)
-  }
-  ;(PendingGoogleLinkModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord },
-    options?: { returnDocument?: string },
-  ) => {
-    const p = pendingLinks.get(String(filter.pendingId || ''))
-    if (!p || !matchesDocFilter(p, filter)) return wrapQuery(null)
-    const before = { ...p }
-    if (update.$set) Object.assign(p, update.$set)
-    return wrapQuery(options?.returnDocument === 'before' ? before : { ...p })
-  }
+    ; (PendingGoogleLinkModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
+      for (const p of pendingLinks.values()) {
+        if (matchesDocFilter(p, filter)) return wrapQuery({ ...p })
+      }
+      return wrapQuery(null)
+    }
+    ; (PendingGoogleLinkModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord },
+      options?: { returnDocument?: string },
+    ) => {
+      const p = pendingLinks.get(String(filter.pendingId || ''))
+      if (!p || !matchesDocFilter(p, filter)) return wrapQuery(null)
+      const before = { ...p }
+      if (update.$set) Object.assign(p, update.$set)
+      return wrapQuery(options?.returnDocument === 'before' ? before : { ...p })
+    }
 
   // SmsMonthlyQuotaModel
   const origQuota = {
     findOneAndUpdate: SmsMonthlyQuotaModel.findOneAndUpdate,
   }
-  ;(SmsMonthlyQuotaModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: AnyRecord,
-    update: { $inc?: { count: number }; $set?: AnyRecord; $setOnInsert?: AnyRecord },
-    options?: { upsert?: boolean },
-  ) => {
-    const monthKey = String(filter.monthKey || '')
-    let q = smsQuotas.get(monthKey)
-    if (!q && options?.upsert) {
-      q = { monthKey, count: 0, ...(update.$setOnInsert ?? {}) }
-      smsQuotas.set(monthKey, q)
+    ; (SmsMonthlyQuotaModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: AnyRecord,
+      update: { $inc?: { count: number }; $set?: AnyRecord; $setOnInsert?: AnyRecord },
+      options?: { upsert?: boolean },
+    ) => {
+      const monthKey = String(filter.monthKey || '')
+      let q = smsQuotas.get(monthKey)
+      if (!q && options?.upsert) {
+        q = { monthKey, count: 0, ...(update.$setOnInsert ?? {}) }
+        smsQuotas.set(monthKey, q)
+      }
+      if (!q || !matchesDocFilter(q, filter)) return wrapQuery(null)
+      if (update.$inc?.count) q.count = Number(q.count ?? 0) + update.$inc.count
+      if (update.$set) Object.assign(q, update.$set)
+      return wrapQuery({ ...q })
     }
-    if (!q || !matchesDocFilter(q, filter)) return wrapQuery(null)
-    if (update.$inc?.count) q.count = Number(q.count ?? 0) + update.$inc.count
-    if (update.$set) Object.assign(q, update.$set)
-    return wrapQuery({ ...q })
-  }
 
   // RateLimitModel
   const origRl = {
+    findOne: RateLimitModel.findOne,
     findOneAndUpdate: RateLimitModel.findOneAndUpdate,
     updateOne: RateLimitModel.updateOne,
   }
-  ;(RateLimitModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: { key: string; expiresAt?: { $gt: Date } },
-    update: { $inc?: { count: number }; $setOnInsert?: { key: string; expiresAt: Date } },
-    options?: { upsert?: boolean },
-  ) => {
-    const now = new Date()
-    let entry = rateLimits.get(filter.key)
-    if ((!entry || entry.expiresAt.getTime() <= now.getTime()) && options?.upsert) {
-      entry = {
-        key: filter.key,
-        count: 0,
-        expiresAt: update.$setOnInsert?.expiresAt ?? new Date(now.getTime() + 60_000),
+    ; (RateLimitModel as unknown as AnyRecord).findOne = (filter: { key: string; expiresAt?: { $gt: Date } }) => {
+      const entry = rateLimits.get(filter.key)
+      if (!entry || entry.expiresAt.getTime() <= Date.now()) return wrapQuery(null)
+      return wrapQuery({ ...entry })
+    }
+    ; (RateLimitModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: { key: string; expiresAt?: { $gt: Date } },
+      update: { $inc?: { count: number }; $setOnInsert?: { key: string; expiresAt: Date } },
+      options?: { upsert?: boolean },
+    ) => {
+      const now = new Date()
+      let entry = rateLimits.get(filter.key)
+      if ((!entry || entry.expiresAt.getTime() <= now.getTime()) && options?.upsert) {
+        entry = {
+          key: filter.key,
+          count: 0,
+          expiresAt: update.$setOnInsert?.expiresAt ?? new Date(now.getTime() + 60_000),
+        }
+        rateLimits.set(filter.key, entry)
       }
-      rateLimits.set(filter.key, entry)
+      if (!entry || entry.expiresAt.getTime() <= now.getTime()) return wrapQuery(null)
+      if (update.$inc?.count) entry.count += update.$inc.count
+      return wrapQuery({ ...entry })
     }
-    if (!entry || entry.expiresAt.getTime() <= now.getTime()) return wrapQuery(null)
-    if (update.$inc?.count) entry.count += update.$inc.count
-    return wrapQuery({ ...entry })
-  }
-  ;(RateLimitModel as unknown as AnyRecord).updateOne = async (
-    filter: { key: string },
-    update: { $set?: { count: number; expiresAt: Date } },
-  ) => {
-    if (update.$set) {
-      rateLimits.set(filter.key, {
-        key: filter.key,
-        count: update.$set.count,
-        expiresAt: update.$set.expiresAt,
-      })
+    ; (RateLimitModel as unknown as AnyRecord).updateOne = async (
+      filter: { key: string },
+      update: { $set?: { count: number; expiresAt: Date } },
+    ) => {
+      if (update.$set) {
+        rateLimits.set(filter.key, {
+          key: filter.key,
+          count: update.$set.count,
+          expiresAt: update.$set.expiresAt,
+        })
+      }
+      return { matchedCount: 1, modifiedCount: 1 }
     }
-    return { matchedCount: 1, modifiedCount: 1 }
-  }
 
   // UserModel (supports both single doc & [doc] array create + unique constraints)
   const origUser = {
@@ -359,140 +373,140 @@ function installInMemoryAuthDbStub() {
     updateOne: UserModel.updateOne,
     findOneAndUpdate: UserModel.findOneAndUpdate,
   }
-  ;(UserModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
-    for (const u of users.values()) {
-      if (matchesDocFilter(u, filter)) return wrapQuery({ ...u })
+    ; (UserModel as unknown as AnyRecord).findOne = (filter: AnyRecord) => {
+      for (const u of users.values()) {
+        if (matchesDocFilter(u, filter)) return wrapQuery({ ...u })
+      }
+      return wrapQuery(null)
     }
-    return wrapQuery(null)
-  }
-  ;(UserModel as unknown as AnyRecord).create = async (docOrDocs: AnyRecord | AnyRecord[]) => {
-    const docs = Array.isArray(docOrDocs) ? docOrDocs : [docOrDocs]
-    const created: AnyRecord[] = []
-    for (const doc of docs) {
-      for (const existing of users.values()) {
-        if (doc.phoneKey && existing.phoneKey === doc.phoneKey) {
-          const err = new Error('E11000 duplicate phoneKey') as Error & { code?: number }
-          err.code = 11000
-          throw err
+    ; (UserModel as unknown as AnyRecord).create = async (docOrDocs: AnyRecord | AnyRecord[]) => {
+      const docs = Array.isArray(docOrDocs) ? docOrDocs : [docOrDocs]
+      const created: AnyRecord[] = []
+      for (const doc of docs) {
+        for (const existing of users.values()) {
+          if (doc.phoneKey && existing.phoneKey === doc.phoneKey) {
+            const err = new Error('E11000 duplicate phoneKey') as Error & { code?: number }
+            err.code = 11000
+            throw err
+          }
+          if (typeof doc.googleSub === 'string' && doc.googleSub && existing.googleSub === doc.googleSub) {
+            const err = new Error('E11000 duplicate googleSub') as Error & { code?: number }
+            err.code = 11000
+            throw err
+          }
         }
-        if (typeof doc.googleSub === 'string' && doc.googleSub && existing.googleSub === doc.googleSub) {
-          const err = new Error('E11000 duplicate googleSub') as Error & { code?: number }
-          err.code = 11000
-          throw err
+        const record: AnyRecord = {
+          tokenVersion: 1,
+          sessionVersion: 1,
+          addresses: [],
+          isBlocked: false,
+          status: 'active',
+          ...doc,
+        }
+        users.set(String(record.uid), record)
+        created.push(record)
+      }
+      return Array.isArray(docOrDocs) ? created : created[0]
+    }
+    ; (UserModel as unknown as AnyRecord).updateOne = async (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord; $unset?: AnyRecord; $inc?: { tokenVersion?: number; sessionVersion?: number } },
+    ) => {
+      let target: AnyRecord | undefined
+      for (const u of users.values()) {
+        if (matchesDocFilter(u, filter)) {
+          target = u
+          break
         }
       }
-      const record: AnyRecord = {
-        tokenVersion: 1,
-        sessionVersion: 1,
-        addresses: [],
-        isBlocked: false,
-        status: 'active',
-        ...doc,
+      if (!target) return { matchedCount: 0, modifiedCount: 0 }
+      if (update.$set) Object.assign(target, update.$set)
+      if (update.$unset) {
+        for (const k of Object.keys(update.$unset)) delete target[k]
       }
-      users.set(String(record.uid), record)
-      created.push(record)
-    }
-    return Array.isArray(docOrDocs) ? created : created[0]
-  }
-  ;(UserModel as unknown as AnyRecord).updateOne = async (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord; $unset?: AnyRecord; $inc?: { tokenVersion?: number; sessionVersion?: number } },
-  ) => {
-    let target: AnyRecord | undefined
-    for (const u of users.values()) {
-      if (matchesDocFilter(u, filter)) {
-        target = u
-        break
+      if (update.$inc?.tokenVersion) {
+        target.tokenVersion = Number(target.tokenVersion ?? 1) + update.$inc.tokenVersion
       }
-    }
-    if (!target) return { matchedCount: 0, modifiedCount: 0 }
-    if (update.$set) Object.assign(target, update.$set)
-    if (update.$unset) {
-      for (const k of Object.keys(update.$unset)) delete target[k]
-    }
-    if (update.$inc?.tokenVersion) {
-      target.tokenVersion = Number(target.tokenVersion ?? 1) + update.$inc.tokenVersion
-    }
-    if (update.$inc?.sessionVersion) {
-      target.sessionVersion = Number(target.sessionVersion ?? 1) + update.$inc.sessionVersion
-    }
-    return { matchedCount: 1, modifiedCount: 1 }
-  }
-  ;(UserModel as unknown as AnyRecord).findOneAndUpdate = (
-    filter: AnyRecord,
-    update: { $set?: AnyRecord; $inc?: AnyRecord },
-    options?: { returnDocument?: string },
-  ) => {
-    let target: AnyRecord | undefined
-    for (const u of users.values()) {
-      if (matchesDocFilter(u, filter)) {
-        target = u
-        break
+      if (update.$inc?.sessionVersion) {
+        target.sessionVersion = Number(target.sessionVersion ?? 1) + update.$inc.sessionVersion
       }
+      return { matchedCount: 1, modifiedCount: 1 }
     }
-    if (!target) return wrapQuery(null)
-    const before = { ...target }
-    if (update.$set) Object.assign(target, update.$set)
-    if (update.$inc) {
-      for (const [k, v] of Object.entries(update.$inc)) {
-        target[k] = Number(target[k] ?? 0) + Number(v)
+    ; (UserModel as unknown as AnyRecord).findOneAndUpdate = (
+      filter: AnyRecord,
+      update: { $set?: AnyRecord; $inc?: AnyRecord },
+      options?: { returnDocument?: string },
+    ) => {
+      let target: AnyRecord | undefined
+      for (const u of users.values()) {
+        if (matchesDocFilter(u, filter)) {
+          target = u
+          break
+        }
       }
+      if (!target) return wrapQuery(null)
+      const before = { ...target }
+      if (update.$set) Object.assign(target, update.$set)
+      if (update.$inc) {
+        for (const [k, v] of Object.entries(update.$inc)) {
+          target[k] = Number(target[k] ?? 0) + Number(v)
+        }
+      }
+      return wrapQuery(options?.returnDocument === 'before' ? before : { ...target })
     }
-    return wrapQuery(options?.returnDocument === 'before' ? before : { ...target })
-  }
 
   // Audit / Revocation simulations
   const origAuditCreate = AuthAuditLogModel.create
   const origAuditCount = AuthAuditLogModel.countDocuments
   const origAuditExists = AuthAuditLogModel.exists
-  ;(AuthAuditLogModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
-    auditLogs.push({ ...doc, createdAt: new Date() })
-    return doc
-  }
-  ;(AuthAuditLogModel as unknown as AnyRecord).countDocuments = async () => 0
-  ;(AuthAuditLogModel as unknown as AnyRecord).exists = async () => null
+    ; (AuthAuditLogModel as unknown as AnyRecord).create = async (doc: AnyRecord) => {
+      auditLogs.push({ ...doc, createdAt: new Date() })
+      return doc
+    }
+    ; (AuthAuditLogModel as unknown as AnyRecord).countDocuments = async () => 0
+    ; (AuthAuditLogModel as unknown as AnyRecord).exists = async () => null
 
   const origRevTokenExists = RevokedTokenModel.exists
   const origRevTokenUpdate = RevokedTokenModel.updateOne
   const origRevTokenCreate = RevokedTokenModel.create
-  ;(RevokedTokenModel as unknown as AnyRecord).exists = async (filter: { jti: string }) =>
-    revokedTokens.has(filter.jti) ? { _id: filter.jti } : null
-  ;(RevokedTokenModel as unknown as AnyRecord).updateOne = async (filter: { jti: string }) => {
-    revokedTokens.add(filter.jti)
-    return { matchedCount: 1, modifiedCount: 1 }
-  }
-  ;(RevokedTokenModel as unknown as AnyRecord).create = async (doc: { jti: string }) => {
-    if (revokedTokens.has(doc.jti)) {
-      const err = new Error('E11000 duplicate jti') as Error & { code?: number }
-      err.code = 11000
-      throw err
+    ; (RevokedTokenModel as unknown as AnyRecord).exists = async (filter: { jti: string }) =>
+      revokedTokens.has(filter.jti) ? { _id: filter.jti } : null
+    ; (RevokedTokenModel as unknown as AnyRecord).updateOne = async (filter: { jti: string }) => {
+      revokedTokens.add(filter.jti)
+      return { matchedCount: 1, modifiedCount: 1 }
     }
-    revokedTokens.add(doc.jti)
-    return doc
-  }
+    ; (RevokedTokenModel as unknown as AnyRecord).create = async (doc: { jti: string }) => {
+      if (revokedTokens.has(doc.jti)) {
+        const err = new Error('E11000 duplicate jti') as Error & { code?: number }
+        err.code = 11000
+        throw err
+      }
+      revokedTokens.add(doc.jti)
+      return doc
+    }
 
   const origRevSubjFind = RevokedSubjectModel.findOne
   const origRevSubjUpdate = RevokedSubjectModel.updateOne
-  ;(RevokedSubjectModel as unknown as AnyRecord).findOne = (filter: { subject: string }) =>
-    wrapQuery(revokedSubjects.get(filter.subject) ?? null)
-  ;(RevokedSubjectModel as unknown as AnyRecord).updateOne = async (
-    filter: { subject: string },
-    update: { $set?: { revokedBefore: Date; deleted: boolean } },
-  ) => {
-    if (update.$set) {
-      revokedSubjects.set(filter.subject, {
-        subject: filter.subject,
-        revokedBefore: update.$set.revokedBefore,
-        deleted: update.$set.deleted,
-      })
+    ; (RevokedSubjectModel as unknown as AnyRecord).findOne = (filter: { subject: string }) =>
+      wrapQuery(revokedSubjects.get(filter.subject) ?? null)
+    ; (RevokedSubjectModel as unknown as AnyRecord).updateOne = async (
+      filter: { subject: string },
+      update: { $set?: { revokedBefore: Date; deleted: boolean } },
+    ) => {
+      if (update.$set) {
+        revokedSubjects.set(filter.subject, {
+          subject: filter.subject,
+          revokedBefore: update.$set.revokedBefore,
+          deleted: update.$set.deleted,
+        })
+      }
+      return { matchedCount: 1, modifiedCount: 1 }
     }
-    return { matchedCount: 1, modifiedCount: 1 }
-  }
 
   const origCartFind = CartModel.findOne
   const origWishlistFind = WishlistModel.findOne
-  ;(CartModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
-  ;(WishlistModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
+    ; (CartModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
+    ; (WishlistModel as unknown as AnyRecord).findOne = () => wrapQuery(null)
 
   return {
     challenges,
@@ -512,8 +526,8 @@ function installInMemoryAuthDbStub() {
         if (v === undefined) delete process.env[k]
         else process.env[k] = v
       }
-      ;(mongoose as unknown as { connect: typeof origConnect }).connect = origConnect
-      ;(mongoose as unknown as { startSession: typeof origStartSession }).startSession = origStartSession
+      ; (mongoose as unknown as { connect: typeof origConnect }).connect = origConnect
+        ; (mongoose as unknown as { startSession: typeof origStartSession }).startSession = origStartSession
       if (origReadyDesc) {
         Object.defineProperty(mongoose.connection, 'readyState', origReadyDesc)
       }
@@ -529,6 +543,7 @@ function installInMemoryAuthDbStub() {
       PendingGoogleLinkModel.findOne = origPending.findOne
       PendingGoogleLinkModel.findOneAndUpdate = origPending.findOneAndUpdate
       SmsMonthlyQuotaModel.findOneAndUpdate = origQuota.findOneAndUpdate
+      RateLimitModel.findOne = origRl.findOne
       RateLimitModel.findOneAndUpdate = origRl.findOneAndUpdate
       RateLimitModel.updateOne = origRl.updateOne
       UserModel.findOne = origUser.findOne
@@ -917,8 +932,8 @@ test('OTP provider enforces limits, voice gate, monthly SMS cap concurrency, ato
       true,
     )
 
-    // 12. Production fail-closed rate limit when DB unavailable
-    ;(process.env as AnyRecord).NODE_ENV = 'production'
+      // 12. Production fail-closed rate limit when DB unavailable
+      ; (process.env as AnyRecord).NODE_ENV = 'production'
     process.env.TURNSTILE_SECRET_KEY = 'ts_prod'
     process.env.ADMIN_PASSWORD_HASH = `$2b$10$${'a'.repeat(53)}`
     process.env.CRON_SECRET = 'c'.repeat(32)
@@ -933,7 +948,7 @@ test('OTP provider enforces limits, voice gate, monthly SMS cap concurrency, ato
     )
   } finally {
     globalThis.fetch = prevFetch
-    ;(process.env as AnyRecord).NODE_ENV = prevNodeEnv
+      ; (process.env as AnyRecord).NODE_ENV = prevNodeEnv
     delete process.env.TURNSTILE_SECRET_KEY
     if (prevKey === undefined) delete process.env.MSG91_AUTH_KEY
     else process.env.MSG91_AUTH_KEY = prevKey
@@ -1478,7 +1493,7 @@ test('Google callback route sets no bb_customer session for unknown Google user 
     assert.equal((res.headers.get('set-cookie') || '').includes('bb_customer='), false)
   } finally {
     globalThis.fetch = prevFetch
-    ;(process.env as AnyRecord).NODE_ENV = prevErr
+      ; (process.env as AnyRecord).NODE_ENV = prevErr
     if (prevApp === undefined) delete process.env.NEXT_PUBLIC_APP_URL
     else process.env.NEXT_PUBLIC_APP_URL = prevApp
     stub.restore()
@@ -1647,12 +1662,122 @@ test('ALLOW_DEMO_AUTH cannot bypass customer auth in production and missing prod
   const prevEnv = process.env.NODE_ENV
   const prevDemo = process.env.ALLOW_DEMO_AUTH
   try {
-    ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
+    ; (process.env as Record<string, string | undefined>).NODE_ENV = 'production'
     process.env.ALLOW_DEMO_AUTH = 'true'
     assert.throws(() => assertProductionAuthEnv(), /ALLOW_DEMO_AUTH/i)
   } finally {
-    ;(process.env as Record<string, string | undefined>).NODE_ENV = prevEnv
+    ; (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv
     if (prevDemo === undefined) delete process.env.ALLOW_DEMO_AUTH
     else process.env.ALLOW_DEMO_AUTH = prevDemo
+  }
+})
+
+test('Unverified Email shell merges onto Google+Phone user, admin tokenVersion revokes sessions, and customer order filter blocks recycled-phone IDOR', async () => {
+  const stub = installInMemoryAuthDbStub()
+  const origAdminFind = AdminUserModel.findOne
+  const origOrderFind = OrderModel.find
+  try {
+    // 1. Existing Google+Phone user + unverified Email shell verifying the same phone merge onto Google+Phone UID
+    await UserModel.create({
+      uid: 'usr_google_phone_77',
+      googleSub: 'g_canonical_77',
+      googleEmail: 'maya.google@example.com',
+      phone: '+919870007777',
+      phoneKey: hashIndianPhone('+919870007777'),
+      phoneVerified: true,
+      name: 'Maya Kapoor',
+      firstName: 'Maya',
+      isProfileComplete: true,
+      status: 'active',
+      sessionVersion: 1,
+      tokenVersion: 1,
+    })
+    await UserModel.create({
+      uid: 'usr_email_shell_77',
+      authEmail: 'maya.alt@example.com',
+      email: 'maya.alt@example.com',
+      emailVerified: true,
+      passwordHash: '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
+      phoneVerified: false,
+      name: 'Maya Alt',
+      firstName: 'Maya',
+      isProfileComplete: true,
+      status: 'active',
+      sessionVersion: 1,
+      tokenVersion: 1,
+    })
+    const merged = await resolveVerifiedPhoneIdentity({
+      e164Phone: '+919870007777',
+      signedInUid: 'usr_email_shell_77',
+      ip: '198.51.100.77',
+    })
+    assert.equal(merged.uid, 'usr_google_phone_77')
+    assert.equal(stub.users.get('usr_google_phone_77')?.googleSub, 'g_canonical_77')
+    assert.equal(stub.users.get('usr_google_phone_77')?.authEmail, 'maya.alt@example.com')
+    assert.equal(stub.users.get('usr_email_shell_77')?.status, 'deleted')
+
+    // 2. Admin tokenVersion invalidation: bumping tokenVersion rejects previously issued session token
+    let adminVersion = 1
+    ;(AdminUserModel as unknown as AnyRecord).findOne = () => ({
+      select: () => ({
+        lean: async () => ({
+          _id: 'admin_1',
+          username: 'ops_manager',
+          role: 'admin',
+          active: true,
+          tokenVersion: adminVersion,
+        }),
+      }),
+    })
+    const token = encodeAdminToken({
+      adminId: 'ops_manager',
+      adminRole: 'admin',
+      tokenVersion: 1,
+    })
+    const validSession = await getAdminSession(
+      new Request('https://bloomblossom.in/api/admin/overview', {
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}` },
+      }),
+    )
+    assert.equal(validSession?.adminId, 'ops_manager')
+    adminVersion = 2
+    const revokedSession = await getAdminSession(
+      new Request('https://bloomblossom.in/api/admin/overview', {
+        headers: { cookie: `${ADMIN_COOKIE_NAME}=${encodeURIComponent(token)}` },
+      }),
+    )
+    assert.equal(revokedSession, null)
+
+    // 3. Order query filter excludes orders stamped with a different customer.uid even if phone matches
+    let capturedOrderFilter: AnyRecord | null = null
+    ;(OrderModel as unknown as AnyRecord).find = (filter: AnyRecord) => {
+      capturedOrderFilter = filter
+      return {
+        select: () => ({
+          sort: () => ({
+            limit: () => ({
+              lean: async () => [],
+            }),
+          }),
+        }),
+      }
+    }
+    await getOrdersByCustomer('usr_new_owner_99', '+919870007777')
+    assert.ok(capturedOrderFilter && '$or' in capturedOrderFilter)
+    const branches = (capturedOrderFilter as { $or: Array<Record<string, unknown>> }).$or
+    assert.equal(branches.some((b) => b['customer.uid'] === 'usr_new_owner_99'), true)
+    const phoneBranches = branches.filter((b) => !('customer.uid' in b && b['customer.uid'] === 'usr_new_owner_99'))
+    assert.ok(phoneBranches.length > 0)
+    for (const pb of phoneBranches) {
+      const uidCond = pb['customer.uid'] as AnyRecord | undefined
+      assert.ok(
+        uidCond && ('$in' in uidCond || uidCond.$exists === false),
+        'Phone fallback branch must only match orders without an existing customer.uid',
+      )
+    }
+  } finally {
+    AdminUserModel.findOne = origAdminFind
+    OrderModel.find = origOrderFind
+    stub.restore()
   }
 })

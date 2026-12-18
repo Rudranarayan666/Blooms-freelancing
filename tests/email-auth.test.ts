@@ -293,8 +293,14 @@ function installEmailAuthDbStub() {
   }
 
   const origRl = {
+    findOne: RateLimitModel.findOne,
     findOneAndUpdate: RateLimitModel.findOneAndUpdate,
     updateOne: RateLimitModel.updateOne,
+  }
+  ;(RateLimitModel as unknown as AnyRecord).findOne = (filter: { key: string; expiresAt?: { $gt: Date } }) => {
+    const entry = rateLimits.get(filter.key)
+    if (!entry || entry.expiresAt.getTime() <= Date.now()) return wrapQuery(null)
+    return wrapQuery({ ...entry })
   }
   ;(RateLimitModel as unknown as AnyRecord).findOneAndUpdate = (
     filter: { key: string },
@@ -489,6 +495,7 @@ function installEmailAuthDbStub() {
       OtpChallengeModel.findOneAndUpdate = origPhoneChal.findOneAndUpdate
       SmsMonthlyQuotaModel.findOneAndUpdate = origQuota.findOneAndUpdate
       SmsMonthlyQuotaModel.updateOne = origQuota.updateOne
+      RateLimitModel.findOne = origRl.findOne
       RateLimitModel.findOneAndUpdate = origRl.findOneAndUpdate
       RateLimitModel.updateOne = origRl.updateOne
       UserModel.findOne = origUser.findOne
@@ -1008,6 +1015,77 @@ test('Email auth enforces 4-attempt lockout, monthly cap concurrency, phone-acco
     assert.equal(stub.users.get('usr_phone_canonical_99')?.authEmail, 'rohan.merge@example.com')
     assert.equal(stub.users.get('usr_email_shell_99')?.status, 'deleted')
     assert.equal(stub.users.get('usr_email_shell_99')?.authEmail, undefined)
+
+    // 5. Email login only counts failures toward 429 lockout; Turnstile gates signup before email lookup
+    process.env.TURNSTILE_SECRET_KEY = 'turnstile-secret-test'
+    const badTurnstileFetch: typeof fetch = async (input) => {
+      const u = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+      if (u.includes('turnstile')) {
+        return new Response(JSON.stringify({ success: false }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ id: 'ok' }), { status: 200 })
+    }
+    globalThis.fetch = badTurnstileFetch
+    const blockedSignup = await emailSignupPost(
+      new Request('https://bloomblossom.in/api/auth/email/signup', {
+        method: 'POST',
+        headers: { ...baseHeaders, 'x-forwarded-for': '203.0.113.199' },
+        body: JSON.stringify({
+          name: 'Existing Probe',
+          email: 'rohan.merge@example.com',
+          password: 'Password123',
+          consentAccepted: true,
+        }),
+      }),
+    )
+    assert.equal(blockedSignup.status, 403)
+    const blockedBody = await blockedSignup.json()
+    assert.equal(blockedBody.code, 'BOT_VERIFICATION_REQUIRED')
+    delete process.env.TURNSTILE_SECRET_KEY
+
+    // Create verified email login user and verify 6 successful logins succeed, while 6 wrong logins lock out
+    await UserModel.create({
+      uid: 'usr_email_login_ok_1',
+      authEmail: 'locktest@example.com',
+      email: 'locktest@example.com',
+      emailVerified: true,
+      passwordHash: await (await import('bcryptjs')).default.hash('CorrectPass123!', 10),
+      phoneVerified: false,
+      name: 'Lock Test',
+      firstName: 'Lock',
+      isProfileComplete: true,
+      status: 'active',
+      sessionVersion: 1,
+      tokenVersion: 1,
+    })
+    for (let i = 0; i < 6; i++) {
+      const okLogin = await emailLoginPost(
+        new Request('https://bloomblossom.in/api/auth/email/login', {
+          method: 'POST',
+          headers: { ...baseHeaders, 'x-forwarded-for': `203.0.113.${210 + i}` },
+          body: JSON.stringify({ email: 'locktest@example.com', password: 'CorrectPass123!' }),
+        }),
+      )
+      assert.equal(okLogin.status, 200)
+    }
+    for (let i = 0; i < 6; i++) {
+      const badLogin = await emailLoginPost(
+        new Request('https://bloomblossom.in/api/auth/email/login', {
+          method: 'POST',
+          headers: { ...baseHeaders, 'x-forwarded-for': `203.0.113.${220 + i}` },
+          body: JSON.stringify({ email: 'locktest@example.com', password: 'WrongPass999!' }),
+        }),
+      )
+      assert.equal(badLogin.status, 401)
+    }
+    const lockedLogin = await emailLoginPost(
+      new Request('https://bloomblossom.in/api/auth/email/login', {
+        method: 'POST',
+        headers: { ...baseHeaders, 'x-forwarded-for': '203.0.113.230' },
+        body: JSON.stringify({ email: 'locktest@example.com', password: 'CorrectPass123!' }),
+      }),
+    )
+    assert.equal(lockedLogin.status, 429)
   } finally {
     globalThis.fetch = prevFetch
     stub.restore()
