@@ -1,5 +1,4 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { Mail, MapPin, Phone } from 'lucide-react'
 import { InstagramIcon, YoutubeIcon } from '@/frontend/components/shared/social-icons'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE, safeExternalHttpsUrl } from '@/shared/config/site'
@@ -21,12 +20,13 @@ export const metadata: Metadata = {
 export default async function ContactPage() {
   const { siteContent: content } = await getStaticCatalogSnapshot()
 
+  const phoneDigits = content.contactPhone.replace(/\D/g, '').slice(-10)
   const contactItems = [
     {
       icon: Phone,
       label: 'Call studio',
-      value: `+91 ${content.contactPhone}`,
-      href: `tel:+91${content.contactPhone}`,
+      value: `+91 ${phoneDigits}`,
+      href: `tel:+91${phoneDigits}`,
     },
     {
       icon: Mail,
@@ -49,7 +49,7 @@ export default async function ContactPage() {
         <PageHero
           eyebrow="CONTACT STUDIO"
           title="Let's craft something unforgettable"
-          description="Same-day flower bouquets across Mumbai & Thane, or pan-India gift hampers. Message us directly and we will help you pick or customise your order."
+          description="Fresh flower bouquets delivered across Mumbai & Thane within 24–48 hours (same-day on request via WhatsApp), plus pan-India gift hampers. Message us directly and we will help you pick or customise your order."
           crumbs={[{ label: 'Home', href: '/' }, { label: 'Contact' }]}
         />
 
@@ -71,11 +71,11 @@ export default async function ContactPage() {
                 <ul className="mt-5 flex flex-col gap-4">
                   {contactItems.map((item) => (
                     <li key={item.label}>
-                      <Link
+                      <a
                         href={item.href}
                         className="group flex items-start gap-3.5"
                         target={item.icon === MapPin ? '_blank' : undefined}
-                        rel={item.icon === MapPin ? 'noreferrer' : undefined}
+                        rel={item.icon === MapPin ? 'noopener noreferrer' : undefined}
                       >
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-plum shadow-xs">
                           <item.icon className="h-4 w-4" aria-hidden />
@@ -88,7 +88,7 @@ export default async function ContactPage() {
                             {item.value}
                           </span>
                         </span>
-                      </Link>
+                      </a>
                     </li>
                   ))}
                 </ul>
@@ -104,24 +104,24 @@ export default async function ContactPage() {
                 </a>
 
                 <div className="mt-5 flex items-center gap-2.5">
-                  <Link
+                  <a
                     href={safeExternalHttpsUrl(content.instagramUrl, site.socials.instagram)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     aria-label="Instagram"
                     className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-white text-foreground/80 transition-colors hover:border-foreground hover:text-foreground"
                   >
                     <InstagramIcon className="h-4 w-4" />
-                  </Link>
-                  <Link
+                  </a>
+                  <a
                     href={safeExternalHttpsUrl(content.youtubeUrl, site.socials.youtube)}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     aria-label="YouTube"
                     className="flex h-10 w-10 items-center justify-center rounded-full border border-border bg-white text-foreground/80 transition-colors hover:border-foreground hover:text-foreground"
                   >
                     <YoutubeIcon className="h-4 w-4" />
-                  </Link>
+                  </a>
                 </div>
               </div>
 

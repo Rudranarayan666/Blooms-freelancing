@@ -94,7 +94,7 @@ export const defaultSiteContent = {
   announcementEnabled: true,
   announcementHighlights: [
     'HANDCRAFTED FRESH TO ORDER IN THANE',
-    'PREPAID ORDERS VIA UPI & WHATSAPP',
+    'PREPAID VIA RAZORPAY & OPTIONAL ADVANCE',
     'PERSONALISED GIFT NOTES INCLUDED FREE',
   ],
   banners: [] as string[],
@@ -107,7 +107,7 @@ export const defaultSiteContent = {
   showFloatingWhatsApp: true,
   promiseTitle: 'Our Promise to You ♡',
   promiseBody:
-    'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with same-day fresh bouquet delivery across Mumbai & Thane, and safe pan-India dispatch for Hampers & Crochet Keepsakes.',
+    'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with fresh bouquet delivery across Mumbai & Thane in 24–48 hours (same-day on request via WhatsApp), and safe pan-India dispatch for hampers and keepsake gifts.',
   promiseFooter: 'Unique Gifts. Special Moments. ♡',
   instagramUrl: 'https://www.instagram.com/bloomblossom12',
   youtubeUrl: 'https://www.youtube.com/@BloomBlossom-12',

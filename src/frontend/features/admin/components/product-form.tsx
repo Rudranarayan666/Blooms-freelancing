@@ -130,7 +130,12 @@ export function ProductForm({
     fd.set('isHamperBase', isHamperBase ? 'true' : 'false')
     fd.set('isHamperAddon', isHamperAddon ? 'true' : 'false')
     fd.set('partialPaymentEnabled', partialPaymentEnabled ? 'true' : 'false')
-    if (product) fd.set('originalSlug', product.slug)
+    if (product) {
+      fd.set('originalSlug', product.slug)
+      if (product.variants?.length) {
+        fd.set('variantsJson', JSON.stringify(product.variants))
+      }
+    }
 
     startTransition(async () => {
       const res = await saveProduct(fd)
@@ -512,7 +517,14 @@ export function ProductForm({
               <Label htmlFor="active-toggle">Visible on Storefront</Label>
               <p className="text-xs text-muted-foreground">Turn off to archive/hide without deleting.</p>
             </div>
-            <Switch id="active-toggle" checked={activeOnStore} onCheckedChange={setActiveOnStore} />
+            <Switch
+              id="active-toggle"
+              checked={activeOnStore}
+              onCheckedChange={(checked) => {
+                setActiveOnStore(checked)
+                setStatus(checked ? 'published' : 'archived')
+              }}
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
@@ -539,8 +551,11 @@ export function ProductForm({
                 id="tags"
                 name="tags"
                 defaultValue={product?.tags?.join(', ')}
-                placeholder="popular, bestseller, featured, sale"
+                placeholder="trending, new-arrival, new"
               />
+              <p className="text-[11px] text-muted-foreground">
+                Used by Gift Finder &amp; Trending shelves: <span className="font-medium">trending</span>, <span className="font-medium">new-arrival</span>, <span className="font-medium">new</span>.
+              </p>
             </div>
           </div>
 

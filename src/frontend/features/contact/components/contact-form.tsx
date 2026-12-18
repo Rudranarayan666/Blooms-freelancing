@@ -126,12 +126,14 @@ export function ContactForm({ studioPhone }: { studioPhone?: string }) {
       </div>
       <div className="flex flex-col gap-1.5">
         <label htmlFor="contact-message" className="text-xs font-semibold uppercase tracking-wide text-foreground">
-          Your Message
+          Your Message *
         </label>
         <textarea
           id="contact-message"
           value={message}
           onChange={(e) => setMessage(e.target.value)}
+          required
+          minLength={5}
           rows={4}
           className="border border-border bg-white px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors focus:border-foreground"
           placeholder="Tell us the occasion, preferred bouquet colours, or delivery area..."

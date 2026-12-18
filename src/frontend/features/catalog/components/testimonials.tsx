@@ -1,6 +1,6 @@
 import { HeartHandshake, ShieldCheck, Truck } from 'lucide-react'
 import { InstagramIcon } from '@/frontend/components/shared/social-icons'
-import { site } from '@/shared/config/site'
+import { safeExternalHttpsUrl, site } from '@/shared/config/site'
 import type { StudioHighlight } from '@/shared/types/site'
 
 const DEFAULT_PROMISES: StudioHighlight[] = [
@@ -27,7 +27,15 @@ export function Testimonials({
   instagramUrl?: string
   pillars?: StudioHighlight[]
 }) {
-  const igHref = instagramUrl && instagramUrl.startsWith('https://') ? instagramUrl : site.socials.instagram
+  const igHref = safeExternalHttpsUrl(instagramUrl, site.socials.instagram)
+  const igHandle = (() => {
+    try {
+      const seg = new URL(igHref).pathname.replace(/^\/+|\/+$/g, '').split('/')[0]
+      return seg ? `@${seg}` : '@bloomblossom12'
+    } catch {
+      return '@bloomblossom12'
+    }
+  })()
   const items = pillars && pillars.length > 0 ? pillars : DEFAULT_PROMISES
 
   return (
@@ -58,7 +66,7 @@ export function Testimonials({
           className="inline-flex items-center gap-2 rounded-full border border-foreground px-6 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-foreground hover:text-white"
         >
           <InstagramIcon className="h-4 w-4" />
-          See Real Bouquets &amp; Reels on @bloomblossom12
+          See Real Bouquets &amp; Reels on {igHandle}
         </a>
         <p className="text-xs text-muted-foreground">
           Browse real unboxings, ribbon pairings, and custom customer gifts on Instagram.

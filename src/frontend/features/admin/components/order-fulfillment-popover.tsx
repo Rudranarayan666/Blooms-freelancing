@@ -41,7 +41,9 @@ export function OrderFulfillmentPopover({
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     fd.set('orderNumber', order.orderNumber)
-    fd.set('paymentStatus', paymentStatus)
+    if (paymentStatus !== (order.paymentStatus ?? 'pending')) {
+      fd.set('paymentStatus', paymentStatus)
+    }
     startTransition(async () => {
       const res = await updateOrderFulfillment(fd)
       if (res.ok) {
@@ -164,8 +166,9 @@ export function OrderFulfillmentPopover({
             <select
               id={`pay-${order.orderNumber}`}
               value={paymentStatus}
+              disabled={['paid', 'refunded', 'partially-refunded'].includes(order.paymentStatus ?? '')}
               onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
-              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
             >
               {PAYMENT_STATUSES.map((s) => (
                 <option key={s} value={s}>

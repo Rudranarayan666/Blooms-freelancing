@@ -86,7 +86,12 @@ export function OrdersAdminClient({
     const needsAction = orders.filter(
       (o) => o.status === 'pending' || o.status === 'confirmed' || o.status === 'preparing',
     )
-    const revenue = paid.reduce((sum, o) => sum + (o.totalAmount ?? o.subtotal), 0)
+    const revenue = paid.reduce((sum, o) => {
+      if (o.isPartialPaymentOrder) {
+        return sum + (o.onlinePaidAmount ?? 0) + (o.offlineCollectedAmount ?? 0)
+      }
+      return sum + (o.totalAmount ?? o.subtotal)
+    }, 0)
     return {
       total: orders.length,
       paidCount: paid.length,
@@ -441,7 +446,10 @@ export function OrdersAdminClient({
                           Mark Balance Received
                         </button>
                       )}
-                      {!isPaid && !o.isPartialPaymentOrder && canCollectBalance && (
+                      {!isPaid &&
+                        !o.isPartialPaymentOrder &&
+                        canCollectBalance &&
+                        !['cancelled', 'refunded'].includes(o.status) && (
                         <button
                           type="button"
                           disabled={isBusy}
@@ -466,10 +474,13 @@ export function OrdersAdminClient({
                           }
                         />
                         <OrderFulfillmentPopover order={o} shiprocketOn={shiprocketOn} />
-                        <DeleteButton
-                          label={`order #${o.orderNumber}`}
-                          onDelete={deleteOrder.bind(null, o.orderNumber)}
-                        />
+                        {!['paid', 'partially-refunded', 'refunded'].includes(o.paymentStatus ?? '') &&
+                          (o.onlinePaidAmount ?? 0) <= 0 && (
+                          <DeleteButton
+                            label={`order #${o.orderNumber}`}
+                            onDelete={deleteOrder.bind(null, o.orderNumber)}
+                          />
+                        )}
                       </div>
                       {(o.awbCode || (o.shipmentStatus && o.shipmentStatus !== 'not-created')) && (
                         <span className="mt-1 block text-[11px] text-muted-foreground">

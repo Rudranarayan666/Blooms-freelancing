@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Flame, Search, Sparkles } from 'lucide-react'
 import { CategoryChips } from '@/frontend/features/catalog/components/category-chips'
@@ -34,6 +34,8 @@ export function ShopCatalog({
   studioPhone?: string
   initialCategory?: string | null
 }) {
+  const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
   const paramsKey = searchParams.toString()
   const [prevParamsKey, setPrevParamsKey] = useState(paramsKey)
@@ -132,6 +134,9 @@ export function ShopCatalog({
     setActiveOccasion(null)
     setActiveBudget('any')
     setSort('featured')
+    if (searchParams.toString()) {
+      router.replace(pathname, { scroll: false })
+    }
   }
 
   return (

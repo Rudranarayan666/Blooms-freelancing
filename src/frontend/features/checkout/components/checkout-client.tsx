@@ -226,7 +226,8 @@ export function CheckoutClient({
           }
         }
       } catch {
-        // fallback silently to client threshold estimate
+        setQuotedShipping(null)
+        setPartialQuote(null)
       }
     }, 250)
     return () => {
@@ -250,7 +251,7 @@ export function CheckoutClient({
   const shippingCost =
     effectiveQuotedShipping !== null
       ? effectiveQuotedShipping
-      : computeShippingFee(effectiveSubtotal, deliveryFee, freeDeliveryAbove)
+      : computeShippingFee(Math.max(0, effectiveSubtotal - couponDiscount), deliveryFee, freeDeliveryAbove)
   const baseOrderTotal = Math.max(0, effectiveSubtotal - couponDiscount + shippingCost)
 
   // Partial payment is offered only when the admin enabled it AND the cart

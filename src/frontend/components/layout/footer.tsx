@@ -91,8 +91,8 @@ export async function Footer() {
               </li>
               <li className="flex items-center gap-2">
                 <Phone className="h-4 w-4 shrink-0 text-plum" strokeWidth={1.5} />
-                <a href={`tel:+91${content.contactPhone}`} className="hover:text-foreground">
-                  +91 {content.contactPhone}
+                <a href={`tel:+91${content.contactPhone.replace(/\D/g, '').slice(-10)}`} className="hover:text-foreground">
+                  +91 {content.contactPhone.replace(/\D/g, '').slice(-10)}
                 </a>
               </li>
               <li className="flex items-start gap-2">

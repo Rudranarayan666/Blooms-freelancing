@@ -548,8 +548,12 @@ export function AccountClient({
                 </h2>
                 <p className="mt-1 text-sm text-foreground/85">
                   {newlyPlaced.paymentStatus === 'paid'
-                    ? 'Thank you! Our Thane studio has received your prepaid payment and will craft your order shortly.'
-                    : 'Because Bloom Blossom crafts prepaid orders only, message your order number on WhatsApp to confirm delivery slot & UPI payment.'}
+                    ? newlyPlaced.isPartialPaymentOrder && (newlyPlaced.outstandingBalance ?? 0) > 0
+                      ? `Thank you! Your advance of ${formatPrice(newlyPlaced.onlinePaidAmount ?? newlyPlaced.onlineAdvanceExpected ?? 0)} is confirmed. Remaining ${formatPrice(newlyPlaced.outstandingBalance ?? 0)} is payable direct to Bloom Blossom.`
+                      : 'Thank you! Our Thane studio has received your prepaid payment and will craft your order shortly.'
+                    : newlyPlaced.paymentMethod === 'razorpay'
+                      ? 'Your order is reserved. Complete your online payment via Razorpay below to confirm crafting and delivery.'
+                      : 'Because Bloom Blossom crafts prepaid orders only, message your order number on WhatsApp to confirm delivery slot & UPI payment.'}
                 </p>
               </div>
             </div>
@@ -564,7 +568,9 @@ export function AccountClient({
                   {payingOrder === newlyPlaced.orderNumber && (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   )}
-                  Complete Online Payment ({formatPrice(newlyPlaced.totalAmount ?? newlyPlaced.subtotal)})
+                  Complete Online Payment (
+                  {formatPrice(newlyPlaced.onlineAdvanceExpected ?? newlyPlaced.totalAmount ?? newlyPlaced.subtotal)}
+                  )
                 </button>
               ) : (
                 <a
@@ -848,7 +854,7 @@ export function AccountClient({
                           {order.substitutionRecord.note}
                         </p>
                         {order.substitutionRecord.requested &&
-                          !order.substitutionRecord.customerApproved &&
+                          order.substitutionRecord.customerApproved === undefined &&
                           subApprovedOrders[order.orderNumber] === undefined && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               <button

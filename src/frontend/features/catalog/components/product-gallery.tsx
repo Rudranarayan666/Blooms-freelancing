@@ -10,6 +10,7 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   const gallery = images.filter(Boolean)
   const [active, setActive] = useState(0)
   const [zoomed, setZoomed] = useState(false)
+  const safeActive = gallery.length > 0 ? Math.min(active, gallery.length - 1) : 0
 
   useEffect(() => {
     if (!zoomed) return
@@ -31,13 +32,13 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
   return (
     <div className="flex flex-col gap-3">
       <div className="relative aspect-[4/5] w-full overflow-hidden border border-[#efe5ea] bg-blush-soft">
-        {gallery[active] ? (
+        {gallery[safeActive] ? (
           <Image
-            src={gallery[active]}
+            src={gallery[safeActive]}
             alt={name}
             fill
             priority
-            unoptimized={isUnoptimizedImageSrc(gallery[active])}
+            unoptimized={isUnoptimizedImageSrc(gallery[safeActive])}
             fetchPriority="high"
             sizes="(max-width: 1024px) 100vw, 55vw"
             className="object-cover transition-opacity duration-200"
@@ -49,8 +50,8 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
           </div>
         )}
 
-        {/* Top-left magnifying zoom button matching Bold Petals */}
-        {gallery[active] && (
+        {/* Top-left magnifying zoom button */}
+        {gallery[safeActive] && (
           <button
             type="button"
             onClick={() => setZoomed(true)}
@@ -148,10 +149,10 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
             className="relative aspect-[4/5] max-h-[85vh] w-full max-w-xl bg-white"
           >
             <Image
-              src={gallery[active]}
+              src={gallery[safeActive]}
               alt={name}
               fill
-              unoptimized={isUnoptimizedImageSrc(gallery[active])}
+              unoptimized={isUnoptimizedImageSrc(gallery[safeActive])}
               sizes="(max-width: 768px) 95vw, 600px"
               className="object-contain"
             />

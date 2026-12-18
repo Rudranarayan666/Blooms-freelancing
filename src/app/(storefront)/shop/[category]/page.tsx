@@ -22,6 +22,18 @@ const VIRTUAL_COLLECTIONS: Record<string, { name: string; blurb: string }> = {
     name: 'Keepsake Flowers',
     blurb: 'Long-lasting satin roses, handmade mini bouquets and floral gajras that stay vibrant.',
   },
+  hamper: {
+    name: 'Gift Hampers',
+    blurb: 'Thoughtfully curated hampers combining bouquets, chocolates, jewellery and keepsake accents.',
+  },
+  chocolate: {
+    name: 'Chocolate Bouquets',
+    blurb: 'Sweet bouquet arrangements crafted with popular chocolates for birthdays and celebrations.',
+  },
+  'wedding-nikah': {
+    name: 'Wedding & Nikah',
+    blurb: 'Elegant bridal floral hampers, satin rose gifts and Nikah keepsakes crafted by our studio.',
+  },
 }
 
 export async function generateStaticParams() {

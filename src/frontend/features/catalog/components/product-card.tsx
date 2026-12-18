@@ -10,6 +10,7 @@ import { useWishlist } from '@/frontend/features/wishlist/wishlist-context'
 import { isProductTrending } from '@/frontend/features/catalog/discovery-config'
 import type { Product } from '@/shared/types/catalog'
 import { formatPrice, getDiscountInfo, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 import { QuickViewModal } from './quick-view-modal'
 
@@ -45,7 +46,7 @@ export function ProductCard({
       name: product.name,
       price: product.price,
       originalPrice: product.originalPrice,
-      image: primaryImage,
+      image: primaryImage || DEFAULT_PRODUCT_IMAGE,
     })
     setJustAdded(true)
     setTimeout(() => setJustAdded(false), 1200)
@@ -116,7 +117,7 @@ export function ProductCard({
                   name: product.name,
                   price: product.price,
                   originalPrice: product.originalPrice,
-                  image: primaryImage,
+                  image: primaryImage || DEFAULT_PRODUCT_IMAGE,
                 })
                 toast.success(
                   wasSaved

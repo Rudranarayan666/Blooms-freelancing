@@ -25,6 +25,7 @@ export function ReviewModerationControls({
   }
 
   function remove() {
+    if (!window.confirm('Delete this customer review permanently?')) return
     startTransition(async () => {
       const res = await deleteReviewAction(reviewId)
       if (res.ok) toast.success(res.message)

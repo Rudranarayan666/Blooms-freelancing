@@ -189,7 +189,13 @@ export function GiftFinderClient({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setBudget(item.id)}
+                  onClick={() => {
+                    setBudget(item.id)
+                    if (item.id !== 'any') {
+                      setMinPrice('')
+                      setMaxPrice('')
+                    }
+                  }}
                   className={cn(
                     'flex min-h-[56px] items-center justify-center border p-4 text-center text-sm font-bold transition-colors',
                     budget === item.id
@@ -226,7 +232,10 @@ export function GiftFinderClient({
                 type="number"
                 min={0}
                 value={minPrice}
-                onChange={(e) => setMinPrice(e.target.value)}
+                onChange={(e) => {
+                  setMinPrice(e.target.value)
+                  if (e.target.value.trim()) setBudget('any')
+                }}
                 aria-label="Minimum price"
                 placeholder="Min ₹"
                 className="h-9 w-full rounded-md border border-border bg-white px-2.5 text-xs outline-none focus:border-foreground"
@@ -236,7 +245,10 @@ export function GiftFinderClient({
                 type="number"
                 min={0}
                 value={maxPrice}
-                onChange={(e) => setMaxPrice(e.target.value)}
+                onChange={(e) => {
+                  setMaxPrice(e.target.value)
+                  if (e.target.value.trim()) setBudget('any')
+                }}
                 aria-label="Maximum price"
                 placeholder="Max ₹"
                 className="h-9 w-full rounded-md border border-border bg-white px-2.5 text-xs outline-none focus:border-foreground"
@@ -263,7 +275,7 @@ export function GiftFinderClient({
               aria-label="Filter by product age"
               className="h-9 rounded-md border border-border bg-white px-2.5 text-xs text-foreground outline-none focus:border-foreground"
             >
-              <option value="all">All Collections</option>
+              <option value="all">All Ages</option>
               <option value="new">New Arrivals</option>
               <option value="older">Classic Favourites</option>
             </select>
@@ -370,7 +382,7 @@ export function GiftFinderClient({
             <div className="border border-border bg-white p-8 text-center">
               <p className="text-sm text-foreground/85">
                 {ageFilter === 'older'
-                  ? 'All active bouquets are recent studio additions — switch to "All Collections" to view every creation.'
+                  ? 'No classic gifts match your current filters — switch to "All Ages" or widen your price range.'
                   : 'No in-stock combinations match every active filter right now.'}
               </p>
               <button

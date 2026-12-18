@@ -18,7 +18,7 @@ export function CollectionsShowcase({ tiles }: { tiles: CollectionTile[] }) {
 
   if (tiles.length === 0) return null
 
-  const totalPages = Math.max(1, tiles.length + 1)
+  const totalPages = Math.max(1, Math.ceil(tiles.length / 2))
 
   function scrollByDir(dir: -1 | 1) {
     const el = trackRef.current

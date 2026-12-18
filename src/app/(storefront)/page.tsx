@@ -343,7 +343,7 @@ export default async function HomePage() {
               </p>
               <p className="mx-auto mt-3 max-w-2xl whitespace-pre-line text-sm leading-relaxed text-plum/90 sm:text-[15px]">
                 {content.promiseBody ||
-                  'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with same-day fresh bouquet delivery across Mumbai & Thane, and safe pan-India dispatch for Hampers & Crochet Keepsakes.'}
+                  'Every bouquet and hamper is handcrafted at our Mumbra Kausa, Thane studio — with fresh bouquet delivery across Mumbai & Thane in 24–48 hours (same-day on request via WhatsApp), and safe pan-India dispatch for hampers and keepsake gifts.'}
               </p>
               <p className="mx-auto mt-4 text-sm font-bold text-plum sm:text-[15px]">
                 {content.promiseFooter && !content.promiseFooter.toLowerCase().includes('crafted with petals')

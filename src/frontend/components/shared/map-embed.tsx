@@ -1,5 +1,5 @@
 import { ExternalLink, MapPin } from 'lucide-react'
-import { safeGoogleMapsEmbedUrl, site } from '@/shared/config/site'
+import { safeExternalHttpsUrl, safeGoogleMapsEmbedUrl, site } from '@/shared/config/site'
 import { cn } from '@/frontend/lib/utils'
 
 export { safeGoogleMapsEmbedUrl }
@@ -14,7 +14,7 @@ export function MapEmbed({
   directionsUrl?: string
 }) {
   const embedSrc = safeGoogleMapsEmbedUrl(src)
-  const openUrl = directionsUrl || site.mapsUrl
+  const openUrl = safeExternalHttpsUrl(directionsUrl, site.mapsUrl)
 
   return (
     <div

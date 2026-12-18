@@ -150,7 +150,7 @@ export function QuickViewModal({
           </p>
 
           <p className="mt-3 bg-blush-soft px-3 py-2 text-xs text-plum">
-            Handmade in Thane · Prepaid orders confirmed via UPI/WhatsApp before crafting.
+            Handmade in Thane · Prepaid online via Razorpay (optional partial advance on eligible gifts).
           </p>
 
           <div className="mt-auto flex flex-col gap-2.5 pt-5">
