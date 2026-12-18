@@ -92,6 +92,41 @@ export type RateLimitResult = {
 }
 
 /**
+ * Non-incrementing read check for failure counters (e.g. only incremented on wrong password).
+ */
+export async function isRateLimitExceeded(
+  identifier: string,
+  limit: number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const now = Date.now()
+  const windowId = Math.floor(now / windowMs)
+  const windowEndMs = (windowId + 1) * windowMs
+  const remainingSeconds = Math.max(1, Math.ceil((windowEndMs - now) / 1000))
+
+  if (!isDbEnabled()) {
+    const record = rateLimits.get(identifier)
+    if (!record || record.expires <= now || record.count < limit) {
+      return { allowed: true, remainingSeconds: 0 }
+    }
+    return { allowed: false, remainingSeconds: Math.max(1, Math.ceil((record.expires - now) / 1000)) }
+  }
+
+  try {
+    await connectToDatabase()
+    const bucketKey = `${identifier}:${windowId}`
+    const doc = await RateLimitModel.findOne({ key: bucketKey }).select('count').lean<{ count?: number } | null>()
+    const count = doc?.count ?? 0
+    return {
+      allowed: count < limit,
+      remainingSeconds: count < limit ? 0 : remainingSeconds,
+    }
+  } catch {
+    return { allowed: true, remainingSeconds: 0 }
+  }
+}
+
+/**
  * Distributed fixed-window rate limiter backed by MongoDB atomic counters
  * (with TTL cleanup) and automatic in-memory fallback when DB is unavailable.
  */

@@ -208,6 +208,7 @@ export async function handleAdminLoginPost(req: Request): Promise<Response> {
   const token = await createSession({
     adminRole: authResult.adminRole,
     adminId: authResult.adminId,
+    ...(typeof authResult.tokenVersion === 'number' ? { tokenVersion: authResult.tokenVersion } : {}),
   })
 
   if (isDbEnabled()) {
@@ -461,7 +462,7 @@ export async function handleAdminQuickUpdateProduct(
   const body = await readBoundedJson<{ inStock?: boolean; bestSeller?: boolean; active?: boolean }>(req, 8 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)
   const { slug } = await context.params
-  const res = await quickUpdateProductBySlug(slug, body.data)
+  const res = await quickUpdateProductBySlug(decodeURIComponent(slug), body.data)
   if (res.ok) invalidateCatalogAndScheduleRebuild([CATALOG_CACHE_TAGS.products], 'product-quick-update')
   return actionJson(res)
 }
@@ -474,7 +475,7 @@ export async function handleAdminCloneProduct(
   const guard = await requireAdmin(req)
   if (guard.err) return guard.err
   const { slug } = await context.params
-  const res = await cloneProductBySlug(slug)
+  const res = await cloneProductBySlug(decodeURIComponent(slug))
   if (res.ok) invalidateCatalogAndScheduleRebuild([CATALOG_CACHE_TAGS.products], 'product-clone')
   return actionJson(res)
 }
@@ -575,7 +576,7 @@ export async function handleAdminSaveContent(req: Request): Promise<Response> {
 
 export async function handleAdminSeed(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   const res = await seedCatalogAction()
   if (res.ok) {
@@ -633,21 +634,25 @@ export async function handleAdminUpdateOrderFulfillment(
   const guard = await requireAdmin(req)
   if (guard.err) return guard.err
   const { orderNumber } = await context.params
-  const fd = await readFormDataFromReq(req)
-  const cleanOrder = decodeURIComponent(orderNumber || String(fd.get('orderNumber') || '')).trim()
-  if (!cleanOrder) return actionJson({ ok: false, message: 'Missing order number.' })
-  const res = await setOrderFulfillment(
-    cleanOrder,
-    {
-      paymentStatus: fd.get('paymentStatus') || undefined,
-      courierName: fd.get('courierName') || '',
-      awbCode: fd.get('awbCode') || '',
-      trackingUrl: fd.get('trackingUrl') || '',
-      substitutionNote: fd.get('substitutionNote') || '',
-    },
-    { adminRole: guard.session.adminRole },
-  )
-  return actionJson(res)
+  try {
+    const fd = await readFormDataFromReq(req)
+    const cleanOrder = decodeURIComponent(orderNumber || String(fd.get('orderNumber') || '')).trim()
+    if (!cleanOrder) return actionJson({ ok: false, message: 'Missing order number.' })
+    const res = await setOrderFulfillment(
+      cleanOrder,
+      {
+        paymentStatus: fd.get('paymentStatus') || undefined,
+        courierName: fd.get('courierName') || '',
+        awbCode: fd.get('awbCode') || '',
+        trackingUrl: fd.get('trackingUrl') || '',
+        substitutionNote: fd.get('substitutionNote') || '',
+      },
+      { adminRole: guard.session.adminRole },
+    )
+    return actionJson(res)
+  } catch (error) {
+    return actionJson({ ok: false, message: errMsg(error, 'Failed to update fulfillment details.') })
+  }
 }
 
 export async function handleAdminOrderPushShiprocket(
@@ -825,7 +830,7 @@ export async function handleAdminReconcilePayments(req: Request): Promise<Respon
 
 export async function handleAdminSaveHamperConfig(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   const body = await readBoundedJson(req, 32 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)
@@ -843,7 +848,7 @@ export async function handleAdminDeleteHamperConfig(
   context: { params: Promise<{ slug: string }> },
 ): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   const { slug } = await context.params
   try {

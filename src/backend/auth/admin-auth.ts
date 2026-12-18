@@ -43,7 +43,10 @@ export function checkPassword(input: string) {
 export async function authenticateAdminCredentials(
   usernameInput: string | undefined,
   password: string,
-): Promise<{ ok: true; adminRole: AdminRole; adminId: string; displayName: string } | { ok: false }> {
+): Promise<
+  | { ok: true; adminRole: AdminRole; adminId: string; displayName: string; tokenVersion?: number }
+  | { ok: false }
+> {
   if (!password) return { ok: false }
   const username = usernameInput?.trim().toLowerCase() || ''
   const configuredOwnerUser = process.env.ADMIN_USERNAME?.trim().toLowerCase() || ''
@@ -54,8 +57,16 @@ export async function authenticateAdminCredentials(
     try {
       await connectToDatabase()
       const account = await AdminUserModel.findOne({ username })
-        .select('active username displayName role passwordHash')
-        .lean()
+        .select('active username displayName role passwordHash tokenVersion')
+        .lean<{
+          _id: unknown
+          active?: boolean
+          username: string
+          displayName?: string
+          role?: string
+          passwordHash: string
+          tokenVersion?: number
+        }>()
       if (account) {
         if (account.active && bcrypt.compareSync(password, account.passwordHash)) {
           await AdminUserModel.updateOne(
@@ -67,6 +78,7 @@ export async function authenticateAdminCredentials(
             adminRole: (account.role as AdminRole) || 'staff',
             adminId: account.username,
             displayName: account.displayName || account.username,
+            tokenVersion: typeof account.tokenVersion === 'number' ? account.tokenVersion : 1,
           }
         }
         return { ok: false }
@@ -107,7 +119,11 @@ async function revokeAdminTokenIfPresent(token: string | undefined) {
   }
 }
 
-export async function createSession(options?: { adminRole?: AdminRole; adminId?: string }) {
+export async function createSession(options?: {
+  adminRole?: AdminRole
+  adminId?: string
+  tokenVersion?: number
+}) {
   await revokeAdminTokenIfPresent(getRequestCookie(ADMIN_COOKIE_NAME))
   const token = encodeAdminToken(options)
   queueResponseCookie(ADMIN_COOKIE_NAME, token, {
@@ -152,9 +168,12 @@ export async function getAdminSession(req?: Request): Promise<AdminSession | nul
 
     if (parsed.adminId && parsed.adminId !== 'primary-owner') {
       const account = await AdminUserModel.findOne({ username: parsed.adminId })
-        .select('active role')
-        .lean()
+        .select('active role tokenVersion')
+        .lean<{ active?: boolean; role?: string; tokenVersion?: number }>()
       if (!account || !account.active) return null
+      const dbTokenVer = typeof account.tokenVersion === 'number' ? account.tokenVersion : 1
+      const tokenVer = typeof parsed.tokenVersion === 'number' ? parsed.tokenVersion : 1
+      if (tokenVer < dbTokenVer) return null
       return {
         adminRole: (account.role as AdminRole) || 'staff',
         adminId: parsed.adminId,

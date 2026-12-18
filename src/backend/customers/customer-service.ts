@@ -377,7 +377,13 @@ export async function updateCustomerSubstitutionResponse(params: {
   await connectToDatabase()
 
   const ownerFilter = params.phone
-    ? { $or: [{ 'customer.uid': params.uid }, { 'customer.phone': params.phone }] }
+    ? {
+        $or: [
+          { 'customer.uid': params.uid },
+          { 'customer.phone': params.phone, 'customer.uid': { $in: [null, ''] } },
+          { 'customer.phone': params.phone, 'customer.uid': { $exists: false } },
+        ],
+      }
     : { 'customer.uid': params.uid }
 
   const order = await OrderModel.findOne({ orderNumber: params.orderNumber, ...ownerFilter })

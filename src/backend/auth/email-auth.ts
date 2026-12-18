@@ -8,7 +8,7 @@ import {
 } from '@/backend/database/models'
 import { getResendConfig, getResendMonthlyEmailCap, isDbEnabled } from '@/backend/config/env'
 import { getRuntimeDevSecret, resolveSigningSecret } from '@/backend/security/hmac-token'
-import { distributedRateLimit } from '@/backend/security/rate-limit'
+import { distributedRateLimit, isRateLimitExceeded } from '@/backend/security/rate-limit'
 import { verifyTurnstileToken } from '@/backend/security/turnstile'
 import {
   checkAndRecordAuthSpike,
@@ -177,6 +177,37 @@ async function releaseMonthlyEmailQuotaSlot(monthKey: string): Promise<void> {
   }
 }
 
+async function enforceEmailIpAndTurnstile(params: {
+  rateKey: string
+  limit: number
+  emailMasked: string
+  ip: string
+  turnstileToken?: string
+}): Promise<void> {
+  const ipLimit = await distributedRateLimit(
+    params.rateKey,
+    params.limit,
+    15 * 60 * 1000,
+    { failClosedInProd: true },
+  )
+  if (!ipLimit.allowed) {
+    await logAuthEvent({
+      event: 'rate_limited',
+      emailMasked: params.emailMasked,
+      ip: params.ip,
+      reason: `IP 15m limit exceeded (${params.rateKey})`,
+    })
+    await checkAndRecordAuthSpike(params.ip)
+    throw new AppError(
+      'Too many attempts from this network. Please wait 15 minutes and try again.',
+      429,
+      'RATE_LIMITED',
+    )
+  }
+
+  await verifyTurnstileOrAudit(params.turnstileToken, params.emailMasked, params.ip)
+}
+
 async function upsertAndSendEmailOtp(params: {
   normalizedEmail: string
   purpose: EmailOtpPurpose
@@ -184,39 +215,11 @@ async function upsertAndSendEmailOtp(params: {
   isResend: boolean
   pendingName?: string
   pendingPasswordHash?: string
-  turnstileToken?: string
-  skipTurnstileCheck?: boolean
 }): Promise<{ challengeId: string; cooldownSeconds: number; expiresInSeconds: number }> {
   requireAuthDatabase()
   const emailMasked = maskEmailAddress(params.normalizedEmail)
   const emailHash = hashEmailLookup(params.normalizedEmail)
   const challengeKey = `${params.purpose}:${emailHash}`
-
-  const ipLimit = await distributedRateLimit(
-    `email_otp_ip:${params.ip}`,
-    EMAIL_OTP_IP_15M_LIMIT,
-    15 * 60 * 1000,
-    { failClosedInProd: true },
-  )
-  if (!ipLimit.allowed) {
-    await logAuthEvent({
-      event: 'rate_limited',
-      emailMasked,
-      ip: params.ip,
-      reason: 'Email OTP IP 15m limit exceeded',
-      metadata: { scope: 'email_otp_ip' },
-    })
-    await checkAndRecordAuthSpike(params.ip)
-    throw new AppError(
-      'Too many verification attempts from this network. Please wait 15 minutes.',
-      429,
-      'RATE_LIMITED',
-    )
-  }
-
-  if (!params.skipTurnstileCheck) {
-    await verifyTurnstileOrAudit(params.turnstileToken, emailMasked, params.ip)
-  }
 
   await connectToDatabase()
   const now = new Date()
@@ -547,6 +550,13 @@ export async function startEmailSignup(params: {
 }): Promise<{ challengeId: string; cooldownSeconds: number; expiresInSeconds: number }> {
   requireAuthDatabase()
   const normalizedEmail = normalizeCustomerEmail(params.email)
+  await enforceEmailIpAndTurnstile({
+    rateKey: `email_otp_ip:${params.ip}`,
+    limit: EMAIL_OTP_IP_15M_LIMIT,
+    emailMasked: maskEmailAddress(normalizedEmail),
+    ip: params.ip,
+    turnstileToken: params.turnstileToken,
+  })
   await connectToDatabase()
 
   const existing = await UserModel.findOne({ authEmail: normalizedEmail })
@@ -569,7 +579,6 @@ export async function startEmailSignup(params: {
     isResend: false,
     pendingName: params.name.trim().slice(0, 100),
     pendingPasswordHash: passwordHash,
-    turnstileToken: params.turnstileToken,
   })
 }
 
@@ -648,13 +657,20 @@ export async function resendEmailOtp(params: {
   ip: string
   turnstileToken?: string
 }): Promise<{ challengeId: string; cooldownSeconds: number; expiresInSeconds: number }> {
+  requireAuthDatabase()
   const normalizedEmail = normalizeCustomerEmail(params.email)
+  await enforceEmailIpAndTurnstile({
+    rateKey: `email_otp_ip:${params.ip}`,
+    limit: EMAIL_OTP_IP_15M_LIMIT,
+    emailMasked: maskEmailAddress(normalizedEmail),
+    ip: params.ip,
+    turnstileToken: params.turnstileToken,
+  })
   return upsertAndSendEmailOtp({
     normalizedEmail,
     purpose: params.purpose,
     ip: params.ip,
     isResend: true,
-    turnstileToken: params.turnstileToken,
   })
 }
 
@@ -669,19 +685,20 @@ export async function loginWithEmailPassword(params: {
   const emailMasked = maskEmailAddress(normalizedEmail)
   const emailHash = hashEmailLookup(normalizedEmail)
 
-  const ipRl = await distributedRateLimit(
-    `email_login_ip:${params.ip}`,
-    EMAIL_LOGIN_IP_15M_LIMIT,
-    15 * 60 * 1000,
-    { failClosedInProd: true },
-  )
-  const acctRl = await distributedRateLimit(
+  await enforceEmailIpAndTurnstile({
+    rateKey: `email_login_ip:${params.ip}`,
+    limit: EMAIL_LOGIN_IP_15M_LIMIT,
+    emailMasked,
+    ip: params.ip,
+    turnstileToken: params.turnstileToken,
+  })
+
+  const acctStatus = await isRateLimitExceeded(
     `email_login_fail:${emailHash}`,
     EMAIL_LOGIN_FAIL_15M_LIMIT,
     15 * 60 * 1000,
-    { failClosedInProd: true },
   )
-  if (!ipRl.allowed || !acctRl.allowed) {
+  if (!acctStatus.allowed) {
     await logAuthEvent({
       event: 'rate_limited',
       emailMasked,
@@ -691,13 +708,11 @@ export async function loginWithEmailPassword(params: {
     })
     await checkAndRecordAuthSpike(params.ip)
     throw new AppError(
-      'Too many sign-in attempts. Please wait 15 minutes or reset your password.',
+      'Too many failed sign-in attempts. Please wait 15 minutes or reset your password.',
       429,
       'RATE_LIMITED',
     )
   }
-
-  await verifyTurnstileOrAudit(params.turnstileToken, emailMasked, params.ip)
 
   await connectToDatabase()
   const userDoc = await UserModel.findOne({ authEmail: normalizedEmail })
@@ -727,6 +742,7 @@ export async function loginWithEmailPassword(params: {
   const passwordMatches = await bcrypt.compare(params.password, candidateHash)
 
   if (!userDoc || !userDoc.passwordHash || !passwordMatches) {
+    await distributedRateLimit(`email_login_fail:${emailHash}`, EMAIL_LOGIN_FAIL_15M_LIMIT, 15 * 60 * 1000)
     await logAuthEvent({
       event: 'login_failed',
       ...(userDoc?.uid ? { uid: userDoc.uid } : {}),
@@ -829,8 +845,6 @@ export async function startPasswordReset(params: {
     purpose: 'reset',
     ip: params.ip,
     isResend: false,
-    turnstileToken: params.turnstileToken,
-    skipTurnstileCheck: true,
   })
 }
 

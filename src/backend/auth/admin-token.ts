@@ -13,6 +13,7 @@ export type AdminTokenPayload = {
   role: 'admin'
   adminRole?: AdminRole
   adminId?: string
+  tokenVersion?: number
   jti: string
   iat: number
   exp: number
@@ -29,6 +30,7 @@ function getSecret(): string {
 export function encodeAdminToken(options?: {
   adminRole?: AdminRole
   adminId?: string
+  tokenVersion?: number
 }): string {
   return encodeSignedToken(
     'admin',
@@ -36,6 +38,7 @@ export function encodeAdminToken(options?: {
       role: 'admin',
       adminRole: options?.adminRole ?? 'owner',
       adminId: options?.adminId ?? 'primary-owner',
+      ...(typeof options?.tokenVersion === 'number' ? { tokenVersion: options.tokenVersion } : {}),
     },
     ADMIN_SESSION_MAX_AGE,
     getSecret(),

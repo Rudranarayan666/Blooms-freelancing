@@ -198,8 +198,9 @@ export async function upsertProductFromForm(
     const images = await Promise.all(
       rawImages.map((img) => (img.startsWith('data:') ? uploadImage(img, 'bloom-blossom/products') : img)),
     )
+    const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
     const imagePublicIds = images
-      .map((u) => extractCloudinaryPublicId(u))
+      .map((u) => extractCloudinaryPublicId(u, expectedCloud))
       .filter((id): id is string => Boolean(id))
 
     const normalizedOriginalSlug = originalSlug ? slugify(originalSlug) : ''
@@ -209,14 +210,36 @@ export async function upsertProductFromForm(
     }
 
     const existingBeforeSave = await ProductModel.findOne({ slug })
-      .select('price originalPrice stockQuantity costPrice status')
+      .select('price originalPrice stockQuantity costPrice status images imagePublicIds variants')
       .lean<{
         price?: number
         originalPrice?: number
         stockQuantity?: number
         costPrice?: number
         status?: string
+        images?: string[]
+        imagePublicIds?: string[]
+        variants?: Array<{ id: string; price?: number; originalPrice?: number }>
       }>()
+
+    const safeVariants = canManageCostAndPricing
+      ? variants
+      : variants.map((v) => {
+          const prevV = existingBeforeSave?.variants?.find((pv) => pv.id === v.id)
+          const base = {
+            id: v.id,
+            name: v.name,
+            ...(v.sku ? { sku: v.sku } : {}),
+            ...(v.colour ? { colour: v.colour } : {}),
+            inStock: v.inStock,
+            ...(typeof v.stockQuantity === 'number' ? { stockQuantity: v.stockQuantity } : {}),
+          }
+          return {
+            ...base,
+            ...(typeof prevV?.price === 'number' ? { price: prevV.price } : {}),
+            ...(typeof prevV?.originalPrice === 'number' ? { originalPrice: prevV.originalPrice } : {}),
+          }
+        })
 
     const setFields: Record<string, unknown> = {
       slug,
@@ -239,7 +262,7 @@ export async function upsertProductFromForm(
       tags,
       displayOrder,
       status,
-      variants,
+      variants: safeVariants,
       seoTitle,
       seoDescription,
       ...(images.length ? { images, imagePublicIds } : {}),
@@ -278,6 +301,29 @@ export async function upsertProductFromForm(
       { upsert: true },
     )
 
+    if (images.length && existingBeforeSave?.images?.length) {
+      const nextUrlSet = new Set(images)
+      const nextPublicIdSet = new Set(imagePublicIds)
+      const removedPrevUrls = existingBeforeSave.images.filter((u) => !nextUrlSet.has(u))
+      const removedCandidateIds = removedPrevUrls
+        .map((u) => extractCloudinaryPublicId(u, expectedCloud))
+        .filter((id): id is string => Boolean(id && !nextPublicIdSet.has(id)))
+      const safeToDelete: string[] = []
+      for (const id of removedCandidateIds) {
+        const stillReferenced = await ProductModel.exists({
+          slug: { $ne: slug },
+          $or: [
+            { imagePublicIds: id },
+            { images: { $in: removedPrevUrls.filter((u) => extractCloudinaryPublicId(u, expectedCloud) === id) } },
+          ],
+        })
+        if (!stillReferenced) safeToDelete.push(id)
+      }
+      if (safeToDelete.length > 0) {
+        await deleteCloudinaryAssets(safeToDelete).catch(() => null)
+      }
+    }
+
     await logAdminAction({
       action: originalSlug ? 'product.update' : 'product.create',
       entityType: 'product',
@@ -312,12 +358,13 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
       .lean()
     await ProductModel.deleteOne({ slug })
     if (existing) {
+      const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
       const publicIds = Array.from(
         new Set([
           ...(Array.isArray(existing.imagePublicIds) ? existing.imagePublicIds : []),
           ...(Array.isArray(existing.images)
             ? existing.images
-                .map((u) => extractCloudinaryPublicId(u))
+                .map((u) => extractCloudinaryPublicId(u, expectedCloud))
                 .filter((id): id is string => Boolean(id))
             : []),
         ]),
@@ -329,7 +376,15 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
           $or: [
             { imagePublicIds: id },
             ...(Array.isArray(existing.images) && existing.images.length
-              ? [{ images: { $in: existing.images.filter((u) => extractCloudinaryPublicId(u) === id) } }]
+              ? [
+                  {
+                    images: {
+                      $in: existing.images.filter(
+                        (u) => extractCloudinaryPublicId(u, expectedCloud) === id,
+                      ),
+                    },
+                  },
+                ]
               : []),
           ],
         })
@@ -383,6 +438,7 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
       return { ok: false, message: 'Invalid icon image or file exceeds 5MB (JPG, PNG, WebP only).' }
     }
 
+    const prevCategory = await CategoryModel.findOne({ slug }).select('icon').lean<{ icon?: string }>()
     const icon = rawIcon.startsWith('data:') ? await uploadImage(rawIcon, 'bloom-blossom/categories') : rawIcon
 
     await CategoryModel.updateOne(
@@ -404,6 +460,19 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
       },
       { upsert: true },
     )
+    if (prevCategory?.icon && prevCategory.icon !== icon) {
+      const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
+      const oldId = extractCloudinaryPublicId(prevCategory.icon, expectedCloud)
+      if (oldId && !(await CategoryModel.exists({ slug: { $ne: slug }, icon: prevCategory.icon }))) {
+        await deleteCloudinaryAssets([oldId]).catch(() => null)
+      }
+    }
+    await logAdminAction({
+      action: originalSlug ? 'category.update' : 'category.create',
+      entityType: 'category',
+      entityId: slug,
+      summary: `${originalSlug ? 'Updated' : 'Created'} category "${name}"`,
+    })
     return { ok: true, message: originalSlug ? 'Category updated.' : 'Category added.' }
   } catch (error) {
     console.error('[admin] saveCategory error:', error)
@@ -416,10 +485,18 @@ export async function removeCategoryBySlug(slug: string): Promise<ActionResult> 
   if (disabled) return disabled
   try {
     await connectToDatabase()
+    const prevCategory = await CategoryModel.findOne({ slug }).select('icon').lean<{ icon?: string }>()
     await Promise.all([
       CategoryModel.deleteOne({ slug }),
       ProductModel.updateMany({ categories: slug }, { $pull: { categories: slug } }),
     ])
+    if (prevCategory?.icon) {
+      const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
+      const oldId = extractCloudinaryPublicId(prevCategory.icon, expectedCloud)
+      if (oldId && !(await CategoryModel.exists({ icon: prevCategory.icon }))) {
+        await deleteCloudinaryAssets([oldId]).catch(() => null)
+      }
+    }
     await logAdminAction({
       action: 'category.delete',
       entityType: 'category',
@@ -563,6 +640,12 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
     }
 
     await SiteContentModel.findOneAndUpdate({ key: 'site' }, { value }, { upsert: true })
+    await logAdminAction({
+      action: 'site_content.update',
+      entityType: 'site_content',
+      entityId: 'site',
+      summary: 'Updated storefront hero, banners, announcement, or studio copy',
+    })
     return { ok: true, message: 'Changes saved successfully.' }
   } catch (error) {
     console.error('[admin] saveSiteContent error:', error)
@@ -626,6 +709,13 @@ export async function quickUpdateProductBySlug(
     if (typeof patch.bestSeller === 'boolean') update.bestSeller = patch.bestSeller
     if (typeof patch.active === 'boolean') update.active = patch.active
     await ProductModel.updateOne({ slug }, { $set: update })
+    await logAdminAction({
+      action: 'product.quick_update',
+      entityType: 'product',
+      entityId: slug,
+      metadata: update,
+      summary: `Quick-updated product "${slug}"`,
+    })
     return { ok: true, message: 'Product updated.' }
   } catch (error) {
     console.error('[admin] quickUpdateProduct error:', error)
@@ -663,6 +753,12 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
       bestSeller: false,
       active: true,
     })
+    await logAdminAction({
+      action: 'product.clone',
+      entityType: 'product',
+      entityId: newSlug,
+      summary: `Cloned product "${slug}" into "${newSlug}"`,
+    })
     return { ok: true, message: `Duplicated as "${source.name} (Copy)".`, slug: newSlug }
   } catch (error) {
     console.error('[admin] cloneProduct error:', error)
@@ -678,6 +774,12 @@ export async function reorderCategoriesInOrder(orderedSlugs: string[]): Promise<
     await Promise.all(
       orderedSlugs.map((slug, idx) => CategoryModel.updateOne({ slug }, { $set: { order: idx } })),
     )
+    await logAdminAction({
+      action: 'category.reorder',
+      entityType: 'category',
+      entityId: 'order',
+      summary: `Reordered ${orderedSlugs.length} categories`,
+    })
     return { ok: true, message: 'Category display order updated.' }
   } catch (error) {
     console.error('[admin] reorderCategories error:', error)

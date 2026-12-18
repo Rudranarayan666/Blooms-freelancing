@@ -461,15 +461,28 @@ export async function resolveVerifiedPhoneIdentity(params: {
           const mergedComplete =
             computeProfileComplete(existingPhoneUser) || computeProfileComplete(signedInUser)
 
+          const mergeFilter: Record<string, unknown> = { uid: existingPhoneUser.uid }
+          if (signedInUser.googleSub) {
+            mergeFilter.$or = [
+              { googleSub: null },
+              { googleSub: { $exists: false } },
+              { googleSub: signedInUser.googleSub },
+            ]
+          }
+          if (signedInUser.authEmail && !existingPhoneUser.authEmail) {
+            mergeFilter.$and = [
+              {
+                $or: [
+                  { authEmail: null },
+                  { authEmail: { $exists: false } },
+                  { authEmail: signedInUser.authEmail },
+                ],
+              },
+            ]
+          }
+
           const updated = await UserModel.findOneAndUpdate(
-            {
-              uid: existingPhoneUser.uid,
-              $or: [
-                { googleSub: null },
-                { googleSub: { $exists: false } },
-                ...(signedInUser.googleSub ? [{ googleSub: signedInUser.googleSub }] : []),
-              ],
-            },
+            mergeFilter,
             {
               $set: {
                 phone: e164Phone,
@@ -513,8 +526,21 @@ export async function resolveVerifiedPhoneIdentity(params: {
           ).lean<RawAuthUser | null>()
 
           if (!updated) {
+            // Roll back shell retirement on non-transactional deployments
+            await UserModel.updateOne(
+              { uid: signedInUser.uid },
+              {
+                $set: {
+                  status: 'active',
+                  ...(signedInUser.googleSub ? { googleSub: signedInUser.googleSub } : {}),
+                  ...(signedInUser.authEmail ? { authEmail: signedInUser.authEmail } : {}),
+                  ...(signedInUser.passwordHash ? { passwordHash: signedInUser.passwordHash } : {}),
+                },
+              },
+              session ? { session: session as never } : undefined,
+            ).catch(() => null)
             throw new AppError(
-              'Unable to link Google account right now. Please sign in with Mobile OTP.',
+              'Unable to link account right now. Please sign in with Mobile OTP.',
               409,
               'GOOGLE_LINK_CONFLICT',
             )

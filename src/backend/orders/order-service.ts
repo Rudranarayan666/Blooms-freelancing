@@ -433,13 +433,22 @@ export async function getOrdersPaginated(params: {
   }
 }
 
+function buildCustomerOrderOwnerFilter(uid: string, phone?: string | null): Record<string, unknown> {
+  if (!phone) return { 'customer.uid': uid }
+  return {
+    $or: [
+      { 'customer.uid': uid },
+      { 'customer.phone': phone, 'customer.uid': { $in: [null, ''] } },
+      { 'customer.phone': phone, 'customer.uid': { $exists: false } },
+    ],
+  }
+}
+
 export async function getOrdersByCustomer(uid: string, phone?: string | null): Promise<Order[]> {
   if (!isDbEnabled()) return []
   try {
     await connectToDatabase()
-    const query = phone
-      ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': phone }] }
-      : { 'customer.uid': uid }
+    const query = buildCustomerOrderOwnerFilter(uid, phone)
     const docs = await OrderModel.find(query)
       .select('-__v')
       .sort({ createdAt: -1 })
@@ -471,9 +480,7 @@ export async function getOrderByNumberForCustomer(
 ): Promise<Order | null> {
   if (!isDbEnabled()) return null
   await connectToDatabase()
-  const ownerFilter = phone
-    ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': phone }] }
-    : { 'customer.uid': uid }
+  const ownerFilter = buildCustomerOrderOwnerFilter(uid, phone)
   const doc = await OrderModel.findOne({ orderNumber, ...ownerFilter })
     .select('-__v')
     .lean<RawOrderDoc>()
@@ -571,10 +578,12 @@ export async function updateCustomerProfileAndAddresses(
       recipientName: (a.recipientName || name || '').trim().slice(0, 100),
       recipientPhone: (a.recipientPhone || phone || '').trim().slice(0, 20),
       address: a.address.trim().slice(0, 400),
+      addressLine2: (a.addressLine2 || '').trim().slice(0, 200),
       landmark: (a.landmark || '').trim().slice(0, 160),
       city: a.city.trim().slice(0, 80),
       state: (a.state || '').trim().slice(0, 80),
       pincode: a.pincode.trim(),
+      deliveryInstructions: (a.deliveryInstructions || '').trim().slice(0, 300),
       isDefault: Boolean(a.isDefault) || idx === 0,
     }))
 
@@ -605,7 +614,9 @@ export async function deleteCustomerAccountAndData(
     throw new AppError('Database not configured.', 503, 'DB_DISABLED')
   }
   await connectToDatabase()
-  const existingUser = await UserModel.findOne({ uid }).select('email').lean<{ email?: string }>()
+  const existingUser = await UserModel.findOne({ uid })
+    .select('email authEmail googleEmail')
+    .lean<{ email?: string; authEmail?: string; googleEmail?: string }>()
   await revokeCustomerSubject(uid, { deleted: true })
 
   const [userDel] = await Promise.all([
@@ -626,20 +637,30 @@ export async function deleteCustomerAccountAndData(
         ? [phone]
         : []
   ).filter((v): v is string => Boolean(v))
-  const subscriberContacts: string[] = [
-    ...phoneVariants,
-    ...(existingUser?.email ? [existingUser.email.trim().toLowerCase()] : []),
-  ]
+  const emailVariants = Array.from(
+    new Set(
+      [existingUser?.email, existingUser?.authEmail, existingUser?.googleEmail]
+        .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+        .map((v) => v.trim().toLowerCase()),
+    ),
+  )
+  const subscriberContacts: string[] = [...phoneVariants, ...emailVariants]
   if (subscriberContacts.length > 0) {
     await NewsletterSubscriberModel.deleteMany({ contact: { $in: subscriberContacts } })
   }
   const orderFilter = phoneVariants.length
-    ? { $or: [{ 'customer.uid': uid }, { 'customer.phone': { $in: phoneVariants } }] }
+    ? {
+        $or: [
+          { 'customer.uid': uid },
+          { 'customer.phone': { $in: phoneVariants }, 'customer.uid': { $in: [null, ''] } },
+          { 'customer.phone': { $in: phoneVariants }, 'customer.uid': { $exists: false } },
+        ],
+      }
     : { 'customer.uid': uid }
 
   const inquiryClauses: Record<string, unknown>[] = []
   if (phoneVariants.length > 0) inquiryClauses.push({ phone: { $in: phoneVariants } })
-  if (existingUser?.email) inquiryClauses.push({ email: existingUser.email.trim().toLowerCase() })
+  if (emailVariants.length > 0) inquiryClauses.push({ email: { $in: emailVariants } })
 
   const [orderUpdate] = await Promise.all([
     OrderModel.updateMany(orderFilter, {
@@ -648,10 +669,12 @@ export async function deleteCustomerAccountAndData(
         'customer.name': 'Deleted Customer',
         'customer.phone': 'deleted',
         'customer.address': 'Removed by user request',
+        'customer.addressLine2': '',
         'customer.landmark': '',
         'customer.city': '',
         'customer.state': '',
         'customer.pincode': '000000',
+        'customer.deliveryInstructions': '',
         'customer.notes': '',
         'personalisation.giftNote': '',
         'personalisation.recipientName': '',

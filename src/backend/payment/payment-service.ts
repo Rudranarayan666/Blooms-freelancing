@@ -760,9 +760,14 @@ async function markOrderPaidIdempotently(params: {
     }
   }
 
+  const paymentRecordAmount = updated.totalAmount ?? updated.subtotal ?? 0
   await PaymentModel.findOneAndUpdate(
     { razorpayOrderId: params.razorpayOrderId },
     {
+      $setOnInsert: {
+        amount: paymentRecordAmount,
+        amountPaise: Math.round(paymentRecordAmount * 100),
+      },
       $set: {
         orderNumber: updated.orderNumber,
         uid: updated.customer?.uid ?? '',
@@ -1347,7 +1352,7 @@ async function expireUnpaidOrder(orderId: string): Promise<'cancelled' | 'skippe
   const cancelled = await OrderModel.findOneAndUpdate(
     { _id: orderId, status: 'pending', paymentStatus: { $ne: 'paid' } },
     {
-      $set: { status: 'cancelled', paymentStatus: 'failed' },
+      $set: { status: 'cancelled', paymentStatus: 'failed', couponReserved: false },
       $unset: { expiresAt: 1 },
       $push: {
         statusHistory: {
