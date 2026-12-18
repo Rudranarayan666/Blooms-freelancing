@@ -30,7 +30,7 @@ The whole app uses one domain: **`https://www.bloomblossom.in`**.
 
 ### Render Web Service Settings
 
-- **Build command:** `npm ci && npm run backend:build`
+- **Build command:** `npm ci --include=dev && npm run backend:build`
 - **Start command:** `npm run backend:start`
 - **Health check path:** `/ready`
 - Copy the private values from `.env` into Render Environment Settings.

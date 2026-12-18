@@ -1,11 +1,17 @@
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 
 const distRoot = path.resolve(process.cwd(), 'dist-backend')
 fs.rmSync(distRoot, { recursive: true, force: true })
 
-execSync('npx tsc -p tsconfig.backend.json', { stdio: 'inherit' })
+const tscBin = path.resolve(process.cwd(), 'node_modules/typescript/bin/tsc')
+if (!fs.existsSync(tscBin)) {
+  throw new Error(
+    'Local TypeScript compiler not found. On Render, set Build Command to: npm ci --include=dev && npm run backend:build',
+  )
+}
+execFileSync(process.execPath, [tscBin, '-p', 'tsconfig.backend.json'], { stdio: 'inherit' })
 
 function walkJs(dir) {
   const results = []
