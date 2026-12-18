@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { cachedFetch, invalidateCacheTags } from '@/backend/cache/ttl-cache'
 import { isDbEnabled } from '@/backend/config/env'
 import { whatsappLink } from '@/shared/config/site'
 import { connectToDatabase } from '@/backend/database/mongodb'
@@ -26,33 +27,35 @@ export async function getApprovedReviewsForProduct(productSlug: string) {
   if (!isDbEnabled()) {
     return { reviews: [] as ReviewRecord[], average: 0, count: 0 }
   }
-  await connectToDatabase()
-  const docs = await ReviewModel.find({ productSlug, status: 'approved' })
-    .select('-__v -uid')
-    .sort({ createdAt: -1 })
-    .limit(50)
-    .lean()
+  return cachedFetch(`reviews:${productSlug}`, 120, ['products', `reviews:${productSlug}`], async () => {
+    await connectToDatabase()
+    const docs = await ReviewModel.find({ productSlug, status: 'approved' })
+      .select('-__v -uid')
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .lean()
 
-  const reviews: ReviewRecord[] = docs.map((d) => ({
-    id: String(d._id),
-    productSlug: d.productSlug,
-    customerName: d.customerName,
-    rating: d.rating,
-    title: d.title ?? '',
-    comment: d.comment,
-    images: d.images ?? [],
-    verifiedPurchase: Boolean(d.verifiedPurchase),
-    status: d.status as ReviewStatus,
-    createdAt: (d.createdAt ? new Date(d.createdAt) : new Date()).toISOString(),
-  }))
+    const reviews: ReviewRecord[] = docs.map((d) => ({
+      id: String(d._id),
+      productSlug: d.productSlug,
+      customerName: d.customerName,
+      rating: d.rating,
+      title: d.title ?? '',
+      comment: d.comment,
+      images: d.images ?? [],
+      verifiedPurchase: Boolean(d.verifiedPurchase),
+      status: d.status as ReviewStatus,
+      createdAt: (d.createdAt ? new Date(d.createdAt) : new Date()).toISOString(),
+    }))
 
-  const count = reviews.length
-  const average =
-    count > 0
-      ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(2))
-      : 0
+    const count = reviews.length
+    const average =
+      count > 0
+        ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(2))
+        : 0
 
-  return { reviews, average, count }
+    return { reviews, average, count }
+  })
 }
 
 export async function recalculateProductRating(productSlug: string) {
@@ -143,6 +146,7 @@ export async function submitProductReview(params: {
 
   if (status === 'approved') {
     await recalculateProductRating(params.productSlug)
+    invalidateCacheTags(['products', `reviews:${params.productSlug}`])
   }
 
   return {
@@ -182,6 +186,7 @@ export async function moderateReview(params: {
   }
 
   await recalculateProductRating(updated.productSlug)
+  invalidateCacheTags(['products', `reviews:${updated.productSlug}`])
   await logAdminAction({
     action: 'review.moderate',
     entityType: 'review',

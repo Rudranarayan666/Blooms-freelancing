@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+import { invalidateCacheTags } from '@/backend/cache/ttl-cache'
 import { isDbEnabled } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import bcrypt from 'bcryptjs'
@@ -828,6 +829,7 @@ export async function deleteReviewAdmin(reviewId: string, ip?: string) {
   const removed = await ReviewModel.findByIdAndDelete(reviewId).lean()
   if (removed) {
     await recalculateProductRating(removed.productSlug).catch(() => null)
+    invalidateCacheTags(['products', `reviews:${removed.productSlug}`])
     const imgIds = Array.isArray(removed.images)
       ? removed.images
           .map((u) => extractCloudinaryPublicId(u, expectedCloud))

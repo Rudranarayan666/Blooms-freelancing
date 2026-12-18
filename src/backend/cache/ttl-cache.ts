@@ -4,6 +4,7 @@ type CacheEntry = {
   tags: readonly string[]
 }
 
+const MAX_CACHE_ENTRIES = 500
 const cacheStore = new Map<string, CacheEntry>()
 const inFlight = new Map<string, Promise<unknown>>()
 
@@ -34,6 +35,16 @@ export async function cachedFetch<T>(
 
   const promise = loader()
     .then((value) => {
+      if (cacheStore.size >= MAX_CACHE_ENTRIES) {
+        const pruneNow = Date.now()
+        for (const [k, entry] of cacheStore) {
+          if (entry.expiresAt <= pruneNow) cacheStore.delete(k)
+        }
+        if (cacheStore.size >= MAX_CACHE_ENTRIES) {
+          const oldest = cacheStore.keys().next().value
+          if (oldest) cacheStore.delete(oldest)
+        }
+      }
       cacheStore.set(key, {
         value,
         expiresAt: Date.now() + ttlSeconds * 1000,

@@ -11,8 +11,6 @@ import { getActiveHamperConfigs, getHamperCatalogOptions, validateAndPriceHamper
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import { getApprovedReviewsForProduct } from '@/backend/customers/engagement-service'
 import { isDbEnabled, isRazorpayEnabled } from '@/backend/config/env'
-import { connectToDatabase } from '@/backend/database/mongodb'
-import { ReviewModel } from '@/backend/database/models'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { catalogQuerySchema, hamperCalculateSchema } from '@/backend/validation/schemas'
@@ -20,9 +18,17 @@ import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 
 const SLUG_RE = /^[a-z0-9-]{1,120}$/
 
+const PUBLIC_CATALOG_CACHE = {
+  'Cache-Control': 'public, max-age=30, s-maxage=120, stale-while-revalidate=300',
+} as const
+
+const PUBLIC_STATUS_CACHE = {
+  'Cache-Control': 'public, max-age=15, s-maxage=30, stale-while-revalidate=60',
+} as const
+
 export async function handleCatalogList(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`catalog_${ip}`, 60, 60 * 1000)
+  const rl = await distributedRateLimit(`catalog_${ip}`, 60, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return apiError('Too many catalog requests. Please slow down.', 429, 'RATE_LIMITED')
   }
@@ -40,7 +46,7 @@ export async function handleCatalogList(req: Request): Promise<Response> {
     }
 
     const result = await queryCatalogPaginated(parsed.data)
-    return apiSuccess(result)
+    return apiSuccess(result, 200, PUBLIC_CATALOG_CACHE)
   } catch (error) {
     console.error('[api/catalog] GET error:', error)
     return apiError('Failed to fetch catalog', 500, 'CATALOG_ERROR')
@@ -52,7 +58,7 @@ export async function handleCatalogBySlug(
   context: { params: Promise<{ slug: string }> },
 ): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`catalog_slug_${ip}`, 90, 60 * 1000)
+  const rl = await distributedRateLimit(`catalog_slug_${ip}`, 90, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return apiError('Too many requests. Please slow down.', 429, 'RATE_LIMITED')
   }
@@ -67,34 +73,22 @@ export async function handleCatalogBySlug(
       return apiError('Product not found', 404, 'PRODUCT_NOT_FOUND')
     }
 
-    const [related, reviews] = await Promise.all([
+    const [related, reviewData] = await Promise.all([
       getRelatedProducts(product),
       isDbEnabled()
-        ? (async () => {
-            await connectToDatabase()
-            return ReviewModel.find({ productSlug: slug, status: 'approved' })
-              .select('customerName rating title comment images verifiedPurchase createdAt')
-              .sort({ createdAt: -1 })
-              .limit(20)
-              .lean()
-          })()
-        : Promise.resolve([]),
+        ? getApprovedReviewsForProduct(slug)
+        : Promise.resolve({ reviews: [], average: 0, count: 0 }),
     ])
 
-    return apiSuccess({
-      product,
-      related,
-      reviews: reviews.map((r) => ({
-        id: String(r._id),
-        customerName: r.customerName,
-        rating: r.rating,
-        title: r.title,
-        comment: r.comment,
-        images: r.images ?? [],
-        verifiedPurchase: Boolean(r.verifiedPurchase),
-        createdAt: (r.createdAt ? new Date(r.createdAt) : new Date()).toISOString(),
-      })),
-    })
+    return apiSuccess(
+      {
+        product,
+        related,
+        reviews: reviewData.reviews.slice(0, 20),
+      },
+      200,
+      PUBLIC_CATALOG_CACHE,
+    )
   } catch (error) {
     console.error('[api/catalog/[slug]] GET error:', error)
     return apiError('Failed to load product', 500, 'CATALOG_ERROR')
@@ -107,7 +101,7 @@ export async function handleCatalogBySlug(
  */
 export async function handlePublicCatalogExport(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`catalog_export_${ip}`, 60, 60 * 1000)
+  const rl = await distributedRateLimit(`catalog_export_${ip}`, 60, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return apiError('Too many export requests.', 429, 'RATE_LIMITED')
   }
@@ -155,14 +149,14 @@ export async function handlePublicCatalogExport(req: Request): Promise<Response>
 
 export async function handleHampersList(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`hampers_${ip}`, 60, 60 * 1000)
+  const rl = await distributedRateLimit(`hampers_${ip}`, 60, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return apiError('Too many requests. Please slow down.', 429, 'RATE_LIMITED')
   }
 
   try {
     const data = await getHamperCatalogOptions()
-    return apiSuccess(data)
+    return apiSuccess(data, 200, PUBLIC_CATALOG_CACHE)
   } catch (error) {
     console.error('[api/hampers] GET error:', error)
     return apiError('Failed to load hamper builder options', 500, 'HAMPER_ERROR')
@@ -231,7 +225,7 @@ export async function handleHamperCalculate(req: Request): Promise<Response> {
 
 export async function handleStoreConfigGet(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`store_config_${ip}`, 120, 60 * 1000)
+  const rl = await distributedRateLimit(`store_config_${ip}`, 120, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return jsonResponse({ error: 'Too many requests' }, { status: 429 })
   }
@@ -281,7 +275,7 @@ export async function handleStoreConfigGet(req: Request): Promise<Response> {
         customHamperEnabled: settings.customHamperEnabled !== false,
         catalogBySlug,
       },
-      { headers: { 'Cache-Control': 'no-store' } },
+      { headers: PUBLIC_STATUS_CACHE },
     )
   } catch (error) {
     console.error('[store-config] unavailable:', error)
@@ -295,7 +289,7 @@ export async function handleStoreConfigGet(req: Request): Promise<Response> {
 export async function handleStoreStatusGet(req?: Request): Promise<Response> {
   if (req) {
     const ip = getClientIp(req.headers)
-    const rl = await distributedRateLimit(`store_status_${ip}`, 120, 60 * 1000)
+    const rl = await distributedRateLimit(`store_status_${ip}`, 120, 60 * 1000, { localOnly: true })
     if (!rl.allowed) {
       return jsonResponse({ error: 'Too many requests' }, { status: 429 })
     }
@@ -316,16 +310,14 @@ export async function handleStoreStatusGet(req?: Request): Promise<Response> {
       checkedAt: new Date().toISOString(),
     },
     {
-      headers: {
-        'Cache-Control': 'no-store, private, max-age=0',
-      },
+      headers: PUBLIC_STATUS_CACHE,
     },
   )
 }
 
 export async function handleReviewsGet(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`reviews_get_${ip}`, 90, 60 * 1000)
+  const rl = await distributedRateLimit(`reviews_get_${ip}`, 90, 60 * 1000, { localOnly: true })
   if (!rl.allowed) {
     return apiError('Too many requests. Please slow down.', 429, 'RATE_LIMITED')
   }
@@ -340,7 +332,7 @@ export async function handleReviewsGet(req: Request): Promise<Response> {
   }
   try {
     const result = await getApprovedReviewsForProduct(productSlug)
-    return apiSuccess(result)
+    return apiSuccess(result, 200, PUBLIC_CATALOG_CACHE)
   } catch (error) {
     console.error('[api/reviews] GET error:', error)
     return apiError('Failed to load reviews', 500, 'REVIEWS_ERROR')

@@ -99,13 +99,21 @@ export async function distributedRateLimit(
   identifier: string,
   limit: number,
   windowMs: number,
-  options?: { failClosedInProd?: boolean },
+  options?: { failClosedInProd?: boolean; localOnly?: boolean },
 ): Promise<RateLimitResult> {
   const now = Date.now()
   const windowId = Math.floor(now / windowMs)
   const windowEndMs = (windowId + 1) * windowMs
   const remainingSeconds = Math.max(1, Math.ceil((windowEndMs - now) / 1000))
   const failClosed = Boolean(options?.failClosedInProd && process.env.NODE_ENV === 'production')
+
+  if (options?.localOnly && !failClosed) {
+    const allowed = rateLimit(identifier, limit, windowMs)
+    return {
+      allowed,
+      remainingSeconds: allowed ? 0 : getRemainingTime(identifier) || remainingSeconds,
+    }
+  }
 
   if (!isDbEnabled()) {
     if (failClosed) {

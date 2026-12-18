@@ -675,7 +675,7 @@ const serviceabilityQuerySchema = z.object({
 
 export async function handleShippingServiceability(req: Request): Promise<Response> {
   const ip = getClientIp(req.headers)
-  const rl = await distributedRateLimit(`serviceability_${ip}`, 30, 5 * 60 * 1000)
+  const rl = await distributedRateLimit(`serviceability_${ip}`, 30, 5 * 60 * 1000, { localOnly: true })
   if (!rl.allowed) return apiError('Too many serviceability requests.', 429, 'RATE_LIMITED')
 
   const { searchParams } = new URL(req.url)
