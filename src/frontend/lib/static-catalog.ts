@@ -63,35 +63,49 @@ async function fetchBuildCatalogSnapshot(): Promise<StaticCatalogSnapshot> {
   }
 
   const base = rawBase.replace(/\/+$/, '')
-  try {
-    const res = await fetch(`${base}/api/catalog/export`, {
-      signal: AbortSignal.timeout(10_000),
-      headers: { Accept: 'application/json' },
-    })
-    if (!res.ok) {
-      console.warn(`[static-catalog] catalog export returned HTTP ${res.status}; using fallback snapshot.`)
-      throw new Error(`HTTP ${res.status}`)
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(`${base}/api/catalog/export`, {
+        signal: AbortSignal.timeout(45_000),
+        headers: { Accept: 'application/json' },
+      })
+      if (!res.ok) {
+        console.warn(`[static-catalog] attempt ${attempt}: HTTP ${res.status}`)
+        if (attempt === 1 && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 2000))
+          continue
+        }
+        throw new Error(`HTTP ${res.status}`)
+      }
+      const data = (await res.json()) as Partial<StaticCatalogSnapshot>
+      return {
+        products: Array.isArray(data.products) ? data.products : [],
+        categories: Array.isArray(data.categories) ? data.categories : [],
+        hamperConfigs: Array.isArray(data.hamperConfigs) ? data.hamperConfigs : [],
+        siteContent: { ...defaultSiteContent, ...(data.siteContent ?? {}) },
+        settings: { ...DEFAULT_PUBLIC_SETTINGS, ...(data.settings ?? {}) },
+      }
+    } catch (err) {
+      if (attempt === 1) {
+        console.warn(
+          '[static-catalog] attempt 1 failed during build; retrying once:',
+          (err as Error)?.message || 'unavailable',
+        )
+        await new Promise((r) => setTimeout(r, 2000))
+        continue
+      }
+      console.warn(
+        '[static-catalog] could not reach backend export endpoint during build; rendering clean static shell:',
+        (err as Error)?.message || 'unavailable',
+      )
     }
-    const data = (await res.json()) as Partial<StaticCatalogSnapshot>
-    return {
-      products: Array.isArray(data.products) ? data.products : [],
-      categories: Array.isArray(data.categories) ? data.categories : [],
-      hamperConfigs: Array.isArray(data.hamperConfigs) ? data.hamperConfigs : [],
-      siteContent: { ...defaultSiteContent, ...(data.siteContent ?? {}) },
-      settings: { ...DEFAULT_PUBLIC_SETTINGS, ...(data.settings ?? {}) },
-    }
-  } catch (err) {
-    console.warn(
-      '[static-catalog] could not reach backend export endpoint during build; rendering clean static shell:',
-      (err as Error)?.message || 'unavailable',
-    )
-    return {
-      products: [],
-      categories: [],
-      hamperConfigs: [],
-      siteContent: defaultSiteContent,
-      settings: DEFAULT_PUBLIC_SETTINGS,
-    }
+  }
+  return {
+    products: [],
+    categories: [],
+    hamperConfigs: [],
+    siteContent: defaultSiteContent,
+    settings: DEFAULT_PUBLIC_SETTINGS,
   }
 }
 
