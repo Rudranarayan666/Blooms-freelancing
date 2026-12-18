@@ -557,7 +557,7 @@ export function AccountClient({
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              {session.phoneVerified ? 'Verified mobile' : 'Signed in via Google'}
+              {session.phoneVerified ? 'Verified mobile' : 'Signed in account'}
             </p>
             <div className="mt-0.5 flex flex-wrap items-center gap-2">
               <p className="text-base font-bold text-foreground">
@@ -715,7 +715,7 @@ export function AccountClient({
           {orders.length === 0 ? (
             <div className="border border-border bg-white p-8 text-center">
               <p className="text-sm text-muted-foreground">
-                You haven&apos;t placed an order yet with this mobile number.
+                You haven&apos;t placed an order yet with this account.
               </p>
               <Link
                 href="/shop"

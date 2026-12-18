@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Loader2, PhoneCall, X } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, Loader2, Mail, PhoneCall, Smartphone, X } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { Checkbox } from '@/frontend/components/ui/checkbox'
@@ -15,6 +15,8 @@ const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/
 
 const googleOAuthEnabled =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED === 'true'
+const emailAuthEnabled =
+  typeof process === 'undefined' || process.env.NEXT_PUBLIC_EMAIL_AUTH_ENABLED !== 'false'
 const voiceFallbackEnabled =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_MSG91_VOICE_FALLBACK_ENABLED === 'true'
 
@@ -37,6 +39,16 @@ export function AuthModal({
   const [turnstileReset, setTurnstileReset] = useState(0)
   const [agreedPolicy, setAgreedPolicy] = useState(false)
 
+  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone')
+  const [emailAction, setEmailAction] = useState<'login' | 'signup' | 'forgot'>('login')
+  const [emailOtpPurpose, setEmailOtpPurpose] = useState<'signup' | 'reset'>('signup')
+  const [authEmail, setAuthEmail] = useState('')
+  const [authName, setAuthName] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [emailOtp, setEmailOtp] = useState('')
+
   const [pendingGoogleEmail, setPendingGoogleEmail] = useState<string | null>(null)
 
   const [firstName, setFirstName] = useState('')
@@ -48,14 +60,16 @@ export function AuthModal({
   const [city, setCity] = useState('Thane')
   const [pincode, setPincode] = useState('')
 
-  const [step, setStep] = useState<'phone' | 'otp' | 'profile'>(initialStep)
+  const [step, setStep] = useState<'phone' | 'otp' | 'email-otp' | 'profile'>(initialStep)
   const [loading, setLoading] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
   const [cooldown, setCooldown] = useState(0)
   const [expiryCountdown, setExpiryCountdown] = useState(OTP_EXPIRY_SECONDS)
 
   const otpInputRef = useRef<HTMLInputElement | null>(null)
+  const emailOtpInputRef = useRef<HTMLInputElement | null>(null)
   const lastAutoSubmittedOtpRef = useRef<string>('')
+  const lastAutoSubmittedEmailOtpRef = useRef<string>('')
   const router = useRouter()
   const pathname = usePathname()
 
@@ -82,6 +96,9 @@ export function AuthModal({
     if (step === 'otp') {
       lastAutoSubmittedOtpRef.current = ''
       setTimeout(() => otpInputRef.current?.focus(), 60)
+    } else if (step === 'email-otp') {
+      lastAutoSubmittedEmailOtpRef.current = ''
+      setTimeout(() => emailOtpInputRef.current?.focus(), 60)
     }
   }, [step])
 
@@ -94,7 +111,7 @@ export function AuthModal({
   }, [cooldown])
 
   useEffect(() => {
-    if (step !== 'otp' || expiryCountdown <= 0) return
+    if ((step !== 'otp' && step !== 'email-otp') || expiryCountdown <= 0) return
     const timer = window.setInterval(() => {
       setExpiryCountdown((prev) => (prev <= 1 ? 0 : prev - 1))
     }, 1000)
@@ -190,6 +207,66 @@ export function AuthModal({
       void submitVerifyCode(otp)
     }
   }, [step, otp, loading, expiryCountdown, submitVerifyCode])
+
+  const submitEmailSignupOtp = useCallback(
+    async (code: string) => {
+      const cleanEmail = authEmail.trim().toLowerCase()
+      if (!cleanEmail || code.length !== 6) return
+      if (expiryCountdown <= 0) {
+        setErrorMsg('This verification code has expired. Please tap Resend OTP.')
+        return
+      }
+      setLoading(true)
+      setErrorMsg('')
+      try {
+        const res = await apiFetch('/api/auth/email/verify-signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, otp: code }),
+        })
+        const body = (await res.json().catch(() => null)) as {
+          error?: string
+          code?: string
+        } | null
+
+        if (!res.ok) {
+          const msg = body?.error || 'Incorrect verification code.'
+          setErrorMsg(msg)
+          toast.error(msg)
+          if (body?.code === 'EMAIL_OTP_EXPIRED') {
+            setExpiryCountdown(0)
+          }
+          return
+        }
+
+        window.dispatchEvent(new Event('bb-auth-change'))
+        toast.success('Email verified & account created!')
+        onClose()
+        if (onSuccess) onSuccess()
+        router.refresh()
+      } catch {
+        setErrorMsg('Network error verifying email code. Please retry.')
+        toast.error('Network error verifying email code. Please retry.')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [authEmail, expiryCountdown, onClose, onSuccess, router],
+  )
+
+  useEffect(() => {
+    if (
+      step === 'email-otp' &&
+      emailOtpPurpose === 'signup' &&
+      emailOtp.length === 6 &&
+      !loading &&
+      expiryCountdown > 0 &&
+      lastAutoSubmittedEmailOtpRef.current !== emailOtp
+    ) {
+      lastAutoSubmittedEmailOtpRef.current = emailOtp
+      void submitEmailSignupOtp(emailOtp)
+    }
+  }, [step, emailOtpPurpose, emailOtp, loading, expiryCountdown, submitEmailSignupOtp])
 
   if (!isOpen) return null
 
@@ -305,6 +382,214 @@ export function AuthModal({
     }
   }
 
+  async function handleEmailAuthSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    const cleanEmail = authEmail.trim().toLowerCase()
+    if (!cleanEmail) {
+      setErrorMsg('Enter a valid email address.')
+      return
+    }
+    if (turnstileSiteKey && !turnstileToken) {
+      const msg = 'Please complete the human verification check first.'
+      setErrorMsg(msg)
+      toast.error(msg)
+      return
+    }
+
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      if (emailAction === 'login') {
+        const res = await apiFetch('/api/auth/email/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: cleanEmail,
+            password: authPassword,
+            ...(turnstileToken ? { turnstileToken } : {}),
+          }),
+        })
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        if (!res.ok) {
+          const msg = body?.error || 'Invalid email or password.'
+          setErrorMsg(msg)
+          toast.error(msg)
+          setTurnstileReset((c) => c + 1)
+          return
+        }
+        window.dispatchEvent(new Event('bb-auth-change'))
+        toast.success('Successfully signed in!')
+        onClose()
+        if (onSuccess) onSuccess()
+        router.refresh()
+        return
+      }
+
+      if (emailAction === 'signup') {
+        const res = await apiFetch('/api/auth/email/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: authName.trim(),
+            email: cleanEmail,
+            password: authPassword,
+            consentAccepted: agreedPolicy,
+            ...(turnstileToken ? { turnstileToken } : {}),
+          }),
+        })
+        const body = (await res.json().catch(() => null)) as {
+          error?: string
+          cooldownSeconds?: number
+          expiresInSeconds?: number
+        } | null
+        if (!res.ok) {
+          const msg = body?.error || 'Could not start email registration.'
+          setErrorMsg(msg)
+          toast.error(msg)
+          setTurnstileReset((c) => c + 1)
+          return
+        }
+
+        setEmailOtpPurpose('signup')
+        setEmailOtp('')
+        lastAutoSubmittedEmailOtpRef.current = ''
+        setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
+        setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
+        setStep('email-otp')
+        toast.success('6-digit verification code sent to your email.')
+        return
+      }
+
+      // Forgot password -> send reset OTP
+      const res = await apiFetch('/api/auth/email/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        error?: string
+        cooldownSeconds?: number
+        expiresInSeconds?: number
+      } | null
+      if (!res.ok) {
+        const msg = body?.error || 'Could not send reset code.'
+        setErrorMsg(msg)
+        toast.error(msg)
+        setTurnstileReset((c) => c + 1)
+        return
+      }
+
+      setEmailOtpPurpose('reset')
+      setEmailOtp('')
+      setNewPassword('')
+      lastAutoSubmittedEmailOtpRef.current = ''
+      setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
+      setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
+      setStep('email-otp')
+      toast.success('If that email exists, a 6-digit reset code was sent.')
+    } catch {
+      setErrorMsg('Network issue connecting to authentication server.')
+      toast.error('Network issue connecting to authentication server.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleResendEmailCode() {
+    const cleanEmail = authEmail.trim().toLowerCase()
+    if (!cleanEmail) return
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const res = await apiFetch('/api/auth/email/resend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          purpose: emailOtpPurpose,
+          ...(turnstileToken ? { turnstileToken } : {}),
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        error?: string
+        cooldownSeconds?: number
+        expiresInSeconds?: number
+      } | null
+      if (!res.ok) {
+        const msg = body?.error || 'Unable to resend code right now.'
+        setErrorMsg(msg)
+        toast.error(msg)
+        setTurnstileReset((c) => c + 1)
+        return
+      }
+      setEmailOtp('')
+      lastAutoSubmittedEmailOtpRef.current = ''
+      setCooldown(body?.cooldownSeconds ?? OTP_RESEND_COOLDOWN_SECONDS)
+      setExpiryCountdown(body?.expiresInSeconds ?? OTP_EXPIRY_SECONDS)
+      toast.success('Fresh 6-digit code sent to your email.')
+    } catch {
+      toast.error('Unable to resend email code right now.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleEmailResetSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    if (emailOtpPurpose === 'signup') {
+      await submitEmailSignupOtp(emailOtp)
+      return
+    }
+    const cleanEmail = authEmail.trim().toLowerCase()
+    if (emailOtp.length !== 6) {
+      setErrorMsg('Enter the 6-digit reset code.')
+      return
+    }
+    if (expiryCountdown <= 0) {
+      setErrorMsg('This reset code has expired. Please tap Resend OTP.')
+      return
+    }
+    setLoading(true)
+    setErrorMsg('')
+    try {
+      const res = await apiFetch('/api/auth/email/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: cleanEmail,
+          otp: emailOtp,
+          newPassword,
+        }),
+      })
+      const body = (await res.json().catch(() => null)) as {
+        error?: string
+        code?: string
+      } | null
+      if (!res.ok) {
+        const msg = body?.error || 'Could not reset password.'
+        setErrorMsg(msg)
+        toast.error(msg)
+        if (body?.code === 'EMAIL_OTP_EXPIRED') {
+          setExpiryCountdown(0)
+        }
+        return
+      }
+      window.dispatchEvent(new Event('bb-auth-change'))
+      toast.success('Password updated & signed in!')
+      onClose()
+      if (onSuccess) onSuccess()
+      router.refresh()
+    } catch {
+      setErrorMsg('Network error resetting password. Please retry.')
+      toast.error('Network error resetting password. Please retry.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   async function handleCompleteProfile(e: React.FormEvent) {
     e.preventDefault()
     if (!firstName.trim()) {
@@ -388,10 +673,18 @@ export function AuthModal({
                 ? 'Verify Mobile Number'
                 : pendingGoogleEmail
                   ? 'Verify Mobile to Link Google'
-                  : 'Login or Sign Up'
+                  : authMethod === 'email' && emailAction === 'signup'
+                    ? 'Create Account with Email'
+                    : authMethod === 'email' && emailAction === 'forgot'
+                      ? 'Reset Password'
+                      : 'Login or Sign Up'
             : step === 'otp'
-              ? 'Enter 6-Digit OTP'
-              : 'Complete Your Details'}
+              ? 'Enter 6-Digit Mobile OTP'
+              : step === 'email-otp'
+                ? emailOtpPurpose === 'reset'
+                  ? 'Reset Password via Email OTP'
+                  : 'Verify Your Email'
+                : 'Complete Your Details'}
         </h2>
         <p className="mb-4 text-sm text-muted-foreground">
           {step === 'phone'
@@ -401,10 +694,16 @@ export function AuthModal({
                 ? 'Verify your +91 mobile number once via OTP to place orders. You won\u2019t need OTP again unless you change your number.'
                 : pendingGoogleEmail
                   ? `Google verified (${pendingGoogleEmail}). Confirm your +91 mobile number once to complete sign-in.`
-                  : 'Enter your 10-digit Indian mobile number (+91) or continue with Google.'
+                  : authMethod === 'email' && emailAction === 'signup'
+                    ? 'Enter your name, email & password. We will verify your email once with a 6-digit OTP.'
+                    : authMethod === 'email' && emailAction === 'forgot'
+                      ? 'Enter your registered email to receive a 6-digit password reset code.'
+                      : 'Sign in quickly with Google, Mobile OTP, or Email & Password.'
             : step === 'otp'
               ? `We sent a 6-digit SMS code to +91 ${phone}`
-              : 'First name is required. Delivery address can be added now or later at checkout.'}
+              : step === 'email-otp'
+                ? `We sent a 6-digit verification code to ${authEmail}`
+                : 'First name is required. Delivery address can be added now or later at checkout.'}
         </p>
 
         {pendingGoogleEmail && step !== 'profile' && (
@@ -459,12 +758,253 @@ export function AuthModal({
                 </a>
                 <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-muted-foreground">
                   <span className="w-full border-t border-border" />
-                  <span className="bg-white px-2.5">or via mobile OTP</span>
+                  <span className="bg-white px-2.5">or continue with</span>
                   <span className="w-full border-t border-border" />
                 </div>
               </>
             )}
 
+            {emailAuthEnabled && mode === 'login' && !pendingGoogleEmail && (
+              <div className="grid grid-cols-2 gap-1.5 rounded-full border border-border bg-blush-soft/40 p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('')
+                    setAuthMethod('phone')
+                    setTurnstileReset((c) => c + 1)
+                  }}
+                  className={`flex h-8 items-center justify-center gap-1.5 rounded-full transition-colors ${
+                    authMethod === 'phone'
+                      ? 'bg-foreground text-white shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Smartphone className="h-3.5 w-3.5" />
+                  Mobile OTP
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg('')
+                    setAuthMethod('email')
+                    setTurnstileReset((c) => c + 1)
+                  }}
+                  className={`flex h-8 items-center justify-center gap-1.5 rounded-full transition-colors ${
+                    authMethod === 'email'
+                      ? 'bg-foreground text-white shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Email &amp; Password
+                </button>
+              </div>
+            )}
+
+            {authMethod === 'email' && mode === 'login' && !pendingGoogleEmail ? (
+              <form onSubmit={handleEmailAuthSubmit} className="flex flex-col gap-3.5">
+                {emailAction !== 'forgot' && (
+                  <div className="flex items-center justify-between border-b border-border pb-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg('')
+                        setEmailAction('login')
+                        setTurnstileReset((c) => c + 1)
+                      }}
+                      className={`font-semibold ${
+                        emailAction === 'login'
+                          ? 'text-foreground underline underline-offset-4'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg('')
+                        setEmailAction('signup')
+                        setTurnstileReset((c) => c + 1)
+                      }}
+                      className={`font-semibold ${
+                        emailAction === 'signup'
+                          ? 'text-foreground underline underline-offset-4'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      Create Account
+                    </button>
+                  </div>
+                )}
+
+                {emailAction === 'signup' && (
+                  <div>
+                    <label
+                      htmlFor="auth-email-name"
+                      className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground"
+                    >
+                      Full Name
+                    </label>
+                    <input
+                      id="auth-email-name"
+                      type="text"
+                      required
+                      minLength={2}
+                      maxLength={100}
+                      value={authName}
+                      onChange={(e) => {
+                        setErrorMsg('')
+                        setAuthName(e.target.value)
+                      }}
+                      placeholder="Meera Kapoor"
+                      className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label
+                    htmlFor="auth-email-input"
+                    className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground"
+                  >
+                    Email Address
+                  </label>
+                  <input
+                    id="auth-email-input"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={authEmail}
+                    onChange={(e) => {
+                      setErrorMsg('')
+                      setAuthEmail(e.target.value)
+                    }}
+                    placeholder="you@example.com"
+                    className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+                  />
+                </div>
+
+                {emailAction !== 'forgot' && (
+                  <div>
+                    <div className="mb-1 flex items-center justify-between">
+                      <label
+                        htmlFor="auth-email-password"
+                        className="block text-xs font-semibold uppercase tracking-wide text-foreground"
+                      >
+                        Password
+                      </label>
+                      {emailAction === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setErrorMsg('')
+                            setEmailAction('forgot')
+                            setTurnstileReset((c) => c + 1)
+                          }}
+                          className="text-[11px] font-medium text-plum hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="auth-email-password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={
+                          emailAction === 'signup' ? 'new-password' : 'current-password'
+                        }
+                        required
+                        minLength={emailAction === 'signup' ? 8 : 1}
+                        maxLength={128}
+                        value={authPassword}
+                        onChange={(e) => {
+                          setErrorMsg('')
+                          setAuthPassword(e.target.value)
+                        }}
+                        placeholder={
+                          emailAction === 'signup'
+                            ? 'Min 8 chars with letters & numbers'
+                            : 'Enter password'
+                        }
+                        className="h-11 w-full border border-input bg-white pl-3 pr-10 text-sm outline-none focus:border-foreground"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <TurnstileWidget onToken={setTurnstileToken} resetCounter={turnstileReset} />
+
+                {emailAction === 'signup' && (
+                  <Checkbox
+                    id="auth-email-policy-consent"
+                    checked={agreedPolicy}
+                    onCheckedChange={(v) => setAgreedPolicy(Boolean(v))}
+                  >
+                    I accept the{' '}
+                    <Link href="/policies/terms-and-conditions" className="font-medium text-plum underline">
+                      Terms
+                    </Link>{' '}
+                    &amp;{' '}
+                    <Link href="/policies/privacy-policy" className="font-medium text-plum underline">
+                      Privacy Policy
+                    </Link>
+                    .
+                  </Checkbox>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={
+                    loading ||
+                    !authEmail.trim() ||
+                    (emailAction === 'signup' &&
+                      (!authName.trim() || authPassword.length < 8 || !agreedPolicy)) ||
+                    (emailAction === 'login' && !authPassword) ||
+                    Boolean(turnstileSiteKey && !turnstileToken)
+                  }
+                  className="mt-1 flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
+                >
+                  {loading ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : emailAction === 'signup' ? (
+                    'Create Account & Verify Email'
+                  ) : emailAction === 'forgot' ? (
+                    'Send Reset Code'
+                  ) : (
+                    'Sign In'
+                  )}
+                </button>
+
+                {emailAction === 'forgot' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('')
+                      setEmailAction('login')
+                      setTurnstileReset((c) => c + 1)
+                    }}
+                    className="inline-flex items-center justify-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Back to Sign In
+                  </button>
+                )}
+              </form>
+            ) : (
             <form onSubmit={handleSendOtp} className="flex flex-col gap-4">
               <div>
                 <label
@@ -531,6 +1071,7 @@ export function AuthModal({
                 {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : 'Send OTP'}
               </button>
             </form>
+            )}
           </div>
         ) : step === 'otp' ? (
           <form
@@ -625,6 +1166,119 @@ export function AuthModal({
                   {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend OTP'}
                 </button>
               </div>
+            </div>
+          </form>
+        ) : step === 'email-otp' ? (
+          <form onSubmit={handleEmailResetSubmit} className="flex flex-col gap-4">
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label
+                  htmlFor="email-otp"
+                  className="block text-xs font-semibold uppercase tracking-wide text-foreground"
+                >
+                  6-Digit Email Code
+                </label>
+                <span
+                  className={`text-[11px] font-medium tabular-nums ${
+                    expiryCountdown <= 0 ? 'text-red-600' : 'text-muted-foreground'
+                  }`}
+                >
+                  {expiryCountdown <= 0 ? 'Expired' : `Expires in ${expiryMins}:${expirySecs}`}
+                </span>
+              </div>
+              <input
+                ref={emailOtpInputRef}
+                id="email-otp"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                autoFocus
+                required
+                value={emailOtp}
+                onChange={(e) => {
+                  setErrorMsg('')
+                  setEmailOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+                }}
+                className="h-12 w-full border border-input bg-white px-3 text-center text-lg font-semibold tracking-[0.35em] outline-none focus:border-foreground"
+                placeholder="••••••"
+                maxLength={6}
+              />
+            </div>
+
+            {emailOtpPurpose === 'reset' && (
+              <div>
+                <label
+                  htmlFor="reset-new-password"
+                  className="mb-1 block text-xs font-semibold uppercase tracking-wide text-foreground"
+                >
+                  New Password
+                </label>
+                <input
+                  id="reset-new-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={newPassword}
+                  onChange={(e) => {
+                    setErrorMsg('')
+                    setNewPassword(e.target.value)
+                  }}
+                  placeholder="Min 8 chars with letters & numbers"
+                  className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
+                />
+              </div>
+            )}
+
+            {expiryCountdown <= 0 && (
+              <p className="border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                This code has expired. Tap Resend Code below to receive a fresh one.
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={
+                loading ||
+                emailOtp.length !== 6 ||
+                expiryCountdown <= 0 ||
+                (emailOtpPurpose === 'reset' && newPassword.length < 8)
+              }
+              className="flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="h-5 w-5 animate-spin" />
+              ) : emailOtpPurpose === 'reset' ? (
+                'Reset Password & Sign In'
+              ) : (
+                'Verify Email & Create Account'
+              )}
+            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmailOtp('')
+                  setErrorMsg('')
+                  setStep('phone')
+                  setTurnstileReset((c) => c + 1)
+                }}
+                className="inline-flex items-center gap-1 font-medium text-muted-foreground hover:text-foreground"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Change email
+              </button>
+
+              <button
+                type="button"
+                disabled={cooldown > 0 || loading}
+                onClick={() => void handleResendEmailCode()}
+                className="font-semibold text-plum hover:underline disabled:text-muted-foreground disabled:no-underline"
+              >
+                {cooldown > 0 ? `Resend in ${cooldown}s` : 'Resend Code'}
+              </button>
             </div>
           </form>
         ) : (
