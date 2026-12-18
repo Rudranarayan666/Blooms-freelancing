@@ -4,11 +4,39 @@ import { useEffect, useState } from 'react'
 import { apiFetch } from '@/frontend/lib/api-client'
 import type { StaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
 
-const CACHE_TTL_MS = 60_000
+const CACHE_TTL_MS = 180_000
+const SESSION_CACHE_KEY = 'bb_live_catalog_v1'
 
 let cachedSnapshot: StaticCatalogSnapshot | null = null
 let cachedAt = 0
 let inflightPromise: Promise<StaticCatalogSnapshot | null> | null = null
+
+function readSessionCache(): StaticCatalogSnapshot | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_CACHE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { ts?: number; data?: StaticCatalogSnapshot } | null
+    if (!parsed?.ts || !parsed.data || Date.now() - parsed.ts > CACHE_TTL_MS) {
+      return null
+    }
+    return parsed.data
+  } catch {
+    return null
+  }
+}
+
+function writeSessionCache(data: StaticCatalogSnapshot) {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(
+      SESSION_CACHE_KEY,
+      JSON.stringify({ ts: Date.now(), data }),
+    )
+  } catch {
+    // ignore quota errors
+  }
+}
 
 export async function fetchLiveCatalogSnapshot(
   force = false,
@@ -16,6 +44,14 @@ export async function fetchLiveCatalogSnapshot(
   const now = Date.now()
   if (!force && cachedSnapshot && now - cachedAt < CACHE_TTL_MS) {
     return cachedSnapshot
+  }
+  if (!force) {
+    const stored = readSessionCache()
+    if (stored) {
+      cachedSnapshot = stored
+      cachedAt = now
+      return stored
+    }
   }
   if (!force && inflightPromise) {
     return inflightPromise
@@ -40,6 +76,7 @@ export async function fetchLiveCatalogSnapshot(
       }
       cachedSnapshot = next
       cachedAt = Date.now()
+      writeSessionCache(next)
       return next
     } catch {
       return null

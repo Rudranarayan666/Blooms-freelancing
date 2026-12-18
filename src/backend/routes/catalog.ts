@@ -139,7 +139,7 @@ export async function handlePublicCatalogExport(req: Request): Promise<Response>
         exportedAt: new Date().toISOString(),
       },
       200,
-      { 'Cache-Control': 'public, max-age=60' },
+      { 'Cache-Control': 'public, max-age=120, s-maxage=300, stale-while-revalidate=600' },
     )
   } catch (error) {
     console.error('[api/catalog/export] GET error:', error)

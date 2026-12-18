@@ -17,6 +17,22 @@
 type PagesContext = {
   request: Request
   env: Record<string, string | undefined>
+  waitUntil?: (promise: Promise<unknown>) => void
+}
+
+const PUBLIC_CACHEABLE_GET_PREFIXES = [
+  '/api/catalog',
+  '/api/store-config',
+  '/api/store-status',
+  '/api/hampers',
+  '/api/reviews',
+]
+
+function isPublicCacheableGet(method: string, pathname: string): boolean {
+  if (method !== 'GET') return false
+  return PUBLIC_CACHEABLE_GET_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  )
 }
 
 const HOP_BY_HOP = new Set([
@@ -93,6 +109,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const method = incoming.method.toUpperCase()
+  const edgeCacheable = isPublicCacheableGet(method, incomingUrl.pathname)
+  const cfCaches = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default
+  const cacheKey = edgeCacheable ? new Request(incomingUrl.toString(), { method: 'GET' }) : null
+
+  if (edgeCacheable && cfCaches && cacheKey) {
+    try {
+      const cached = await cfCaches.match(cacheKey)
+      if (cached) return cached
+    } catch {
+      // fallback cleanly to upstream fetch
+    }
+  }
+
   const init: RequestInit = {
     method,
     headers,
@@ -134,9 +163,25 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const isNullBodyStatus = upstream.status === 204 || upstream.status === 205 || upstream.status === 304
-  return new Response(isNullBodyStatus ? null : upstream.body, {
+  const outResponse = new Response(isNullBodyStatus ? null : upstream.body, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: responseHeaders,
   })
+
+  if (
+    edgeCacheable &&
+    cfCaches &&
+    cacheKey &&
+    upstream.status === 200 &&
+    !responseHeaders.has('set-cookie') &&
+    /public/i.test(responseHeaders.get('cache-control') || '')
+  ) {
+    const putPromise = cfCaches.put(cacheKey, outResponse.clone()).catch(() => undefined)
+    if (typeof context.waitUntil === 'function') {
+      context.waitUntil(putPromise)
+    }
+  }
+
+  return outResponse
 }
