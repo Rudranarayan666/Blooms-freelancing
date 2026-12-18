@@ -79,7 +79,7 @@ export async function verifyTurnstileToken(
     return
   }
 
-  if (typeof token !== 'string' || !token.trim()) {
+  if (typeof token !== 'string' || !token.trim() || token.trim().length > 2048) {
     throw new AppError(
       'Bot verification challenge failed. Please refresh and try again.',
       403,
