@@ -65,6 +65,56 @@ export const otpVerifySchema = z.object({
     .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP'),
 })
 
+const emailPasswordField = z
+  .string()
+  .min(8, 'Password must be at least 8 characters')
+  .max(128, 'Password must be at most 128 characters')
+  .refine((val) => /[A-Za-z]/.test(val) && /\d/.test(val), {
+    message: 'Password must include at least one letter and one number',
+  })
+
+export const emailSignupSchema = z.object({
+  name: z.string().trim().min(2, 'Enter your full name').max(100),
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  password: emailPasswordField,
+  turnstileToken: z.string().trim().max(2048).optional(),
+  consentAccepted: z.boolean().optional(),
+})
+
+export const emailVerifySignupSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP'),
+})
+
+export const emailLoginSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  password: z.string().min(1, 'Enter your password').max(128),
+  turnstileToken: z.string().trim().max(2048).optional(),
+})
+
+export const emailResendSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  purpose: z.enum(['signup', 'reset']),
+  turnstileToken: z.string().trim().max(2048).optional(),
+})
+
+export const emailForgotPasswordSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  turnstileToken: z.string().trim().max(2048).optional(),
+})
+
+export const emailResetPasswordSchema = z.object({
+  email: z.string().trim().email('Enter a valid email address').max(160).toLowerCase(),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter a valid 6-digit OTP'),
+  newPassword: emailPasswordField,
+})
+
 export const completeProfileSchema = z.object({
   firstName: z.string().trim().min(1, 'First name is required').max(60),
   lastName: z.string().trim().max(60).optional().default(''),

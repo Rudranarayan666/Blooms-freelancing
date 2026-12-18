@@ -21,6 +21,27 @@ export const isMsg91Enabled = () =>
       process.env.MSG91_SENDER_ID?.trim(),
   )
 
+export const isResendEnabled = () => Boolean(process.env.RESEND_API_KEY?.trim())
+
+export const getResendMonthlyEmailCap = (): number => {
+  const raw = Number(process.env.RESEND_MONTHLY_EMAIL_CAP)
+  if (Number.isInteger(raw) && raw > 0) return raw
+  return 2800
+}
+
+export const getResendConfig = () => {
+  const expiryRaw = Number(process.env.EMAIL_OTP_EXPIRY_MINUTES)
+  const expiryMinutes =
+    Number.isFinite(expiryRaw) && expiryRaw >= 1 && expiryRaw <= 15 ? Math.floor(expiryRaw) : 5
+  return {
+    apiKey: process.env.RESEND_API_KEY?.trim() || '',
+    fromEmail:
+      process.env.RESEND_FROM_EMAIL?.trim() || 'Bloom Blossom <no-reply@bloomblossom.in>',
+    expiryMinutes,
+    monthlyCap: getResendMonthlyEmailCap(),
+  }
+}
+
 export const isMsg91VoiceFallbackEnabled = () =>
   process.env.MSG91_VOICE_FALLBACK_ENABLED?.trim().toLowerCase() === 'true'
 

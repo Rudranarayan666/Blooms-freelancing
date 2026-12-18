@@ -150,6 +150,33 @@ export const OtpChallengeSchema = new Schema(
 )
 OtpChallengeSchema.index({ cleanupAt: 1 }, { expireAfterSeconds: 0 })
 
+/* ------------------------- Email OTP Challenge ---------------------- */
+// Stores only hashed OTP (HMAC-SHA256) and bcrypt password hash (never plaintext OTP or password).
+
+export const EmailOtpChallengeSchema = new Schema(
+  {
+    challengeId: { type: String, required: true, index: true },
+    challengeKey: { type: String, required: true, unique: true },
+    emailHash: { type: String, required: true, index: true },
+    purpose: { type: String, enum: ['signup', 'reset'], required: true },
+    pendingName: { type: String, default: '', trim: true },
+    pendingPasswordHash: { type: String, default: '' },
+    otpHash: { type: String, required: true },
+    attempts: { type: Number, default: 0, min: 0 },
+    sendWindowCount: { type: Number, default: 0, min: 0 },
+    sendWindowStartedAt: { type: Date, default: Date.now },
+    sendDailyCount: { type: Number, default: 0, min: 0 },
+    sendDailyResetAt: { type: Date, required: true },
+    lockedUntil: { type: Date },
+    lastSentAt: { type: Date, required: true },
+    consumedAt: { type: Date },
+    expiresAt: { type: Date, required: true },
+    cleanupAt: { type: Date, required: true },
+  },
+  { timestamps: true },
+)
+EmailOtpChallengeSchema.index({ cleanupAt: 1 }, { expireAfterSeconds: 0 })
+
 /* ------------------------- OAuth Transactions ----------------------- */
 
 export const OAuthTransactionSchema = new Schema(
@@ -205,6 +232,13 @@ export const AuthAuditLogSchema = new Schema(
         'otp_verify_failed',
         'otp_verified',
         'otp_locked',
+        'email_otp_sent',
+        'email_otp_resent',
+        'email_otp_verified',
+        'email_otp_verify_failed',
+        'email_otp_locked',
+        'email_monthly_cap_reached',
+        'password_reset_success',
         'rate_limited',
         'turnstile_rejected',
         'sms_monthly_cap_reached',

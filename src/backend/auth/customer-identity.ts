@@ -36,6 +36,10 @@ type RawAuthUser = {
   phoneVerified?: boolean
   googleSub?: string
   googleEmail?: string
+  authEmail?: string
+  emailVerified?: boolean
+  passwordHash?: string
+  passwordUpdatedAt?: Date
   name?: string
   firstName?: string
   email?: string
@@ -58,7 +62,7 @@ function computeProfileComplete(u: Pick<RawAuthUser, 'isProfileComplete' | 'firs
 function resolveUserFields(u: RawAuthUser, e164Phone: string) {
   const name = (u.name || '').trim()
   const firstName = (u.firstName || (name ? name.split(/\s+/)[0] : '')).trim()
-  const email = (u.email || u.googleEmail || '').trim()
+  const email = (u.email || u.googleEmail || u.authEmail || '').trim()
   const sessionVersion = u.sessionVersion ?? u.tokenVersion ?? 1
   const resolvedPhone = u.phone || e164Phone
   return {
@@ -84,7 +88,7 @@ async function findExistingUserByPhoneOrKey(
     undefined,
     session ? { session: session as never } : undefined,
   ).select(
-    'uid phone phoneKey phoneKeyVersion phoneVerified googleSub googleEmail name firstName email isBlocked status isProfileComplete sessionVersion tokenVersion',
+    'uid phone phoneKey phoneKeyVersion phoneVerified googleSub googleEmail authEmail emailVerified name firstName email isBlocked status isProfileComplete sessionVersion tokenVersion',
   )
   const byKey = await qByKey.lean<RawAuthUser | null>()
   if (byKey) return byKey
@@ -94,7 +98,7 @@ async function findExistingUserByPhoneOrKey(
     undefined,
     session ? { session: session as never } : undefined,
   ).select(
-    'uid phone phoneKey phoneKeyVersion phoneVerified googleSub googleEmail name firstName email isBlocked status isProfileComplete sessionVersion tokenVersion',
+    'uid phone phoneKey phoneKeyVersion phoneVerified googleSub googleEmail authEmail emailVerified name firstName email isBlocked status isProfileComplete sessionVersion tokenVersion',
   )
   return qByPhone.lean<RawAuthUser | null>()
 }
@@ -339,7 +343,7 @@ export async function resolveVerifiedPhoneIdentity(params: {
         session ? { session: session as never } : undefined,
       )
         .select(
-          'uid phone phoneKey phoneVerified googleSub googleEmail name firstName email addresses isBlocked status isProfileComplete sessionVersion tokenVersion',
+          '+passwordHash uid phone phoneKey phoneVerified googleSub googleEmail authEmail emailVerified passwordUpdatedAt name firstName email addresses isBlocked status isProfileComplete sessionVersion tokenVersion',
         )
         .lean<RawAuthUser | null>()
 
@@ -432,11 +436,23 @@ export async function resolveVerifiedPhoneIdentity(params: {
             )
           }
 
-          // Clear googleSub from the temporary shell BEFORE attaching it to the canonical phone user
+          if (
+            signedInUser.authEmail &&
+            existingPhoneUser.authEmail &&
+            existingPhoneUser.authEmail !== signedInUser.authEmail
+          ) {
+            throw new AppError(
+              'This mobile number is already linked to a different email login account. Please sign in directly with Mobile OTP.',
+              409,
+              'EMAIL_LINK_CONFLICT',
+            )
+          }
+
+          // Clear unique credentials from the temporary shell BEFORE attaching them to the canonical phone user
           await UserModel.updateOne(
             { uid: signedInUser.uid, phoneVerified: { $ne: true } },
             {
-              $unset: { googleSub: '' },
+              $unset: { googleSub: '', authEmail: '', passwordHash: '' },
               $set: { status: 'deleted' },
             },
             session ? { session: session as never } : undefined,
@@ -465,8 +481,22 @@ export async function resolveVerifiedPhoneIdentity(params: {
                 isProfileComplete: mergedComplete,
                 ...(signedInUser.googleSub ? { googleSub: signedInUser.googleSub } : {}),
                 ...(signedInUser.googleEmail ? { googleEmail: signedInUser.googleEmail } : {}),
-                ...(!existingPhoneUser.email && (signedInUser.email || signedInUser.googleEmail)
-                  ? { email: signedInUser.email || signedInUser.googleEmail }
+                ...(signedInUser.authEmail && !existingPhoneUser.authEmail
+                  ? {
+                      authEmail: signedInUser.authEmail,
+                      emailVerified: Boolean(signedInUser.emailVerified),
+                      ...(signedInUser.passwordHash ? { passwordHash: signedInUser.passwordHash } : {}),
+                      ...(signedInUser.passwordUpdatedAt
+                        ? { passwordUpdatedAt: signedInUser.passwordUpdatedAt }
+                        : {}),
+                    }
+                  : {}),
+                ...(!existingPhoneUser.email &&
+                (signedInUser.email || signedInUser.googleEmail || signedInUser.authEmail)
+                  ? {
+                      email:
+                        signedInUser.email || signedInUser.googleEmail || signedInUser.authEmail,
+                    }
                   : {}),
                 ...(!existingPhoneUser.name && signedInUser.name
                   ? {

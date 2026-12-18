@@ -23,6 +23,7 @@ import {
   AdminAuditLogSchema,
   AdminUserSchema,
   AuthAuditLogSchema,
+  EmailOtpChallengeSchema,
   OAuthTransactionSchema,
   OtpChallengeSchema,
   PendingGoogleLinkSchema,
@@ -59,6 +60,7 @@ export type RateLimitDoc = InferSchemaType<typeof RateLimitSchema>
 export type RevokedTokenDoc = InferSchemaType<typeof RevokedTokenSchema>
 export type RevokedSubjectDoc = InferSchemaType<typeof RevokedSubjectSchema>
 export type OtpChallengeDoc = InferSchemaType<typeof OtpChallengeSchema>
+export type EmailOtpChallengeDoc = InferSchemaType<typeof EmailOtpChallengeSchema>
 export type OAuthTransactionDoc = InferSchemaType<typeof OAuthTransactionSchema>
 export type PendingGoogleLinkDoc = InferSchemaType<typeof PendingGoogleLinkSchema>
 export type SmsMonthlyQuotaDoc = InferSchemaType<typeof SmsMonthlyQuotaSchema>
@@ -130,6 +132,10 @@ export const RevokedSubjectModel: Model<RevokedSubjectDoc> =
 
 export const OtpChallengeModel: Model<OtpChallengeDoc> =
   mongoose.models.OtpChallenge || mongoose.model('OtpChallenge', OtpChallengeSchema)
+
+export const EmailOtpChallengeModel: Model<EmailOtpChallengeDoc> =
+  mongoose.models.EmailOtpChallenge ||
+  mongoose.model('EmailOtpChallenge', EmailOtpChallengeSchema)
 
 export const OAuthTransactionModel: Model<OAuthTransactionDoc> =
   mongoose.models.OAuthTransaction || mongoose.model('OAuthTransaction', OAuthTransactionSchema)

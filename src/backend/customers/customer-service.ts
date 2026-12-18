@@ -27,7 +27,7 @@ export async function getCustomerProfile(
     }
   }
   await connectToDatabase()
-  const doc = await UserModel.findOne({ uid }).select('-__v').lean()
+  const doc = await UserModel.findOne({ uid }).select('-__v -passwordHash').lean()
   if (!doc) {
     return {
       uid,
@@ -55,7 +55,7 @@ export async function getCustomerProfile(
     name: doc.name ?? '',
     ...(resolvedFirst ? { firstName: resolvedFirst } : {}),
     ...(doc.lastName ? { lastName: doc.lastName } : {}),
-    email: doc.email ?? '',
+    email: doc.email || doc.authEmail || doc.googleEmail || '',
     addresses,
     browsingHistory,
     isProfileComplete: Boolean(doc.isProfileComplete || (resolvedFirst && addresses.length > 0)),

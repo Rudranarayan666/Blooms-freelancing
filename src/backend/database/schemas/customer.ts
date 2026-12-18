@@ -37,6 +37,10 @@ export const UserSchema = new Schema(
     phoneVerified: { type: Boolean, default: false },
     googleSub: { type: String, trim: true },
     googleEmail: { type: String, default: '', trim: true },
+    authEmail: { type: String, trim: true, lowercase: true },
+    emailVerified: { type: Boolean, default: false },
+    passwordHash: { type: String, select: false },
+    passwordUpdatedAt: { type: Date },
     name: { type: String, default: '', trim: true },
     firstName: { type: String, default: '', trim: true },
     lastName: { type: String, default: '', trim: true },
@@ -63,6 +67,13 @@ UserSchema.index(
   {
     unique: true,
     partialFilterExpression: { googleSub: { $type: 'string' } },
+  },
+)
+UserSchema.index(
+  { authEmail: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { authEmail: { $type: 'string' } },
   },
 )
 

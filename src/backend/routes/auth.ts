@@ -1,10 +1,25 @@
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import {
+  emailForgotPasswordSchema,
+  emailLoginSchema,
+  emailResendSchema,
+  emailResetPasswordSchema,
+  emailSignupSchema,
+  emailVerifySignupSchema,
   otpResendSchema,
   otpSendSchema,
   otpVerifySchema,
 } from '@/backend/validation/schemas'
+import {
+  type AuthenticatedEmailIdentity,
+  completePasswordReset,
+  loginWithEmailPassword,
+  resendEmailOtp,
+  startEmailSignup,
+  startPasswordReset,
+  verifyEmailSignup,
+} from '@/backend/auth/email-auth'
 import {
   getOtpProvider,
   hashIndianPhone,
@@ -629,4 +644,295 @@ export async function handleCustomerLogoutAll(req: Request): Promise<Response> {
       },
     },
   )
+}
+
+async function parseAuthJsonPost(req: Request): Promise<
+  | { ok: true; data: unknown; ip: string }
+  | { ok: false; response: Response }
+> {
+  if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) {
+    return { ok: false, response: jsonResponse({ error: 'Forbidden' }, { status: 403 }) }
+  }
+  const contentType = req.headers.get('content-type') || ''
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: 'Content-Type must be application/json' }, { status: 415 }),
+    }
+  }
+  const bodyResult = await readBoundedJson(req, 8 * 1024)
+  if (!bodyResult.ok) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: bodyResult.error }, { status: bodyResult.status }),
+    }
+  }
+  return { ok: true, data: bodyResult.data, ip: getClientIp(req.headers) }
+}
+
+async function buildEmailSessionResponse(
+  identity: AuthenticatedEmailIdentity,
+  ip: string,
+  method: 'email-signup' | 'email-password' | 'email-reset',
+): Promise<Response> {
+  if (identity.isNewUser) {
+    await reactivateCustomerSubject(identity.uid)
+  }
+
+  const token = await createCustomerSession({
+    uid: identity.uid,
+    phone: identity.phone,
+    email: identity.email,
+    ...(identity.name ? { name: identity.name } : {}),
+    phoneVerified: identity.phoneVerified,
+    isProfileComplete: identity.isProfileComplete,
+    sessionVersion: identity.sessionVersion,
+    tokenVersion: identity.sessionVersion,
+  })
+
+  await logAuthEvent({
+    event: 'login_success',
+    uid: identity.uid,
+    emailMasked: maskEmailAddress(identity.email),
+    ip,
+    metadata: {
+      method,
+      newUser: identity.isNewUser,
+      phoneVerified: identity.phoneVerified,
+      isProfileComplete: identity.isProfileComplete,
+    },
+  })
+
+  const headers = new Headers({
+    'Cache-Control': 'no-store, private, max-age=0',
+  })
+  headers.append(
+    'Set-Cookie',
+    serializeCookie(CUSTOMER_COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: isProd(),
+      sameSite: 'lax',
+      path: '/',
+      maxAge: CUSTOMER_SESSION_MAX_AGE,
+    }),
+  )
+
+  return jsonResponse(
+    {
+      ok: true,
+      success: true,
+      phoneVerified: identity.phoneVerified,
+      isProfileComplete: identity.isProfileComplete,
+      user: {
+        uid: identity.uid,
+        phone: identity.phone,
+        phoneVerified: identity.phoneVerified,
+        name: identity.name,
+        firstName: identity.firstName,
+        email: identity.email,
+        isProfileComplete: identity.isProfileComplete,
+      },
+    },
+    { headers },
+  )
+}
+
+function handleEmailAuthError(routeTag: string, err: unknown): Response {
+  if (err instanceof AppError) {
+    return jsonResponse(
+      {
+        error: err.message,
+        code: err.code,
+      },
+      { status: err.status },
+    )
+  }
+  console.error(`[${routeTag}] error:`, (err as Error)?.message || 'unknown')
+  return jsonResponse({ error: 'Authentication request failed. Please try again.' }, { status: 500 })
+}
+
+export async function handleEmailSignup(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailSignupSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      {
+        error: parsed.error.issues[0]?.message || 'Enter your name, valid email, and password.',
+        code: 'VALIDATION_ERROR',
+      },
+      { status: 400 },
+    )
+  }
+
+  if (parsed.data.consentAccepted !== true) {
+    return jsonResponse(
+      {
+        error: 'Please accept the Terms & Conditions and Privacy Policy to continue.',
+        code: 'CONSENT_REQUIRED',
+      },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const result = await startEmailSignup({
+      name: parsed.data.name,
+      email: parsed.data.email,
+      password: parsed.data.password,
+      ip: pre.ip,
+      turnstileToken: parsed.data.turnstileToken,
+    })
+    return jsonResponse(
+      {
+        ok: true,
+        challengeId: result.challengeId,
+        cooldownSeconds: result.cooldownSeconds,
+        expiresInSeconds: result.expiresInSeconds,
+      },
+      { headers: { 'Cache-Control': 'no-store, private, max-age=0' } },
+    )
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/signup', err)
+  }
+}
+
+export async function handleEmailVerifySignup(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailVerifySignupSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0]?.message || 'Enter valid email and 6-digit OTP.', code: 'VALIDATION_ERROR' },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const identity = await verifyEmailSignup({
+      email: parsed.data.email,
+      otp: parsed.data.otp,
+      ip: pre.ip,
+    })
+    return buildEmailSessionResponse(identity, pre.ip, 'email-signup')
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/verify-signup', err)
+  }
+}
+
+export async function handleEmailResend(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailResendSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0]?.message || 'Invalid resend request.', code: 'VALIDATION_ERROR' },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const result = await resendEmailOtp({
+      email: parsed.data.email,
+      purpose: parsed.data.purpose,
+      ip: pre.ip,
+      turnstileToken: parsed.data.turnstileToken,
+    })
+    return jsonResponse(
+      {
+        ok: true,
+        challengeId: result.challengeId,
+        cooldownSeconds: result.cooldownSeconds,
+        expiresInSeconds: result.expiresInSeconds,
+      },
+      { headers: { 'Cache-Control': 'no-store, private, max-age=0' } },
+    )
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/resend', err)
+  }
+}
+
+export async function handleEmailLogin(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailLoginSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0]?.message || 'Enter your email and password.', code: 'VALIDATION_ERROR' },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const identity = await loginWithEmailPassword({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      ip: pre.ip,
+      turnstileToken: parsed.data.turnstileToken,
+    })
+    return buildEmailSessionResponse(identity, pre.ip, 'email-password')
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/login', err)
+  }
+}
+
+export async function handleEmailForgotPassword(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailForgotPasswordSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0]?.message || 'Enter a valid email address.', code: 'VALIDATION_ERROR' },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const result = await startPasswordReset({
+      email: parsed.data.email,
+      ip: pre.ip,
+      turnstileToken: parsed.data.turnstileToken,
+    })
+    return jsonResponse(
+      {
+        ok: true,
+        cooldownSeconds: result.cooldownSeconds,
+        expiresInSeconds: result.expiresInSeconds,
+        message: 'If an email login account exists, a 6-digit reset code has been sent.',
+      },
+      { headers: { 'Cache-Control': 'no-store, private, max-age=0' } },
+    )
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/forgot-password', err)
+  }
+}
+
+export async function handleEmailResetPassword(req: Request): Promise<Response> {
+  const pre = await parseAuthJsonPost(req)
+  if (!pre.ok) return pre.response
+
+  const parsed = emailResetPasswordSchema.safeParse(pre.data)
+  if (!parsed.success) {
+    return jsonResponse(
+      { error: parsed.error.issues[0]?.message || 'Enter email, 6-digit OTP, and new password.', code: 'VALIDATION_ERROR' },
+      { status: 400 },
+    )
+  }
+
+  try {
+    const identity = await completePasswordReset({
+      email: parsed.data.email,
+      otp: parsed.data.otp,
+      newPassword: parsed.data.newPassword,
+      ip: pre.ip,
+    })
+    return buildEmailSessionResponse(identity, pre.ip, 'email-reset')
+  } catch (err) {
+    return handleEmailAuthError('api/auth/email/reset-password', err)
+  }
 }

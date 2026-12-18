@@ -226,7 +226,7 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
         .lean<{ revokedBefore?: Date; deleted?: boolean }>(),
       UserModel.findOne({ uid: parsed.uid })
         .select(
-          'phone isBlocked status phoneVerified isProfileComplete name email googleEmail sessionVersion tokenVersion',
+          'phone isBlocked status phoneVerified isProfileComplete name email googleEmail authEmail sessionVersion tokenVersion',
         )
         .lean<{
           phone?: string | null
@@ -237,6 +237,7 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
           name?: string
           email?: string
           googleEmail?: string
+          authEmail?: string
           sessionVersion?: number
           tokenVersion?: number
         }>(),
@@ -261,6 +262,7 @@ export async function getCustomerSession(req?: Request): Promise<CustomerSession
     resolvedEmail =
       (typeof userDoc.email === 'string' && userDoc.email.trim()) ||
       (typeof userDoc.googleEmail === 'string' && userDoc.googleEmail.trim()) ||
+      (typeof userDoc.authEmail === 'string' && userDoc.authEmail.trim()) ||
       parsedEmail
     if (typeof userDoc.isProfileComplete === 'boolean') {
       resolvedProfileComplete = userDoc.isProfileComplete
