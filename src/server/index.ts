@@ -83,7 +83,7 @@ async function writeWebResponse(nodeRes: ServerResponse, webRes: Response): Prom
 }
 
 export function createBackendServer() {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const start = Date.now()
     try {
       const webReq = await toWebRequest(req)
@@ -118,12 +118,20 @@ export function createBackendServer() {
       }
     }
   })
+  // Slowloris / DoS socket hardening + safe keep-alive above Cloudflare proxy window
+  server.requestTimeout = 30_000
+  server.headersTimeout = 15_000
+  server.keepAliveTimeout = 65_000
+  return server
 }
 
 async function startServer() {
   assertProductionAuthEnv()
   if (isProduction() && process.env.RAZORPAY_KEY_ID?.trim().startsWith('rzp_test_')) {
     console.warn('[render-backend] WARNING: Razorpay is in TEST mode in production. Add live keys before accepting payments.')
+  }
+  if (isProduction() && process.env.NEXT_PUBLIC_EMAIL_AUTH_ENABLED !== 'false' && !process.env.RESEND_API_KEY?.trim()) {
+    console.warn('[render-backend] WARNING: RESEND_API_KEY is not set; email+password signup & reset codes will return 503 until configured.')
   }
 
   if (isDbEnabled()) {
