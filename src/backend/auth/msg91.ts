@@ -73,6 +73,12 @@ async function fetchMsg91WithRetry(
       return { status: res.status, body }
     } catch (err) {
       lastError = err
+      const isTimeout =
+        err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
+      // Do not auto-retry non-idempotent send/retry SMS requests after a timeout.
+      if (isTimeout && operation !== 'verify') {
+        break
+      }
       if (isTransientFetchError(err) && attempt === 1) {
         await new Promise((r) => setTimeout(r, 250))
         continue

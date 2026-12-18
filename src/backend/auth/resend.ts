@@ -94,9 +94,18 @@ export async function sendResendOtpEmail(params: {
       })
     } catch (err) {
       const errName = (err as Error)?.name || 'NetworkError'
+      const isTimeout = errName === 'TimeoutError' || errName === 'AbortError'
       console.warn(
         `[resend] send attempt ${attempt} failed (${errName}) to ${maskEmailAddress(params.toEmail)}`,
       )
+      // Do not auto-retry non-idempotent email sends after a timeout (provider may have queued it).
+      if (isTimeout) {
+        throw new AppError(
+          'Email service timed out. Please check your inbox before retrying.',
+          504,
+          'EMAIL_TIMEOUT',
+        )
+      }
       if (attempt < maxAttempts) {
         await new Promise((r) => setTimeout(r, 250))
         continue

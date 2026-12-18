@@ -84,6 +84,9 @@ export async function checkAndRecordAuthSpike(ip: string): Promise<void> {
     const noisyEvents: AuthAuditEvent[] = [
       'otp_verify_failed',
       'otp_locked',
+      'email_otp_verify_failed',
+      'email_otp_locked',
+      'email_monthly_cap_reached',
       'login_failed',
       'rate_limited',
       'turnstile_rejected',
@@ -141,10 +144,21 @@ export async function getAuthSecurityAlertsSummary(): Promise<AuthSecurityAlertS
   const [spikes24h, failures1h, lockedPhones24h, latestSpike] = await Promise.all([
     AuthAuditLogModel.countDocuments({ event: 'abuse_spike', createdAt: { $gte: dayAgo } }),
     AuthAuditLogModel.countDocuments({
-      event: { $in: ['otp_verify_failed', 'login_failed', 'rate_limited', 'turnstile_rejected'] },
+      event: {
+        $in: [
+          'otp_verify_failed',
+          'email_otp_verify_failed',
+          'login_failed',
+          'rate_limited',
+          'turnstile_rejected',
+        ],
+      },
       createdAt: { $gte: hourAgo },
     }),
-    AuthAuditLogModel.countDocuments({ event: 'otp_locked', createdAt: { $gte: dayAgo } }),
+    AuthAuditLogModel.countDocuments({
+      event: { $in: ['otp_locked', 'email_otp_locked'] },
+      createdAt: { $gte: dayAgo },
+    }),
     AuthAuditLogModel.findOne({ event: 'abuse_spike', createdAt: { $gte: dayAgo } })
       .sort({ createdAt: -1 })
       .select('reason createdAt')

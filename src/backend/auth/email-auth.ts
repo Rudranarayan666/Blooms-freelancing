@@ -309,6 +309,21 @@ async function upsertAndSendEmailOtp(params: {
   const challengeId = randomUUID()
   const otpHash = hashEmailOtpCode(challengeId, emailHash, otp)
 
+  // Atomic cooldown claim before sending to prevent concurrent burst spam / billing loop
+  const sendClaim = await distributedRateLimit(
+    `email_otp_cd:${emailHash}:${params.purpose}`,
+    1,
+    EMAIL_OTP_RESEND_COOLDOWN_SECONDS * 1000,
+    { failClosedInProd: true },
+  )
+  if (!sendClaim.allowed) {
+    throw new AppError(
+      `Please wait ${sendClaim.remainingSeconds}s before requesting another code.`,
+      429,
+      'EMAIL_OTP_COOLDOWN',
+    )
+  }
+
   const monthKey = await reserveMonthlyEmailQuota(emailMasked, params.ip)
   try {
     await sendResendOtpEmail({
@@ -318,7 +333,7 @@ async function upsertAndSendEmailOtp(params: {
       expiryMinutes,
     })
   } catch (err) {
-    if (!(err instanceof AppError && err.message.includes('timeout'))) {
+    if (!(err instanceof AppError && err.code === 'EMAIL_TIMEOUT')) {
       await releaseMonthlyEmailQuotaSlot(monthKey)
     }
     throw err
@@ -449,22 +464,32 @@ async function consumeEmailOtpChallenge(params: {
     )
   }
 
+  // Atomically increment attempts BEFORE comparing OTP hash to block parallel brute-force bursts
+  const bumped = await EmailOtpChallengeModel.findOneAndUpdate(
+    {
+      challengeKey,
+      challengeId: challenge.challengeId,
+      consumedAt: { $exists: false },
+      expiresAt: { $gt: now },
+      attempts: { $lt: EMAIL_OTP_MAX_VERIFY_ATTEMPTS },
+    },
+    { $inc: { attempts: 1 } },
+    { returnDocument: 'after' },
+  ).lean<{ attempts?: number } | null>()
+
+  if (!bumped) {
+    throw new AppError(
+      'Too many incorrect attempts or code expired. Please request a new code.',
+      429,
+      'EMAIL_OTP_LOCKED',
+    )
+  }
+
   const expectedHash = hashEmailOtpCode(challenge.challengeId, emailHash, params.otp)
   const matches = safeCompareHex(expectedHash, challenge.otpHash)
 
   if (!matches) {
-    const bumped = await EmailOtpChallengeModel.findOneAndUpdate(
-      {
-        challengeKey,
-        challengeId: challenge.challengeId,
-        consumedAt: { $exists: false },
-        attempts: { $lt: EMAIL_OTP_MAX_VERIFY_ATTEMPTS },
-      },
-      { $inc: { attempts: 1 } },
-      { returnDocument: 'after' },
-    ).lean<{ attempts?: number } | null>()
-
-    const nextAttempts = bumped?.attempts ?? EMAIL_OTP_MAX_VERIFY_ATTEMPTS
+    const nextAttempts = bumped.attempts ?? EMAIL_OTP_MAX_VERIFY_ATTEMPTS
     if (nextAttempts >= EMAIL_OTP_MAX_VERIFY_ATTEMPTS) {
       const lockedUntil = new Date(now.getTime() + EMAIL_OTP_LOCKOUT_SECONDS * 1000)
       await EmailOtpChallengeModel.updateOne(
@@ -501,21 +526,20 @@ async function consumeEmailOtpChallenge(params: {
     )
   }
 
-  // Atomic single-use claim — prevents concurrent submission replay
+  // Atomic single-use claim — prevents concurrent submission replay & drops pending bcrypt hash
   const claimed = await EmailOtpChallengeModel.findOneAndUpdate(
     {
       challengeKey,
       challengeId: challenge.challengeId,
       consumedAt: { $exists: false },
       expiresAt: { $gt: now },
-      attempts: { $lt: EMAIL_OTP_MAX_VERIFY_ATTEMPTS },
       $or: [
         { lockedUntil: { $exists: false } },
         { lockedUntil: null },
         { lockedUntil: { $lte: now } },
       ],
     },
-    { $set: { consumedAt: now } },
+    { $set: { consumedAt: now }, $unset: { pendingPasswordHash: '' } },
     { returnDocument: 'before' },
   ).lean<{ challengeId: string; pendingName?: string; pendingPasswordHash?: string } | null>()
 

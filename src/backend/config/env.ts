@@ -114,8 +114,9 @@ export function assertProductionAuthEnv(): void {
   if (phoneHmacSecret.length < 16) {
     missing.push('PHONE_HMAC_SECRET (>=16 chars)')
   }
-  const hmacSecret =
-    process.env.CUSTOMER_SESSION_SECRET?.trim() || process.env.SESSION_SECRET?.trim() || ''
+  const sessionSecret = process.env.SESSION_SECRET?.trim() || ''
+  if (sessionSecret.length < 16) missing.push('SESSION_SECRET (>=16 chars)')
+  const hmacSecret = process.env.CUSTOMER_SESSION_SECRET?.trim() || sessionSecret
   if (hmacSecret.length < 16) missing.push('CUSTOMER_SESSION_SECRET/SESSION_SECRET (>=16 chars)')
   if (!process.env.TURNSTILE_SECRET_KEY?.trim()) missing.push('TURNSTILE_SECRET_KEY')
   const adminHash = process.env.ADMIN_PASSWORD_HASH?.trim() || ''

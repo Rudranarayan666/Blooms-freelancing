@@ -1,4 +1,5 @@
 import { getConfiguredAllowedOrigins } from '@/backend/security/cors'
+import { safeCompareStrings } from '@/backend/security/hmac-token'
 
 /**
  * Defense-in-depth origin check for browser-facing mutation routes.
@@ -27,11 +28,19 @@ export function isAllowedOrigin(
     }
   }
 
-  const trustForwardedHost =
-    process.env.VERCEL === '1' ||
-    Boolean(process.env.VERCEL_ENV) ||
-    process.env.CLOUDFLARE_PROXY_ENABLED === 'true' ||
-    process.env.TRUST_X_FORWARDED_HOST === 'true'
+  const proxySecret = process.env.PROXY_SHARED_SECRET?.trim()
+  const hasValidProxySecret = proxySecret
+    ? (() => {
+        const provided = req.headers.get('x-bb-proxy-secret')?.trim() || ''
+        return Boolean(provided && safeCompareStrings(provided, proxySecret))
+      })()
+    : false
+  const trustForwardedHost = proxySecret
+    ? hasValidProxySecret
+    : process.env.VERCEL === '1' ||
+      Boolean(process.env.VERCEL_ENV) ||
+      process.env.CLOUDFLARE_PROXY_ENABLED === 'true' ||
+      process.env.TRUST_X_FORWARDED_HOST === 'true'
   const rawHost = trustForwardedHost
     ? req.headers.get('x-forwarded-host') || req.headers.get('host')
     : req.headers.get('host')

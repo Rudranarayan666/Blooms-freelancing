@@ -35,7 +35,10 @@ export function getClientIp(reqHeaders: Headers): string {
     if (providedSecret && safeCompareStrings(providedSecret, proxySecret)) {
       const proxiedIp = sanitizeIpToken(reqHeaders.get('x-bb-client-ip'))
       if (proxiedIp) return proxiedIp
+      const cfIp = sanitizeIpToken(reqHeaders.get('cf-connecting-ip'))
+      if (cfIp) return cfIp
     }
+    return sanitizeIpToken(reqHeaders.get('x-forwarded-for'), true) || '127.0.0.1'
   }
   // Trust forwarding headers only from explicitly configured proxy infrastructure.
   if (process.env.CLOUDFLARE_PROXY_ENABLED === 'true') {

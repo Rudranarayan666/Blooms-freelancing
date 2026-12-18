@@ -1,5 +1,12 @@
 import { connectToDatabase } from '@/backend/database/mongodb'
-import { CategoryModel, PaymentModel, ProductModel, ShipmentModel, SiteContentModel } from '@/backend/database/models'
+import {
+  CategoryModel,
+  HamperConfigModel,
+  PaymentModel,
+  ProductModel,
+  ShipmentModel,
+  SiteContentModel,
+} from '@/backend/database/models'
 import { isDbEnabled } from '@/backend/config/env'
 import { deleteCloudinaryAssets, extractCloudinaryPublicId, uploadImage } from '@/backend/media/cloudinary'
 import { seedDatabase } from '@/backend/database/seed/seed-service'
@@ -222,6 +229,13 @@ export async function upsertProductFromForm(
         variants?: Array<{ id: string; price?: number; originalPrice?: number }>
       }>()
 
+    if (!normalizedOriginalSlug && existingBeforeSave) {
+      return {
+        ok: false,
+        message: `A product with slug "${slug}" already exists. Choose a unique name or custom slug.`,
+      }
+    }
+
     const safeVariants = canManageCostAndPricing
       ? variants
       : variants.map((v) => {
@@ -265,7 +279,7 @@ export async function upsertProductFromForm(
       variants: safeVariants,
       seoTitle,
       seoDescription,
-      ...(images.length ? { images, imagePublicIds } : {}),
+      ...(formData.has('images') || images.length ? { images, imagePublicIds } : {}),
       active,
     }
     if (canManageCostAndPricing) {
@@ -301,7 +315,7 @@ export async function upsertProductFromForm(
       { upsert: true },
     )
 
-    if (images.length && existingBeforeSave?.images?.length) {
+    if ((formData.has('images') || images.length) && existingBeforeSave?.images?.length) {
       const nextUrlSet = new Set(images)
       const nextPublicIdSet = new Set(imagePublicIds)
       const removedPrevUrls = existingBeforeSave.images.filter((u) => !nextUrlSet.has(u))
@@ -356,7 +370,13 @@ export async function removeProductBySlug(slug: string): Promise<ActionResult> {
     const existing = await ProductModel.findOne({ slug })
       .select({ images: 1, imagePublicIds: 1 })
       .lean()
-    await ProductModel.deleteOne({ slug })
+    await Promise.all([
+      ProductModel.deleteOne({ slug }),
+      HamperConfigModel.updateMany(
+        { $or: [{ baseProductSlugs: slug }, { allowedAddonSlugs: slug }] },
+        { $pull: { baseProductSlugs: slug, allowedAddonSlugs: slug } },
+      ),
+    ])
     if (existing) {
       const expectedCloud = process.env.CLOUDINARY_CLOUD_NAME?.trim() || undefined
       const publicIds = Array.from(
@@ -438,7 +458,17 @@ export async function upsertCategoryFromForm(formData: FormData): Promise<Action
       return { ok: false, message: 'Invalid icon image or file exceeds 5MB (JPG, PNG, WebP only).' }
     }
 
+    if (parentSlug && parentSlug === slug) {
+      return { ok: false, message: 'A category cannot be its own parent.' }
+    }
+
     const prevCategory = await CategoryModel.findOne({ slug }).select('icon').lean<{ icon?: string }>()
+    if (!normalizedOriginalSlug && prevCategory) {
+      return {
+        ok: false,
+        message: `A category with slug "${slug}" already exists. Choose a different name.`,
+      }
+    }
     const icon = rawIcon.startsWith('data:') ? await uploadImage(rawIcon, 'bloom-blossom/categories') : rawIcon
 
     await CategoryModel.updateOne(
@@ -488,6 +518,7 @@ export async function removeCategoryBySlug(slug: string): Promise<ActionResult> 
     const prevCategory = await CategoryModel.findOne({ slug }).select('icon').lean<{ icon?: string }>()
     await Promise.all([
       CategoryModel.deleteOne({ slug }),
+      CategoryModel.updateMany({ parentSlug: slug }, { $set: { parentSlug: '' } }),
       ProductModel.updateMany({ categories: slug }, { $pull: { categories: slug } }),
     ])
     if (prevCategory?.icon) {
@@ -583,25 +614,14 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       }
     }
 
+    const pickStr = (key: string, fallback: unknown) =>
+      formData.has(key) ? String(formData.get(key) ?? '').trim() : String(fallback ?? '')
+
     const socialLinks = {
-      instagramUrl: String(
-        formData.get('instagramUrl') || prev.instagramUrl || defaultSiteContent.instagramUrl || '',
-      )
-        .trim()
-        .slice(0, 300),
-      youtubeUrl: String(
-        formData.get('youtubeUrl') || prev.youtubeUrl || defaultSiteContent.youtubeUrl || '',
-      )
-        .trim()
-        .slice(0, 300),
-      mapsUrl: String(formData.get('mapsUrl') || prev.mapsUrl || defaultSiteContent.mapsUrl || '')
-        .trim()
-        .slice(0, 500),
-      mapEmbedUrl: String(
-        formData.get('mapEmbedUrl') || prev.mapEmbedUrl || defaultSiteContent.mapEmbedUrl || '',
-      )
-        .trim()
-        .slice(0, 800),
+      instagramUrl: pickStr('instagramUrl', prev.instagramUrl || defaultSiteContent.instagramUrl || '').slice(0, 300),
+      youtubeUrl: pickStr('youtubeUrl', prev.youtubeUrl || defaultSiteContent.youtubeUrl || '').slice(0, 300),
+      mapsUrl: pickStr('mapsUrl', prev.mapsUrl || defaultSiteContent.mapsUrl || '').slice(0, 500),
+      mapEmbedUrl: pickStr('mapEmbedUrl', prev.mapEmbedUrl || defaultSiteContent.mapEmbedUrl || '').slice(0, 800),
     }
     for (const link of Object.values(socialLinks)) {
       if (link && !link.startsWith('https://')) {
@@ -612,29 +632,31 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
     const value = {
       ...defaultSiteContent,
       ...prev,
-      heroHeadline: String(formData.get('heroHeadline') || prev.heroHeadline || defaultSiteContent.heroHeadline),
-      heroSubtext: String(formData.get('heroSubtext') || prev.heroSubtext || defaultSiteContent.heroSubtext),
+      heroHeadline: pickStr('heroHeadline', prev.heroHeadline || defaultSiteContent.heroHeadline) || defaultSiteContent.heroHeadline,
+      heroSubtext: pickStr('heroSubtext', prev.heroSubtext || defaultSiteContent.heroSubtext),
       heroImage,
-      aboutTitle: String(formData.get('aboutTitle') || prev.aboutTitle || defaultSiteContent.aboutTitle),
-      aboutBody: String(formData.get('aboutBody') || prev.aboutBody || defaultSiteContent.aboutBody),
-      announcement: String(formData.get('announcement') || prev.announcement || defaultSiteContent.announcement),
+      aboutTitle: pickStr('aboutTitle', prev.aboutTitle || defaultSiteContent.aboutTitle),
+      aboutBody: pickStr('aboutBody', prev.aboutBody || defaultSiteContent.aboutBody),
+      announcement: pickStr('announcement', prev.announcement || defaultSiteContent.announcement),
       announcementEnabled: formData.get('announcementEnabled') === 'true',
-      announcementHighlights:
-        announcementHighlights.length > 0 ? announcementHighlights : prev.announcementHighlights,
+      announcementHighlights: formData.has('announcementHighlights')
+        ? announcementHighlights
+        : prev.announcementHighlights,
       banners,
-      contactPhone: String(formData.get('contactPhone') || prev.contactPhone || defaultSiteContent.contactPhone),
-      contactEmail: String(formData.get('contactEmail') || prev.contactEmail || defaultSiteContent.contactEmail),
-      contactAddress: String(formData.get('contactAddress') || prev.contactAddress || defaultSiteContent.contactAddress),
-      promiseTitle: String(formData.get('promiseTitle') || prev.promiseTitle || defaultSiteContent.promiseTitle || ''),
-      promiseBody: String(formData.get('promiseBody') || prev.promiseBody || defaultSiteContent.promiseBody || ''),
-      promiseFooter: String(formData.get('promiseFooter') || prev.promiseFooter || defaultSiteContent.promiseFooter || ''),
-      featuredSectionTitle: String(
-        formData.get('featuredSectionTitle') || prev.featuredSectionTitle || defaultSiteContent.featuredSectionTitle || '',
+      contactPhone: pickStr('contactPhone', prev.contactPhone || defaultSiteContent.contactPhone) || defaultSiteContent.contactPhone,
+      contactEmail: pickStr('contactEmail', prev.contactEmail || defaultSiteContent.contactEmail) || defaultSiteContent.contactEmail,
+      contactAddress: pickStr('contactAddress', prev.contactAddress || defaultSiteContent.contactAddress),
+      promiseTitle: pickStr('promiseTitle', prev.promiseTitle || defaultSiteContent.promiseTitle || ''),
+      promiseBody: pickStr('promiseBody', prev.promiseBody || defaultSiteContent.promiseBody || ''),
+      promiseFooter: pickStr('promiseFooter', prev.promiseFooter || defaultSiteContent.promiseFooter || ''),
+      featuredSectionTitle: pickStr(
+        'featuredSectionTitle',
+        prev.featuredSectionTitle || defaultSiteContent.featuredSectionTitle || '',
       ),
       showCollections: formData.get('showCollections') !== 'false',
       showGiftDiscovery: formData.get('showGiftDiscovery') !== 'false',
-      ...(trustPillars.length > 0 ? { trustPillars } : {}),
-      ...(aboutHighlights.length > 0 ? { aboutHighlights } : {}),
+      ...(formData.has('trustPillars') || trustPillars.length > 0 ? { trustPillars } : {}),
+      ...(formData.has('aboutHighlights') || aboutHighlights.length > 0 ? { aboutHighlights } : {}),
       policyOverrides,
       ...socialLinks,
     }
@@ -704,11 +726,17 @@ export async function quickUpdateProductBySlug(
   if (disabled) return disabled
   try {
     await connectToDatabase()
-    const update: Record<string, boolean> = {}
+    const update: Record<string, unknown> = {}
     if (typeof patch.inStock === 'boolean') update.inStock = patch.inStock
     if (typeof patch.bestSeller === 'boolean') update.bestSeller = patch.bestSeller
-    if (typeof patch.active === 'boolean') update.active = patch.active
-    await ProductModel.updateOne({ slug }, { $set: update })
+    if (typeof patch.active === 'boolean') {
+      update.active = patch.active
+      update.status = patch.active ? 'published' : 'archived'
+    }
+    const res = await ProductModel.updateOne({ slug }, { $set: update })
+    if (res.matchedCount === 0) {
+      return { ok: false, message: `Product "${slug}" not found.` }
+    }
     await logAdminAction({
       action: 'product.quick_update',
       entityType: 'product',
@@ -736,8 +764,13 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
       name: `${source.name} (Copy)`,
       price: source.price,
       ...(source.originalPrice ? { originalPrice: source.originalPrice } : {}),
+      ...(source.costPrice !== undefined ? { costPrice: source.costPrice } : {}),
       images: source.images ?? [],
+      imagePublicIds: source.imagePublicIds ?? [],
       categories: source.categories ?? [],
+      subcategories: source.subcategories ?? [],
+      tags: source.tags ?? [],
+      variants: source.variants ?? [],
       description: source.description ?? '',
       productDetails: source.productDetails ?? [],
       pleaseNote: source.pleaseNote ?? '',
@@ -747,11 +780,19 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
       lowStockThreshold: source.lowStockThreshold ?? 3,
       shippingType: source.shippingType ?? 'pan-india',
       weightGrams: source.weightGrams ?? 500,
+      ...(source.dimensionsCm ? { dimensionsCm: source.dimensionsCm } : {}),
+      ...(source.sku ? { sku: `${source.sku}-COPY` } : {}),
+      seoTitle: source.seoTitle ?? '',
+      seoDescription: source.seoDescription ?? '',
+      partialPaymentEnabled: Boolean(source.partialPaymentEnabled),
+      minAdvancePercent: source.minAdvancePercent ?? 50,
+      displayOrder: source.displayOrder ?? 100,
       isHamperBase: Boolean(source.isHamperBase),
       isHamperAddon: Boolean(source.isHamperAddon),
       availability: source.availability ?? 'in-stock',
       bestSeller: false,
-      active: true,
+      status: 'draft',
+      active: false,
     })
     await logAdminAction({
       action: 'product.clone',
@@ -839,14 +880,29 @@ export async function setOrderFulfillment(
       }
     }
 
-    const setFields: Record<string, unknown> = {
-      courierName: parsed.data.courierName,
-      awbCode: parsed.data.awbCode,
-      trackingUrl: parsed.data.trackingUrl,
+    const setFields: Record<string, unknown> = {}
+    const trackingPatch: Record<string, unknown> = {}
+    if (parsed.data.courierName !== undefined) {
+      setFields.courierName = parsed.data.courierName
+      trackingPatch.courierName = parsed.data.courierName
+    }
+    if (parsed.data.awbCode !== undefined) {
+      setFields.awbCode = parsed.data.awbCode
+      trackingPatch.awbCode = parsed.data.awbCode
+    }
+    if (parsed.data.trackingUrl !== undefined) {
+      setFields.trackingUrl = parsed.data.trackingUrl
+      trackingPatch.trackingUrl = parsed.data.trackingUrl
     }
     const unsetFields: Record<string, 1> = {}
 
-    if (parsed.data.paymentStatus) {
+    if (parsed.data.paymentStatus && parsed.data.paymentStatus !== order.paymentStatus) {
+      if (parsed.data.paymentStatus === 'partially-refunded') {
+        return {
+          ok: false,
+          message: 'Partially refunded status is set automatically by Razorpay refunds.',
+        }
+      }
       if (order.paymentStatus === 'paid' && parsed.data.paymentStatus !== 'paid') {
         return {
           ok: false,
@@ -866,48 +922,45 @@ export async function setOrderFulfillment(
           setFields.status = 'confirmed'
         }
         if (order.couponCode && !order.couponReserved) {
-          await incrementCouponUsage(order.couponCode).catch(() => null)
-          setFields.couponReserved = true
+          const incOk = await incrementCouponUsage(order.couponCode)
+            .then(() => true)
+            .catch(() => false)
+          if (incOk) setFields.couponReserved = true
         }
       }
     }
-    if (parsed.data.substitutionNote) {
+    if (parsed.data.substitutionNote !== undefined && parsed.data.substitutionNote !== '') {
       setFields['substitutionRecord.note'] = parsed.data.substitutionNote
       setFields['substitutionRecord.requested'] = true
       setFields['substitutionRecord.updatedAt'] = new Date()
     }
 
-    await OrderModel.updateOne(
-      { orderNumber },
-      {
-        $set: setFields,
-        ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
-        ...(parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid'
-          ? {
-              $push: {
-                statusHistory: {
-                  status: (setFields.status as string | undefined) || order.status,
-                  note: 'Payment status updated to paid via admin fulfillment',
-                  updatedBy: 'admin',
-                  updatedAt: new Date(),
+    if (Object.keys(setFields).length > 0 || Object.keys(unsetFields).length > 0) {
+      await OrderModel.updateOne(
+        { orderNumber },
+        {
+          ...(Object.keys(setFields).length ? { $set: setFields } : {}),
+          ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
+          ...(parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid'
+            ? {
+                $push: {
+                  statusHistory: {
+                    status: (setFields.status as string | undefined) || order.status,
+                    note: 'Payment status updated to paid via admin fulfillment',
+                    updatedBy: 'admin',
+                    updatedAt: new Date(),
+                  },
                 },
-              },
-            }
-          : {}),
-      },
-    )
+              }
+            : {}),
+        },
+      )
+    }
 
     // Keep ShipmentModel tracking fields aligned with manual admin updates
-    await ShipmentModel.updateOne(
-      { orderNumber },
-      {
-        $set: {
-          courierName: parsed.data.courierName,
-          awbCode: parsed.data.awbCode,
-          trackingUrl: parsed.data.trackingUrl,
-        },
-      },
-    )
+    if (Object.keys(trackingPatch).length > 0) {
+      await ShipmentModel.updateOne({ orderNumber }, { $set: trackingPatch })
+    }
 
     await logAdminAction({
       action: 'order.fulfillment_update',
@@ -1009,10 +1062,13 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
     if (!existing) {
       return { ok: false, message: `Order #${orderNumber} not found.` }
     }
-    if (existing.paymentStatus === 'paid') {
+    if (
+      ['paid', 'partially-refunded', 'refunded'].includes(existing.paymentStatus ?? '') ||
+      (existing.onlinePaidAmount ?? 0) > 0
+    ) {
       return {
         ok: false,
-        message: 'Paid orders cannot be deleted directly. Issue a refund or cancel instead.',
+        message: 'Paid or refunded orders cannot be deleted. Retain them for accounting audit.',
       }
     }
     if (
@@ -1036,7 +1092,10 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
     }
     await Promise.all([
       OrderModel.deleteOne({ orderNumber }),
-      PaymentModel.deleteMany({ orderNumber, status: { $ne: 'captured' } }),
+      PaymentModel.deleteMany({
+        orderNumber,
+        status: { $nin: ['captured', 'partially-refunded', 'refunded'] },
+      }),
       ShipmentModel.deleteMany({ orderNumber }),
     ])
     await logAdminAction({

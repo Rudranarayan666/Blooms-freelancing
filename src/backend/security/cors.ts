@@ -1,3 +1,5 @@
+import { safeCompareStrings } from '@/backend/security/hmac-token'
+
 function parseOrigin(raw: string | undefined): string | null {
   const trimmed = raw?.trim()
   if (!trimmed) return null
@@ -50,8 +52,15 @@ export function resolveAllowedCorsOrigin(req: Request): string | null {
     return originHeader
   }
 
+  const proxySecret = process.env.PROXY_SHARED_SECRET?.trim()
+  const providedSecret = req.headers.get('x-bb-proxy-secret')?.trim() || ''
+  const trustForwardedHost = proxySecret
+    ? Boolean(providedSecret && safeCompareStrings(providedSecret, proxySecret))
+    : process.env.VERCEL === '1' ||
+      Boolean(process.env.VERCEL_ENV) ||
+      process.env.TRUST_X_FORWARDED_HOST === 'true'
   const host = (
-    req.headers.get('x-forwarded-host') ||
+    (trustForwardedHost ? req.headers.get('x-forwarded-host') : null) ||
     req.headers.get('host') ||
     ''
   )

@@ -110,15 +110,27 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   const responseHeaders = new Headers()
+  const STRIP_RESPONSE_HEADERS = new Set([
+    'set-cookie',
+    'content-encoding',
+    'content-length',
+    'transfer-encoding',
+    'connection',
+    'keep-alive',
+  ])
   upstream.headers.forEach((value, key) => {
-    if (key.toLowerCase() === 'set-cookie') return
+    if (STRIP_RESPONSE_HEADERS.has(key.toLowerCase())) return
     responseHeaders.set(key, value)
   })
 
   const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie
-  const setCookies = typeof getSetCookie === 'function' ? getSetCookie.call(upstream.headers) : []
-  for (const cookie of setCookies) {
-    responseHeaders.append('set-cookie', cookie)
+  if (typeof getSetCookie === 'function') {
+    for (const cookie of getSetCookie.call(upstream.headers)) {
+      responseHeaders.append('set-cookie', cookie)
+    }
+  } else {
+    const single = upstream.headers.get('set-cookie')
+    if (single) responseHeaders.append('set-cookie', single)
   }
 
   const isNullBodyStatus = upstream.status === 204 || upstream.status === 205 || upstream.status === 304

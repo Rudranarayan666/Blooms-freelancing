@@ -379,6 +379,10 @@ export async function resolveVerifiedPhoneIdentity(params: {
           }
 
           const nextComplete = computeProfileComplete(signedInUser)
+          const nextSessionVersion = Math.max(
+            Number(signedInUser.sessionVersion ?? 1),
+            Number(signedInUser.tokenVersion ?? 1),
+          ) + 1
           await UserModel.updateOne(
             { uid: signedInUser.uid },
             {
@@ -389,6 +393,8 @@ export async function resolveVerifiedPhoneIdentity(params: {
                 phoneVerified: true,
                 status: 'active',
                 isProfileComplete: nextComplete,
+                sessionVersion: nextSessionVersion,
+                tokenVersion: nextSessionVersion,
                 lastLoginAt: new Date(),
               },
             },
@@ -406,6 +412,7 @@ export async function resolveVerifiedPhoneIdentity(params: {
 
           return {
             ...resolveUserFields({ ...signedInUser, phone: e164Phone, phoneVerified: true }, e164Phone),
+            sessionVersion: nextSessionVersion,
             phoneVerified: true,
             isProfileComplete: nextComplete,
             isNewUser: false,
@@ -534,7 +541,13 @@ export async function resolveVerifiedPhoneIdentity(params: {
                   status: 'active',
                   ...(signedInUser.googleSub ? { googleSub: signedInUser.googleSub } : {}),
                   ...(signedInUser.authEmail ? { authEmail: signedInUser.authEmail } : {}),
+                  ...(signedInUser.emailVerified !== undefined
+                    ? { emailVerified: Boolean(signedInUser.emailVerified) }
+                    : {}),
                   ...(signedInUser.passwordHash ? { passwordHash: signedInUser.passwordHash } : {}),
+                  ...(signedInUser.passwordUpdatedAt
+                    ? { passwordUpdatedAt: signedInUser.passwordUpdatedAt }
+                    : {}),
                 },
               },
               session ? { session: session as never } : undefined,

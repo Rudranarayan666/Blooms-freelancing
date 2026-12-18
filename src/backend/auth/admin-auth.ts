@@ -33,11 +33,18 @@ function getPasswordHash(): string | null {
   return hash
 }
 
+const DUMMY_ADMIN_HASH = '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy'
+
 export function checkPassword(input: string) {
   if (!input) return false
   const hash = getPasswordHash()
   if (!hash) return false
   return bcrypt.compareSync(input, hash)
+}
+
+async function checkPasswordAsync(input: string, hash: string): Promise<boolean> {
+  if (!input || !hash) return false
+  return bcrypt.compare(input, hash)
 }
 
 export async function authenticateAdminCredentials(
@@ -68,7 +75,8 @@ export async function authenticateAdminCredentials(
           tokenVersion?: number
         }>()
       if (account) {
-        if (account.active && bcrypt.compareSync(password, account.passwordHash)) {
+        const matched = await checkPasswordAsync(password, account.passwordHash || DUMMY_ADMIN_HASH)
+        if (account.active && matched) {
           await AdminUserModel.updateOne(
             { _id: account._id },
             { $set: { lastLoginAt: new Date() } },
@@ -90,10 +98,12 @@ export async function authenticateAdminCredentials(
   }
 
   if (!isConfiguredOwner && username !== 'admin') {
+    await checkPasswordAsync(password, DUMMY_ADMIN_HASH)
     return { ok: false }
   }
 
-  if (checkPassword(password)) {
+  const ownerHash = getPasswordHash()
+  if (ownerHash && (await checkPasswordAsync(password, ownerHash))) {
     return {
       ok: true,
       adminRole: 'owner',

@@ -5,6 +5,7 @@ import mongoose from 'mongoose'
 import { assertProductionAuthEnv, isDbEnabled, isProduction } from '@/backend/config/env'
 import { connectToDatabase } from '@/backend/database/mongodb'
 import { dispatchBackendRequest } from '@/server/router'
+import { safeCompareStrings } from '@/backend/security/hmac-token'
 
 const MAX_BODY_BYTES = 18 * 1024 * 1024 // Hard cap above largest image upload payload (16MB)
 
@@ -41,9 +42,22 @@ async function readIncomingBody(req: IncomingMessage, maxBytes: number): Promise
 }
 
 async function toWebRequest(req: IncomingMessage): Promise<Request> {
-  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost').split(',')[0].trim()
-  const url = `${proto}://${host}${req.url || '/'}`
+  const rawProto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim().toLowerCase()
+  const proto = rawProto === 'https' ? 'https' : 'http'
+  const proxySecret = process.env.PROXY_SHARED_SECRET?.trim()
+  const providedSecret = String(req.headers['x-bb-proxy-secret'] || '').trim()
+  const trustedProxy =
+    proxySecret
+      ? Boolean(providedSecret && safeCompareStrings(providedSecret, proxySecret))
+      : process.env.TRUST_X_FORWARDED_HOST === 'true' || process.env.CLOUDFLARE_PROXY_ENABLED === 'true'
+  const candidateHost = String(
+    (trustedProxy ? req.headers['x-forwarded-host'] : undefined) || req.headers.host || 'localhost',
+  )
+    .split(',')[0]
+    .trim()
+  const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(candidateHost) ? candidateHost : 'localhost'
+  const path = req.url && req.url.startsWith('/') ? req.url : '/'
+  const url = `${proto}://${host}${path}`
   const headers = toWebHeaders(req.headers)
   const body = await readIncomingBody(req, MAX_BODY_BYTES)
   return new Request(url, {

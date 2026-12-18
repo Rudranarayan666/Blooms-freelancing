@@ -171,8 +171,8 @@ export async function handleAdminLoginPost(req: Request): Promise<Response> {
 
   const ip = getClientIp(req.headers)
   const [rl, progressiveLock] = await Promise.all([
-    distributedRateLimit(`admin_login_${ip}`, 5, 5 * 60 * 1000),
-    distributedRateLimit(`admin_login_lock_${ip}`, 12, 30 * 60 * 1000),
+    distributedRateLimit(`admin_login_${ip}`, 5, 5 * 60 * 1000, { failClosedInProd: true }),
+    distributedRateLimit(`admin_login_lock_${ip}`, 12, 30 * 60 * 1000, { failClosedInProd: true }),
   ])
   if (!rl.allowed || !progressiveLock.allowed) {
     const wait = !progressiveLock.allowed ? progressiveLock.remainingSeconds : rl.remainingSeconds
@@ -522,7 +522,7 @@ export async function handleAdminQuickUpdateInventory(req: Request): Promise<Res
 
 export async function handleAdminSaveCategory(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   try {
     const fd = await readFormDataFromReq(req)
@@ -551,7 +551,7 @@ export async function handleAdminDeleteCategory(
 
 export async function handleAdminReorderCategories(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   const body = await readBoundedJson<{ orderedSlugs: string[] }>(req, 16 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)
@@ -562,7 +562,7 @@ export async function handleAdminReorderCategories(req: Request): Promise<Respon
 
 export async function handleAdminSaveContent(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   try {
     const fd = await readFormDataFromReq(req)
@@ -815,7 +815,7 @@ export async function handleAdminIssueRefund(
 
 export async function handleAdminReconcilePayments(req: Request): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   try {
     const res = await reconcileExpiredOrders()
@@ -956,7 +956,7 @@ export async function handleAdminToggleCustomerBlock(
   context: { params: Promise<{ uid: string }> },
 ): Promise<Response> {
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
-  const guard = await requireAdmin(req)
+  const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
   const body = await readBoundedJson<{ blocked: boolean }>(req, 4 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)

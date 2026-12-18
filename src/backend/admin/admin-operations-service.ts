@@ -20,6 +20,7 @@ import {
 import { AppError } from '@/backend/http/api-response'
 import { getRecentAuditLogs, logAdminAction } from '@/backend/admin/audit-service'
 import { getAllProductsForAdmin, getCategories, getProducts } from '@/backend/catalog/catalog-service'
+import { revokeCustomerSubject } from '@/backend/auth/customer-auth'
 import { toOrder } from '@/backend/orders/order-service'
 import { getLiveSiteSettings } from '@/backend/catalog/pricing-service'
 import { recalculateProductRating } from '@/backend/customers/engagement-service'
@@ -269,7 +270,15 @@ export async function getAdminDashboardAnalytics(
       {
         $group: {
           _id: null,
-          revenue: { $sum: { $ifNull: ['$totalAmount', '$subtotal'] } },
+          revenue: {
+            $sum: {
+              $cond: [
+                { $eq: ['$isPartialPaymentOrder', true] },
+                { $add: [{ $ifNull: ['$onlinePaidAmount', 0] }, { $ifNull: ['$offlineCollectedAmount', 0] }] },
+                { $ifNull: ['$totalAmount', '$subtotal'] },
+              ],
+            },
+          },
           count: { $sum: 1 },
         },
       },
@@ -285,7 +294,15 @@ export async function getAdminDashboardAnalytics(
       {
         $group: {
           _id: null,
-          revenue: { $sum: { $ifNull: ['$totalAmount', '$subtotal'] } },
+          revenue: {
+            $sum: {
+              $cond: [
+                { $eq: ['$isPartialPaymentOrder', true] },
+                { $add: [{ $ifNull: ['$onlinePaidAmount', 0] }, { $ifNull: ['$offlineCollectedAmount', 0] }] },
+                { $ifNull: ['$totalAmount', '$subtotal'] },
+              ],
+            },
+          },
           count: { $sum: 1 },
         },
       },
@@ -298,7 +315,20 @@ export async function getAdminDashboardAnalytics(
           createdAt: { $gte: thirtyDaysAgo },
         },
       },
-      { $group: { _id: null, revenue: { $sum: { $ifNull: ['$totalAmount', '$subtotal'] } } } },
+      {
+        $group: {
+          _id: null,
+          revenue: {
+            $sum: {
+              $cond: [
+                { $eq: ['$isPartialPaymentOrder', true] },
+                { $add: [{ $ifNull: ['$onlinePaidAmount', 0] }, { $ifNull: ['$offlineCollectedAmount', 0] }] },
+                { $ifNull: ['$totalAmount', '$subtotal'] },
+              ],
+            },
+          },
+        },
+      },
     ]),
     OrderModel.countDocuments({ status: 'pending' }),
     OrderModel.countDocuments({
@@ -325,7 +355,13 @@ export async function getAdminDashboardAnalytics(
             $sum: {
               $cond: [
                 { $eq: ['$paymentStatus', 'paid'] },
-                { $ifNull: ['$totalAmount', '$subtotal'] },
+                {
+                  $cond: [
+                    { $eq: ['$isPartialPaymentOrder', true] },
+                    { $add: [{ $ifNull: ['$onlinePaidAmount', 0] }, { $ifNull: ['$offlineCollectedAmount', 0] }] },
+                    { $ifNull: ['$totalAmount', '$subtotal'] },
+                  ],
+                },
                 0,
               ],
             },
@@ -746,7 +782,13 @@ export async function getAdminCustomersList(limit = 100): Promise<AdminCustomerS
               $sum: {
                 $cond: [
                   { $eq: ['$paymentStatus', 'paid'] },
-                  { $ifNull: ['$totalAmount', '$subtotal'] },
+                  {
+                    $cond: [
+                      { $eq: ['$isPartialPaymentOrder', true] },
+                      { $add: [{ $ifNull: ['$onlinePaidAmount', 0] }, { $ifNull: ['$offlineCollectedAmount', 0] }] },
+                      { $ifNull: ['$totalAmount', '$subtotal'] },
+                    ],
+                  },
                   0,
                 ],
               },
@@ -763,11 +805,11 @@ export async function getAdminCustomersList(limit = 100): Promise<AdminCustomerS
       uid: u.uid,
       name: u.name || '—',
       phone: u.phone || '—',
-      email: u.email || '—',
+      email: u.email || u.googleEmail || u.authEmail || '—',
       addressCount: u.addresses?.length ?? 0,
       orderCount: stat?.orderCount ?? 0,
       totalSpent: stat?.totalSpent ?? 0,
-      isBlocked: Boolean(u.isBlocked),
+      isBlocked: Boolean(u.isBlocked || u.status === 'blocked'),
       createdAt: (u.createdAt ? new Date(u.createdAt) : new Date()).toISOString(),
     }
   })
@@ -776,16 +818,22 @@ export async function getAdminCustomersList(limit = 100): Promise<AdminCustomerS
 export async function setCustomerBlockedAdmin(uid: string, blocked: boolean, ip?: string) {
   requireDb()
   await connectToDatabase()
-  await UserModel.updateOne(
+  const res = await UserModel.updateOne(
     { uid },
     {
       $set: {
         isBlocked: blocked,
         status: blocked ? 'blocked' : 'active',
       },
-      ...(blocked ? { $inc: { tokenVersion: 1 } } : {}),
+      ...(blocked ? { $inc: { tokenVersion: 1, sessionVersion: 1 } } : {}),
     },
   )
+  if (res.matchedCount === 0) {
+    throw new AppError('Customer account not found.', 404, 'CUSTOMER_NOT_FOUND')
+  }
+  if (blocked) {
+    await revokeCustomerSubject(uid, { deleted: false }).catch(() => null)
+  }
   await logAdminAction({
     action: blocked ? 'customer.block' : 'customer.unblock',
     entityType: 'customer',
@@ -962,6 +1010,14 @@ export async function upsertAdminUserAdmin(
   if (!parsed.success) {
     throw new AppError(parsed.error.issues[0]?.message || 'Invalid admin user payload', 400, 'VALIDATION_ERROR')
   }
+  const configuredOwnerUser = process.env.ADMIN_USERNAME?.trim().toLowerCase() || 'admin'
+  if (parsed.data.username === 'owner' || parsed.data.username === configuredOwnerUser) {
+    throw new AppError(
+      `Username "${parsed.data.username}" is reserved for the primary owner login.`,
+      400,
+      'RESERVED_USERNAME',
+    )
+  }
   await connectToDatabase()
   const passwordHash = await bcrypt.hash(parsed.data.password, 12)
   await AdminUserModel.updateOne(
@@ -995,11 +1051,18 @@ export async function toggleAdminUserActiveAdmin(
   actor?: { adminRole?: string; adminId?: string; ip?: string },
 ) {
   requireDb()
+  const cleanUsername = username.trim().toLowerCase()
+  if (!active && actor?.adminId && actor.adminId.toLowerCase() === cleanUsername) {
+    throw new AppError('You cannot disable your own active admin account.', 400, 'SELF_DISABLE_FORBIDDEN')
+  }
   await connectToDatabase()
-  await AdminUserModel.updateOne(
-    { username: username.trim().toLowerCase() },
+  const res = await AdminUserModel.updateOne(
+    { username: cleanUsername },
     { $set: { active }, $inc: { tokenVersion: 1 } },
   )
+  if (res.matchedCount === 0) {
+    throw new AppError('Admin account not found.', 404, 'ADMIN_NOT_FOUND')
+  }
   await logAdminAction({
     action: active ? 'admin_user.enable' : 'admin_user.disable',
     entityType: 'admin_user',
