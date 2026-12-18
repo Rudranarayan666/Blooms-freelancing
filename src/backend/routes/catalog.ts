@@ -264,6 +264,8 @@ export async function handleStoreConfigGet(req: Request): Promise<Response> {
       {
         deliveryFee: settings.localShippingFee ?? 0,
         freeDeliveryAbove: settings.freeShippingThresholdLocal ?? 999,
+        panIndiaShippingFee: settings.panIndiaShippingFee ?? 0,
+        freeShippingThresholdPanIndia: settings.freeShippingThresholdPanIndia ?? 0,
         contactPhone: settings.contactPhone || content.contactPhone,
         contactEmail: settings.contactEmail || content.contactEmail,
         storeMode: settings.storeMode,

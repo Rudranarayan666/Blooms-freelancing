@@ -121,6 +121,7 @@ export type Order = {
   substitutionRecord?: {
     requested: boolean
     note?: string
+    customerNote?: string
     customerApproved?: boolean
     updatedAt?: string
   }

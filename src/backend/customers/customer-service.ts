@@ -360,6 +360,16 @@ export async function buildReorderCartPayload(
       qty: maxQty,
       price: live.price,
       image: live.images[0] || item.image || DEFAULT_PRODUCT_IMAGE,
+      ...(item.itemType === 'custom-hamper' ? { itemType: item.itemType } : {}),
+      ...(item.hamperDetails
+        ? {
+            hamperDetails: item.hamperDetails,
+          }
+        : {}),
+      ...(item.personalisation ? { personalisation: item.personalisation } : {}),
+      ...(item.substitutionPreference
+        ? { substitutionPreference: item.substitutionPreference }
+        : {}),
     })
   }
 
@@ -398,9 +408,18 @@ export async function updateCustomerSubstitutionResponse(params: {
     )
   }
 
+  if (!order.substitutionRecord?.requested) {
+    throw new AppError(
+      'No active substitution request exists for this order.',
+      409,
+      'NO_SUBSTITUTION_REQUEST',
+    )
+  }
+
   order.substitutionRecord = {
     requested: true,
-    note: params.note || order.substitutionRecord?.note || '',
+    note: order.substitutionRecord?.note || '',
+    customerNote: (params.note || '').trim().slice(0, 300),
     customerApproved: params.approved,
     updatedAt: new Date(),
   }

@@ -10,7 +10,7 @@ import {
 import { AppError } from '@/backend/http/api-response'
 import { logAdminAction } from '@/backend/admin/audit-service'
 import { getOrderByNumberForCustomer } from '@/backend/orders/order-service'
-import { detectShippingZone, getLiveSiteSettings, getSiteSettings } from '@/backend/catalog/pricing-service'
+import { detectShippingZone, getLiveSiteSettings } from '@/backend/catalog/pricing-service'
 import { isSafeExternalHttpsUrl } from '@/backend/validation/schemas'
 import { canTransitionOrderStatus } from '@/shared/types/order'
 import {
@@ -44,6 +44,7 @@ function toShipmentRecord(doc: Record<string, unknown>): ShipmentRecord {
     ...(typeof doc.awbCode === 'string' && doc.awbCode ? { awbCode: doc.awbCode } : {}),
     ...(typeof doc.courierCompanyId === 'number' ? { courierCompanyId: doc.courierCompanyId } : {}),
     ...(typeof doc.courierName === 'string' && doc.courierName ? { courierName: doc.courierName } : {}),
+    ...(typeof doc.etd === 'string' && doc.etd ? { etd: doc.etd } : {}),
     ...(typeof doc.labelUrl === 'string' && doc.labelUrl ? { labelUrl: doc.labelUrl } : {}),
     ...(typeof doc.manifestUrl === 'string' && doc.manifestUrl ? { manifestUrl: doc.manifestUrl } : {}),
     ...(typeof doc.trackingUrl === 'string' && doc.trackingUrl ? { trackingUrl: doc.trackingUrl } : {}),
@@ -68,11 +69,53 @@ function toShipmentRecord(doc: Record<string, unknown>): ShipmentRecord {
   }
 }
 
-export function mapShiprocketStatus(rawStatus: string): {
+const SHIPMENT_STATUS_RANK: Record<string, number> = {
+  'not-created': 0,
+  'pending-approval': 1,
+  created: 2,
+  'awb-assigned': 3,
+  'picked-up': 4,
+  'in-transit': 5,
+  'out-for-delivery': 6,
+  delivered: 7,
+  rto: 8,
+  cancelled: 9,
+}
+
+const SHIPROCKET_CODE_MAP: Record<string, { shipmentStatus: ShipmentStatus; orderStatus?: OrderStatus }> = {
+  '6': { shipmentStatus: 'in-transit', orderStatus: 'out-for-delivery' },
+  '7': { shipmentStatus: 'delivered', orderStatus: 'delivered' },
+  '8': { shipmentStatus: 'cancelled' },
+  '9': { shipmentStatus: 'rto' },
+  '10': { shipmentStatus: 'rto' },
+  '14': { shipmentStatus: 'rto' },
+  '15': { shipmentStatus: 'rto' },
+  '16': { shipmentStatus: 'cancelled' },
+  '17': { shipmentStatus: 'out-for-delivery', orderStatus: 'out-for-delivery' },
+  '18': { shipmentStatus: 'in-transit', orderStatus: 'out-for-delivery' },
+  '19': { shipmentStatus: 'out-for-delivery', orderStatus: 'out-for-delivery' },
+  '20': { shipmentStatus: 'in-transit', orderStatus: 'out-for-delivery' },
+  '42': { shipmentStatus: 'picked-up', orderStatus: 'out-for-delivery' },
+}
+
+function canAdvanceShipmentStatus(current: string, next: ShipmentStatus): boolean {
+  if (current === 'delivered' || current === 'cancelled') return false
+  if (next === 'rto' || next === 'cancelled') return true
+  const curRank = SHIPMENT_STATUS_RANK[current] ?? 0
+  const nextRank = SHIPMENT_STATUS_RANK[next] ?? 0
+  return nextRank >= curRank
+}
+
+function mapShiprocketStatusStrict(rawStatus: string): {
   shipmentStatus: ShipmentStatus
   orderStatus?: OrderStatus
-} {
-  const s = rawStatus.trim().toUpperCase()
+} | null {
+  const trimmed = rawStatus.trim()
+  if (!trimmed) return null
+  if (trimmed in SHIPROCKET_CODE_MAP) {
+    return SHIPROCKET_CODE_MAP[trimmed]
+  }
+  const s = trimmed.toUpperCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ')
   if (s.includes('DELIVERED') && !s.includes('RTO')) {
     return { shipmentStatus: 'delivered', orderStatus: 'delivered' }
   }
@@ -91,7 +134,30 @@ export function mapShiprocketStatus(rawStatus: string): {
   if (s.includes('IN TRANSIT') || s.includes('SHIPPED') || s.includes('DISPATCH')) {
     return { shipmentStatus: 'in-transit', orderStatus: 'out-for-delivery' }
   }
-  return { shipmentStatus: 'awb-assigned' }
+  if (s.includes('AWB') || s.includes('MANIFEST')) {
+    return { shipmentStatus: 'awb-assigned' }
+  }
+  return null
+}
+
+export function mapShiprocketStatus(rawStatus: string): {
+  shipmentStatus: ShipmentStatus
+  orderStatus?: OrderStatus
+} {
+  return mapShiprocketStatusStrict(rawStatus) ?? { shipmentStatus: 'awb-assigned' }
+}
+
+function isOrderFullyPaidForCourier(order: {
+  paymentStatus?: string | null
+  paymentLedgerStatus?: string | null
+  outstandingBalance?: number | null
+  isPartialPaymentOrder?: boolean | null
+}): boolean {
+  if (order.paymentStatus !== 'paid') return false
+  if (order.isPartialPaymentOrder) {
+    return order.paymentLedgerStatus === 'PAID' || (order.outstandingBalance ?? 0) <= 0
+  }
+  return (order.outstandingBalance ?? 0) <= 0
 }
 
 export async function approveOrderForDispatch(orderNumber: string, ip?: string) {
@@ -105,9 +171,11 @@ export async function approveOrderForDispatch(orderNumber: string, ip?: string) 
   if (order.status === 'cancelled' || order.status === 'refunded') {
     throw new AppError(`Cannot approve dispatch for ${order.status} order.`, 409, 'INVALID_ORDER_STATE')
   }
-  if (order.paymentStatus !== 'paid') {
+  if (!isOrderFullyPaidForCourier(order)) {
     throw new AppError(
-      'Order payment must be captured before approving dispatch.',
+      order.paymentStatus === 'paid' && (order.outstandingBalance ?? 0) > 0
+        ? `Cannot dispatch to Shiprocket while ₹${order.outstandingBalance} balance is still unpaid. Collect the remaining balance in Admin first.`
+        : 'Order payment must be captured before approving dispatch.',
       409,
       'PAYMENT_REQUIRED',
     )
@@ -184,14 +252,24 @@ export async function createAndDispatchShiprocketShipment(params: {
       'DISPATCH_NOT_APPROVED',
     )
   }
-  if (order.paymentStatus !== 'paid') {
-    throw new AppError('Unpaid orders cannot be dispatched.', 409, 'ORDER_NOT_PAID')
-  }
-  if (order.status === 'cancelled' || order.status === 'refunded') {
-    throw new AppError(`Cannot dispatch a ${order.status} order.`, 409, 'INVALID_ORDER_STATE')
+  if (!isOrderFullyPaidForCourier(order)) {
+    throw new AppError(
+      order.paymentStatus === 'paid' && (order.outstandingBalance ?? 0) > 0
+        ? `Cannot create a Prepaid Shiprocket shipment while ₹${order.outstandingBalance} balance is unpaid.`
+        : 'Unpaid orders cannot be dispatched.',
+      409,
+      'ORDER_NOT_PAID',
+    )
   }
 
-  const slugs = order.items.map((i) => i.slug)
+  const addonSlugs = order.items.flatMap((i) =>
+    Array.isArray(i.hamperDetails?.addons)
+      ? i.hamperDetails.addons
+          .map((a) => a.slug)
+          .filter((s): s is string => typeof s === 'string' && Boolean(s))
+      : [],
+  )
+  const slugs = Array.from(new Set([...order.items.map((i) => i.slug), ...addonSlugs]))
   const productDocs = await ProductModel.find({ slug: { $in: slugs } })
     .select('slug sku weightGrams dimensionsCm')
     .lean()
@@ -208,6 +286,13 @@ export async function createAndDispatchShiprocketShipment(params: {
     maxL = Math.max(maxL, prod?.dimensionsCm?.length ?? 20)
     maxB = Math.max(maxB, prod?.dimensionsCm?.breadth ?? 20)
     sumH += (prod?.dimensionsCm?.height ?? 15) * Math.min(3, item.quantity)
+    if (Array.isArray(item.hamperDetails?.addons)) {
+      for (const addon of item.hamperDetails.addons) {
+        if (!addon.slug) continue
+        const addonProd = bySlug.get(addon.slug)
+        totalWeightGrams += (addonProd?.weightGrams ?? 150) * (addon.quantity || 1) * item.quantity
+      }
+    }
   }
   totalWeightGrams = Math.max(250, totalWeightGrams)
   const pickupLocation = params.pickupLocation?.trim() || DEFAULT_PICKUP_LOCATION
@@ -262,10 +347,26 @@ export async function createAndDispatchShiprocketShipment(params: {
 
   try {
     if (!shipmentDoc.shiprocketOrderId || !shipmentDoc.shipmentId) {
-      const cleanPhone = (order.customer?.phone || '7208912982').replace(/\D/g, '').slice(-10)
+      const cleanPhone = (order.customer?.phone || '').replace(/\D/g, '').slice(-10)
+      const city = order.customer?.city?.trim() || ''
+      const pincode = (order.customer?.pincode || '').trim()
+      if (!cleanPhone || cleanPhone.length < 10 || !city || !/^\d{6}$/.test(pincode)) {
+        throw new AppError(
+          'Customer phone, city, and valid 6-digit pincode are required before creating a Shiprocket shipment.',
+          400,
+          'INVALID_SHIPPING_ADDRESS',
+        )
+      }
       const fullName = (order.customer?.name || 'Bloom Blossom Customer').trim()
       const [firstName, ...restName] = fullName.split(/\s+/)
       const settings = await getLiveSiteSettings()
+      const customerEmail =
+        typeof (order.customer as { email?: string } | undefined)?.email === 'string' &&
+        (order.customer as { email?: string }).email!.includes('@')
+          ? (order.customer as { email?: string }).email!.trim()
+          : settings.contactEmail
+      const totalDiscount = Math.max(0, Number(order.discountAmount ?? 0))
+      const shippingCharges = Math.max(0, Number(order.shippingFee ?? 0))
 
       const created = await createShiprocketAdhocOrder({
         order_id: order.orderNumber,
@@ -276,12 +377,12 @@ export async function createAndDispatchShiprocketShipment(params: {
         billing_address: [order.customer?.address, order.customer?.landmark]
           .filter(Boolean)
           .join(', '),
-        billing_city: order.customer?.city || 'Thane',
-        billing_pincode: order.customer?.pincode || '400612',
+        billing_city: city,
+        billing_pincode: pincode,
         billing_state: order.customer?.state || 'Maharashtra',
         billing_country: 'India',
-        billing_email: settings.contactEmail,
-        billing_phone: cleanPhone || '7208912982',
+        billing_email: customerEmail,
+        billing_phone: cleanPhone,
         shipping_is_billing: true,
         order_items: order.items.map((item) => ({
           name: item.name.slice(0, 100),
@@ -290,7 +391,9 @@ export async function createAndDispatchShiprocketShipment(params: {
           selling_price: item.price,
         })),
         payment_method: 'Prepaid',
-        sub_total: order.totalAmount ?? order.subtotal,
+        sub_total: order.subtotal,
+        total_discount: totalDiscount,
+        shipping_charges: shippingCharges,
         length: maxL,
         breadth: maxB,
         height: Math.max(15, sumH),
@@ -395,8 +498,8 @@ export async function syncShipmentTracking(orderNumber: string): Promise<Shipmen
   const res = await trackShiprocketByAwb(shipmentDoc.awbCode)
   const track = res.tracking_data
   const current = track?.shipment_track?.[0]
-  const rawStatus = current?.current_status || shipmentDoc.status
-  const mapped = mapShiprocketStatus(rawStatus)
+  const rawStatus = current?.current_status || ''
+  const mapped = mapShiprocketStatusStrict(rawStatus)
 
   const events: ShipmentTrackingEvent[] = (track?.shipment_track_activities ?? []).map((a) => ({
     date: String(a.date || ''),
@@ -405,7 +508,7 @@ export async function syncShipmentTracking(orderNumber: string): Promise<Shipmen
     status: String(a.status || ''),
   }))
 
-  if (shipmentDoc.status !== 'delivered') {
+  if (mapped && canAdvanceShipmentStatus(shipmentDoc.status, mapped.shipmentStatus)) {
     shipmentDoc.status = mapped.shipmentStatus
   }
   shipmentDoc.set('trackingEvents', events)
@@ -413,19 +516,20 @@ export async function syncShipmentTracking(orderNumber: string): Promise<Shipmen
     shipmentDoc.trackingUrl = track.track_url.trim()
   }
   if (current?.courier_name) shipmentDoc.courierName = current.courier_name
+  if (current?.edd) shipmentDoc.etd = String(current.edd)
   shipmentDoc.lastSyncedAt = new Date()
   shipmentDoc.lastError = ''
   await shipmentDoc.save()
 
   const order = await OrderModel.findOne({ orderNumber })
   if (order) {
-    if (order.shipmentStatus !== 'delivered') {
+    if (mapped && canAdvanceShipmentStatus(order.shipmentStatus ?? 'not-created', mapped.shipmentStatus)) {
       order.shipmentStatus = mapped.shipmentStatus
     }
     if (shipmentDoc.trackingUrl) order.trackingUrl = shipmentDoc.trackingUrl
     const currentOrderStatus = (order.status ?? 'pending') as OrderStatus
     if (
-      mapped.orderStatus &&
+      mapped?.orderStatus &&
       order.paymentStatus === 'paid' &&
       canAdvanceOrderFromCarrier(currentOrderStatus, mapped.orderStatus)
     ) {
@@ -506,62 +610,86 @@ export async function processShiprocketWebhook(params: {
     }
   }
 
-  const shipment = await ShipmentModel.findOne(
-    awb ? { awbCode: awb } : { orderNumber: orderId },
-  )
-  if (!shipment) {
+  try {
+    const queryOr: Array<Record<string, string>> = []
+    if (awb.trim()) queryOr.push({ awbCode: awb.trim() })
+    if (orderId.trim()) queryOr.push({ orderNumber: orderId.trim() })
+    if (queryOr.length === 0) {
+      await WebhookEventModel.updateOne(
+        { provider: 'shiprocket', eventId },
+        { $set: { status: 'ignored', processedAt: new Date(), error: 'Missing awb and order_id' } },
+      )
+      return { duplicate: false, handled: false }
+    }
+
+    const shipment = await ShipmentModel.findOne({ $or: queryOr })
+    if (!shipment) {
+      await WebhookEventModel.updateOne(
+        { provider: 'shiprocket', eventId },
+        { $set: { status: 'ignored', processedAt: new Date(), error: 'Matching shipment not found' } },
+      )
+      return { duplicate: false, handled: false }
+    }
+
+    const mapped = mapShiprocketStatusStrict(currentStatus)
+    const scans = Array.isArray(payload.scans)
+      ? (payload.scans as Array<Record<string, unknown>>).map((s) => ({
+          date: String(s.date || ''),
+          activity: String(s.activity || s['sr-status-label'] || ''),
+          location: String(s.location || ''),
+          status: String(s['sr-status'] || s.status || ''),
+        }))
+      : undefined
+
+    if (mapped && canAdvanceShipmentStatus(shipment.status, mapped.shipmentStatus)) {
+      shipment.status = mapped.shipmentStatus
+    }
+    if (payload.etd) shipment.etd = String(payload.etd)
+    if (scans?.length) shipment.set('trackingEvents', scans)
+    shipment.lastSyncedAt = new Date()
+    await shipment.save()
+
+    const order = await OrderModel.findOne({ orderNumber: shipment.orderNumber })
+    if (order) {
+      if (mapped && canAdvanceShipmentStatus(order.shipmentStatus ?? 'not-created', mapped.shipmentStatus)) {
+        order.shipmentStatus = mapped.shipmentStatus
+      }
+      const currentOrderStatus = (order.status ?? 'pending') as OrderStatus
+      if (
+        mapped?.orderStatus &&
+        order.paymentStatus === 'paid' &&
+        canAdvanceOrderFromCarrier(currentOrderStatus, mapped.orderStatus)
+      ) {
+        order.status = mapped.orderStatus
+        order.statusHistory.push({
+          status: mapped.orderStatus,
+          note: `Shiprocket webhook: ${currentStatus}`,
+          updatedBy: 'shiprocket:webhook',
+          updatedAt: new Date(),
+        })
+      }
+      await order.save()
+    }
+
     await WebhookEventModel.updateOne(
       { provider: 'shiprocket', eventId },
-      { $set: { status: 'ignored', processedAt: new Date(), error: 'Matching shipment not found' } },
-    )
-    return { duplicate: false, handled: false }
+      { $set: { status: 'processed', processedAt: new Date(), error: '' } },
+    ).catch(() => null)
+
+    return { duplicate: false, handled: true, status: mapped?.shipmentStatus ?? shipment.status }
+  } catch (err) {
+    await WebhookEventModel.updateOne(
+      { provider: 'shiprocket', eventId },
+      {
+        $set: {
+          status: 'failed',
+          processedAt: new Date(),
+          error: err instanceof Error ? err.message.slice(0, 500) : 'Shiprocket webhook error',
+        },
+      },
+    ).catch(() => null)
+    throw err
   }
-
-  const mapped = mapShiprocketStatus(currentStatus)
-  const scans = Array.isArray(payload.scans)
-    ? (payload.scans as Array<Record<string, unknown>>).map((s) => ({
-        date: String(s.date || ''),
-        activity: String(s.activity || s['sr-status-label'] || ''),
-        location: String(s.location || ''),
-        status: String(s['sr-status'] || s.status || ''),
-      }))
-    : undefined
-
-  if (shipment.status !== 'delivered') {
-    shipment.status = mapped.shipmentStatus
-  }
-  if (scans?.length) shipment.set('trackingEvents', scans)
-  shipment.lastSyncedAt = new Date()
-  await shipment.save()
-
-  const order = await OrderModel.findOne({ orderNumber: shipment.orderNumber })
-  if (order) {
-    if (order.shipmentStatus !== 'delivered') {
-      order.shipmentStatus = mapped.shipmentStatus
-    }
-    const currentOrderStatus = (order.status ?? 'pending') as OrderStatus
-    if (
-      mapped.orderStatus &&
-      order.paymentStatus === 'paid' &&
-      canAdvanceOrderFromCarrier(currentOrderStatus, mapped.orderStatus)
-    ) {
-      order.status = mapped.orderStatus
-      order.statusHistory.push({
-        status: mapped.orderStatus,
-        note: `Shiprocket webhook: ${currentStatus}`,
-        updatedBy: 'shiprocket:webhook',
-        updatedAt: new Date(),
-      })
-    }
-    await order.save()
-  }
-
-  await WebhookEventModel.updateOne(
-    { provider: 'shiprocket', eventId },
-    { $set: { status: 'processed', processedAt: new Date(), error: '' } },
-  ).catch(() => null)
-
-  return { duplicate: false, handled: true, status: mapped.shipmentStatus }
 }
 
 export async function cancelOrderShipment(orderNumber: string, ip?: string) {
@@ -574,6 +702,13 @@ export async function cancelOrderShipment(orderNumber: string, ip?: string) {
   }
   if (shipment.status === 'delivered') {
     throw new AppError('Cannot cancel a shipment that is already delivered.', 409, 'SHIPMENT_DELIVERED')
+  }
+  if (shipment.status === 'cancelled') {
+    return toShipmentRecord(shipment.toObject() as unknown as Record<string, unknown>)
+  }
+  const existingOrder = await OrderModel.findOne({ orderNumber }).select('status').lean<{ status?: string } | null>()
+  if (existingOrder?.status === 'delivered') {
+    throw new AppError('Cannot cancel shipment for a delivered order.', 409, 'ORDER_DELIVERED')
   }
 
   if (shipment.shiprocketOrderId && isShiprocketEnabled()) {
@@ -626,6 +761,7 @@ export async function getCustomerOrderTracking(
     shipmentStatus: order.shipmentStatus ?? 'not-created',
     awbCode: shipment?.awbCode ?? order.awbCode,
     courierName: shipment?.courierName ?? order.courierName,
+    ...(shipment?.etd ? { etd: shipment.etd } : {}),
     trackingUrl: shipment?.trackingUrl ?? order.trackingUrl,
     trackingEvents: shipment?.trackingEvents ?? [],
     statusHistory: order.statusHistory ?? [],
@@ -640,7 +776,7 @@ const serviceabilityCache = new Map<
 >()
 
 export async function checkDeliveryServiceability(pincode: string, weightGrams = 500) {
-  const settings = await getSiteSettings()
+  const settings = await getLiveSiteSettings()
   const zone = detectShippingZone(pincode, settings)
 
   if (!isShiprocketEnabled()) {
@@ -669,16 +805,25 @@ export async function checkDeliveryServiceability(pincode: string, weightGrams =
   if (cached && cached.expiresAt > now) {
     live = cached.live
   } else {
-    live = await checkCourierServiceability({
-      pickupPincode: STUDIO_PICKUP_PINCODE,
-      deliveryPincode: pincode,
-      weightKg,
-    })
-    if (serviceabilityCache.size >= SERVICEABILITY_CACHE_MAX) {
-      const oldest = serviceabilityCache.keys().next().value
-      if (oldest) serviceabilityCache.delete(oldest)
+    try {
+      live = await checkCourierServiceability({
+        pickupPincode: STUDIO_PICKUP_PINCODE,
+        deliveryPincode: pincode,
+        weightKg,
+      })
+      if (serviceabilityCache.size >= SERVICEABILITY_CACHE_MAX) {
+        const oldest = serviceabilityCache.keys().next().value
+        if (oldest) serviceabilityCache.delete(oldest)
+      }
+      serviceabilityCache.set(cacheKey, { expiresAt: now + SERVICEABILITY_CACHE_TTL_MS, live })
+    } catch (err) {
+      if (zone === 'local-mumbai-thane') {
+        console.warn('[shipping] Shiprocket check failed for local pincode; degrading gracefully:', err instanceof Error ? err.message : err)
+        live = { serviceable: true, couriers: [] }
+      } else {
+        throw err
+      }
     }
-    serviceabilityCache.set(cacheKey, { expiresAt: now + SERVICEABILITY_CACHE_TTL_MS, live })
   }
 
   return {

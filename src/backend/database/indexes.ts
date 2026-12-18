@@ -381,16 +381,23 @@ export async function initializeDatabaseIndexes(): Promise<{ ensured: string[] }
   const failures: string[] = []
   for (const model of ALL_MODELS) {
     const existing = existingByModel.get(model.modelName)
-    const declared = model.schema?.indexes().length ?? 0
-    // `_id_` is always present, so subtract it before comparing.
-    const existingWithoutId = Math.max(0, (existing?.size ?? 0) - 1)
+    const declaredIndexes = (model.schema?.indexes() ?? []) as Array<
+      [Record<string, unknown>, { name?: string } | undefined]
+    >
+    const allDeclaredPresent =
+      declaredIndexes.length > 0 &&
+      declaredIndexes.every(([keys, opts]) => {
+        const name =
+          typeof opts?.name === 'string' && opts.name
+            ? opts.name
+            : Object.entries(keys)
+                .map(([k, v]) => `${k}_${String(v)}`)
+                .join('_')
+        return Boolean(existing?.has(name))
+      })
     // Nothing to do when every declared index is already present. A healthy
     // deployment then needs no index-creation privilege on each boot.
-    if (
-      declared > 0 &&
-      existingWithoutId >= declared &&
-      !modelsMissingCritical.has(model.modelName)
-    ) {
+    if (allDeclaredPresent && !modelsMissingCritical.has(model.modelName)) {
       continue
     }
 

@@ -233,7 +233,7 @@ export const razorpayVerifySchema = z.object({
 })
 
 export const refundRequestSchema = z.object({
-  amountInr: z.coerce.number().positive().optional(),
+  amountInr: z.coerce.number().int('Refund amount must be a whole rupee number').positive().optional(),
   reason: z.string().trim().max(240).optional().default('Admin issued refund'),
 })
 
@@ -437,17 +437,18 @@ export const adminUserCreateSchema = z.object({
 export const orderStatusSchema = z.enum(ORDER_STATUSES as [string, ...string[]])
 
 export const orderFulfillmentSchema = z.object({
-  paymentStatus: z.enum(['pending', 'paid', 'failed', 'refunded']).optional(),
-  courierName: z.string().trim().max(80).optional().default(''),
-  awbCode: z.string().trim().max(80).optional().default(''),
+  paymentStatus: z
+    .enum(['pending', 'paid', 'failed', 'partially-refunded', 'refunded'])
+    .optional(),
+  courierName: z.string().trim().max(80).optional(),
+  awbCode: z.string().trim().max(80).optional(),
   trackingUrl: z
     .string()
     .trim()
     .max(400)
     .refine((v) => !v || /^https?:\/\//i.test(v), 'Tracking URL must start with http:// or https://')
-    .optional()
-    .default(''),
-  substitutionNote: z.string().trim().max(300).optional().default(''),
+    .optional(),
+  substitutionNote: z.string().trim().max(300).optional(),
 })
 
 export const substitutionPreferenceSchema = z.enum(['confirm-whatsapp', 'artist-choice'])

@@ -544,20 +544,40 @@ export async function updateOrderStatusChecked(
         order.inventoryReserved = false
       }
     }
+    let couponToRelease: string | null = null
     if (nextStatus === 'cancelled' && order.couponCode && order.couponReserved) {
-      await releaseCouponUsage(order.couponCode).catch(() => null)
-      order.couponReserved = false
+      const couponClaim = await OrderModel.findOneAndUpdate(
+        { orderNumber, couponReserved: true },
+        { $set: { couponReserved: false } },
+        session ? { session } : undefined,
+      ).lean()
+      if (couponClaim) {
+        couponToRelease = order.couponCode
+        order.couponReserved = false
+      }
+    }
+
+    let cancelNote = note || `Status changed from ${current} to ${nextStatus}`
+    if (
+      nextStatus === 'cancelled' &&
+      (order.paymentStatus === 'paid' || (order.onlinePaidAmount ?? 0) > 0)
+    ) {
+      order.refundRequired = true
+      cancelNote = `${cancelNote} — paid order cancelled, manual refund review required`
     }
 
     order.status = nextStatus
     order.statusHistory.push({
       status: nextStatus,
-      note: note || `Status changed from ${current} to ${nextStatus}`,
+      note: cancelNote,
       updatedBy,
       updatedAt: new Date(),
     })
 
     await order.save(session ? { session } : undefined)
+    if (couponToRelease) {
+      await releaseCouponUsage(couponToRelease).catch(() => null)
+    }
     return toOrder(order.toObject() as unknown as RawOrderDoc)
   })
 }

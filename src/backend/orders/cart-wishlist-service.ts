@@ -82,6 +82,7 @@ export async function priceCartItems(params: {
       const raw = await ProductModel.find({
         slug: { $in: standardSlugs },
         active: { $ne: false },
+        status: { $nin: ['draft', 'archived'] },
       })
         .select('-__v -costPrice')
         .lean()

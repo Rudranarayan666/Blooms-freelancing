@@ -153,6 +153,8 @@ export type CreateShiprocketOrderPayload = {
   }>
   payment_method: 'Prepaid'
   sub_total: number
+  total_discount?: number
+  shipping_charges?: number
   length: number
   breadth: number
   height: number

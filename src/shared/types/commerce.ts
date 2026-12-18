@@ -92,7 +92,7 @@ export type PaymentStatusRecord =
 
 export type PaymentRecord = {
   orderNumber: string
-  uid: string
+  uid?: string | null
   provider: 'razorpay'
   razorpayOrderId: string
   razorpayPaymentId?: string
@@ -124,6 +124,7 @@ export type ShipmentRecord = {
   awbCode?: string
   courierCompanyId?: number
   courierName?: string
+  etd?: string
   labelUrl?: string
   manifestUrl?: string
   trackingUrl?: string

@@ -146,6 +146,7 @@ export const CouponSchema = new Schema(
   { timestamps: true },
 )
 CouponSchema.index({ active: 1, expiresAt: 1 })
+CouponSchema.index({ createdAt: -1 })
 
 /* ----------------------------- Review ------------------------------- */
 
@@ -171,4 +172,6 @@ export const ReviewSchema = new Schema(
   { timestamps: true },
 )
 ReviewSchema.index({ productSlug: 1, status: 1, createdAt: -1 })
+ReviewSchema.index({ status: 1, createdAt: -1 })
+ReviewSchema.index({ createdAt: -1 })
 ReviewSchema.index({ uid: 1, productSlug: 1 }, { unique: true })

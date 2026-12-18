@@ -429,11 +429,14 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       })
     }
     if (params.idempotencyKey && isDuplicateKeyError(error)) {
-      return resolveDuplicateIdempotentCheckout({
-        uid: params.uid,
-        idempotencyKey: params.idempotencyKey,
-        razorpayConfigured,
-      })
+      const keyPattern = (error as { keyPattern?: Record<string, unknown> } | null)?.keyPattern
+      if (!keyPattern || 'idempotencyKey' in keyPattern || 'customer.uid' in keyPattern) {
+        return resolveDuplicateIdempotentCheckout({
+          uid: params.uid,
+          idempotencyKey: params.idempotencyKey,
+          razorpayConfigured,
+        })
+      }
     }
     throw error
   }
@@ -465,12 +468,12 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
       },
     })
 
-    await Promise.all([
-      OrderModel.updateOne(
-        { orderNumber: createdOrder.orderNumber },
-        { $set: { razorpayOrderId: rzpOrder.id } },
-      ),
-      PaymentModel.create({
+    await OrderModel.updateOne(
+      { orderNumber: createdOrder.orderNumber },
+      { $set: { razorpayOrderId: rzpOrder.id } },
+    )
+    try {
+      await PaymentModel.create({
         orderNumber: createdOrder.orderNumber,
         uid: params.uid,
         provider: 'razorpay',
@@ -480,8 +483,14 @@ export async function createPrepaidOrderAndMaybeRazorpay(params: {
         currency: 'INR',
         status: 'created',
         rawPayload: rzpOrder,
-      }),
-    ])
+      })
+    } catch (payCreateErr) {
+      console.error(
+        `[payments] Razorpay order ${rzpOrder.id} created for #${createdOrder.orderNumber} but PaymentModel insert failed:`,
+        payCreateErr,
+      )
+      throw payCreateErr
+    }
 
     return {
       orderNumber: createdOrder.orderNumber,
@@ -652,6 +661,44 @@ async function markOrderPaidIdempotently(params: {
   }
 
   if (existing.paymentStatus === 'paid') {
+    if (
+      existing.razorpayPaymentId &&
+      existing.razorpayPaymentId !== params.razorpayPaymentId
+    ) {
+      const dupAmount = existing.onlineAdvanceExpected ?? existing.totalAmount ?? existing.subtotal ?? 0
+      await PaymentModel.findOneAndUpdate(
+        { razorpayOrderId: params.razorpayOrderId },
+        {
+          $setOnInsert: {
+            amount: dupAmount,
+            amountPaise: Math.round(dupAmount * 100),
+          },
+          $set: {
+            orderNumber: existing.orderNumber,
+            uid: existing.customer?.uid ?? null,
+            razorpayPaymentId: params.razorpayPaymentId,
+            method: params.method ?? '',
+            status: 'captured',
+            ...(params.rawPayload ? { rawPayload: params.rawPayload } : {}),
+          },
+        },
+        { upsert: true },
+      )
+      await OrderModel.updateOne(
+        { orderNumber: existing.orderNumber },
+        {
+          $set: { refundRequired: true },
+          $push: {
+            statusHistory: {
+              status: existing.status,
+              note: `DUPLICATE Razorpay capture (${params.razorpayPaymentId}) on superseded order ${params.razorpayOrderId} — manual refund required`,
+              updatedBy: params.actor,
+              updatedAt: new Date(),
+            },
+          },
+        },
+      )
+    }
     return {
       order: toOrder(existing.toObject() as unknown as Parameters<typeof toOrder>[0]),
       alreadyPaid: true,
@@ -669,7 +716,7 @@ async function markOrderPaidIdempotently(params: {
   const nextOutstanding = Math.max(0, orderTotalAmount - (paidOnline + existingOffline))
 
   let nextStatus: OrderStatus = previousStatus
-  if (!isPartialOrder && (previousStatus === 'pending' || previousStatus === 'sent-via-whatsapp')) {
+  if (previousStatus === 'pending' || previousStatus === 'sent-via-whatsapp') {
     nextStatus = 'confirmed'
   }
 
@@ -686,7 +733,7 @@ async function markOrderPaidIdempotently(params: {
     // before confirming; if it is gone, the payment must be refunded.
     try {
       recoveredItems = await reserveStockBatch(extractOrderStockItems(existing.items ?? []))
-      nextStatus = isPartialOrder ? 'pending' : 'confirmed'
+      nextStatus = 'confirmed'
       historyNote = `Late Razorpay capture (${params.razorpayPaymentId}) on ${previousStatus} order — stock re-reserved, order reopened`
     } catch (error) {
       if (!(error instanceof AppError)) throw error
@@ -760,17 +807,16 @@ async function markOrderPaidIdempotently(params: {
     }
   }
 
-  const paymentRecordAmount = updated.totalAmount ?? updated.subtotal ?? 0
   await PaymentModel.findOneAndUpdate(
     { razorpayOrderId: params.razorpayOrderId },
     {
       $setOnInsert: {
-        amount: paymentRecordAmount,
-        amountPaise: Math.round(paymentRecordAmount * 100),
+        amount: paidOnline,
+        amountPaise: Math.round(paidOnline * 100),
       },
       $set: {
         orderNumber: updated.orderNumber,
-        uid: updated.customer?.uid ?? '',
+        uid: updated.customer?.uid ?? null,
         razorpayPaymentId: params.razorpayPaymentId,
         method: params.method ?? '',
         status: 'captured',
@@ -780,14 +826,19 @@ async function markOrderPaidIdempotently(params: {
     { upsert: true },
   )
 
-  if (updated.couponCode && !updated.couponReserved) {
-    await incrementCouponUsage(updated.couponCode).catch((err) => {
-      console.warn('[payments] coupon usage increment warning:', err)
-    })
-    await OrderModel.updateOne(
-      { orderNumber: updated.orderNumber },
-      { $set: { couponReserved: true } },
-    ).catch(() => null)
+  if (updated.couponCode && !updated.couponReserved && !refundRequired) {
+    const incOk = await incrementCouponUsage(updated.couponCode)
+      .then(() => true)
+      .catch((err) => {
+        console.warn('[payments] coupon usage increment warning:', err)
+        return false
+      })
+    if (incOk) {
+      await OrderModel.updateOne(
+        { orderNumber: updated.orderNumber },
+        { $set: { couponReserved: true } },
+      ).catch(() => null)
+    }
   }
 
   if (updated.customer?.uid) {
@@ -1025,7 +1076,7 @@ export async function processRazorpayWebhook(params: {
 
       if (rzpOrderId) {
         await PaymentModel.updateOne(
-          { razorpayOrderId: rzpOrderId, status: { $ne: 'captured' } },
+          { razorpayOrderId: rzpOrderId, status: { $nin: ['captured', 'refunded', 'partially-refunded'] } },
           {
             $set: {
               ...(rzpPaymentId ? { razorpayPaymentId: rzpPaymentId } : {}),
@@ -1072,9 +1123,17 @@ export async function processRazorpayWebhook(params: {
 
           const orderDoc = await OrderModel.findOne({ orderNumber: updatedPay.orderNumber })
           if (orderDoc) {
-            orderDoc.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
+            const setFields: Record<string, unknown> = {
+              paymentStatus: isFull ? 'refunded' : 'partially-refunded',
+            }
             if (isFull) {
-              orderDoc.refundRequired = false
+              setFields.refundRequired = false
+              setFields.status = 'refunded'
+              setFields.onlinePaidAmount = Math.max(0, (orderDoc.onlinePaidAmount ?? 0) - refundInr)
+              if ((orderDoc.offlineCollectedAmount ?? 0) === 0) {
+                setFields.paymentLedgerStatus = 'REFUNDED'
+                setFields.outstandingBalance = 0
+              }
               const invClaim = await OrderModel.findOneAndUpdate(
                 { orderNumber: orderDoc.orderNumber, inventoryReserved: true, status: { $ne: 'delivered' } },
                 { $set: { inventoryReserved: false } },
@@ -1086,17 +1145,35 @@ export async function processRazorpayWebhook(params: {
                   ? orderDoc.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
                   : extractOrderStockItems(orderDoc.items)
                 await releaseStockBatch(releaseItems, undefined, hasExact)
-                orderDoc.inventoryReserved = false
               }
-              orderDoc.status = 'refunded'
+              if (orderDoc.couponCode) {
+                const couponClaim = await OrderModel.findOneAndUpdate(
+                  { orderNumber: orderDoc.orderNumber, couponReserved: true },
+                  { $set: { couponReserved: false } },
+                ).lean()
+                if (couponClaim) {
+                  await releaseCouponUsage(orderDoc.couponCode).catch(() => null)
+                }
+              }
             }
-            orderDoc.statusHistory.push({
-              status: orderDoc.status,
-              note: `Razorpay webhook refund ${refundId} (₹${refundInr})`,
-              updatedBy: 'razorpay:webhook',
-              updatedAt: new Date(),
-            })
-            await orderDoc.save()
+            const offlineNote =
+              isFull && (orderDoc.offlineCollectedAmount ?? 0) > 0
+                ? ` — manual refund required for ₹${orderDoc.offlineCollectedAmount} offline collection`
+                : ''
+            await OrderModel.updateOne(
+              { orderNumber: orderDoc.orderNumber },
+              {
+                $set: setFields,
+                $push: {
+                  statusHistory: {
+                    status: isFull ? 'refunded' : orderDoc.status,
+                    note: `Razorpay webhook refund ${refundId} (₹${refundInr})${offlineNote}`,
+                    updatedBy: 'razorpay:webhook',
+                    updatedAt: new Date(),
+                  },
+                },
+              },
+            )
           }
         }
       }
@@ -1201,7 +1278,10 @@ export async function issueOrderRefund(params: {
     let refundRes: RazorpayRefundResponse | null = null
     if (existingAttempt?.id) {
       const listed = await fetchRazorpayPaymentRefunds(order.razorpayPaymentId)
-      refundRes = listed.items.find((r) => r.notes?.refundAttemptId === attemptId) ?? null
+      refundRes =
+        listed.items.find(
+          (r) => r.notes?.refundAttemptId === attemptId && r.status !== 'failed',
+        ) ?? null
     }
 
     if (refundRes) {
@@ -1245,11 +1325,19 @@ export async function issueOrderRefund(params: {
       },
     )
 
-    const currentOrder = await OrderModel.findOne({ orderNumber: order.orderNumber })
+    const currentOrder = await OrderModel.findOne({ orderNumber: order.orderNumber }).lean()
     if (currentOrder) {
-      currentOrder.paymentStatus = isFull ? 'refunded' : 'partially-refunded'
+      const setFields: Record<string, unknown> = {
+        paymentStatus: isFull ? 'refunded' : 'partially-refunded',
+      }
       if (isFull) {
-        currentOrder.refundRequired = false
+        setFields.refundRequired = false
+        setFields.status = 'refunded'
+        setFields.onlinePaidAmount = Math.max(0, (currentOrder.onlinePaidAmount ?? 0) - refundInr)
+        if ((currentOrder.offlineCollectedAmount ?? 0) === 0) {
+          setFields.paymentLedgerStatus = 'REFUNDED'
+          setFields.outstandingBalance = 0
+        }
         const invClaim = await OrderModel.findOneAndUpdate(
           { orderNumber: currentOrder.orderNumber, inventoryReserved: true, status: { $ne: 'delivered' } },
           { $set: { inventoryReserved: false } },
@@ -1261,17 +1349,35 @@ export async function issueOrderRefund(params: {
             ? currentOrder.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
             : extractOrderStockItems(currentOrder.items)
           await releaseStockBatch(releaseItems, undefined, hasExact)
-          currentOrder.inventoryReserved = false
         }
-        currentOrder.status = 'refunded'
+        if (currentOrder.couponCode) {
+          const couponClaim = await OrderModel.findOneAndUpdate(
+            { orderNumber: currentOrder.orderNumber, couponReserved: true },
+            { $set: { couponReserved: false } },
+          ).lean()
+          if (couponClaim) {
+            await releaseCouponUsage(currentOrder.couponCode).catch(() => null)
+          }
+        }
       }
-      currentOrder.statusHistory.push({
-        status: currentOrder.status,
-        note: `Refund ₹${refundInr} issued (${refundRes.id}): ${parsedInput.data.reason || 'Admin refund'}`,
-        updatedBy: 'admin',
-        updatedAt: new Date(),
-      })
-      await currentOrder.save()
+      const offlineNote =
+        isFull && (currentOrder.offlineCollectedAmount ?? 0) > 0
+          ? ` — manual refund required for ₹${currentOrder.offlineCollectedAmount} offline collection`
+          : ''
+      await OrderModel.updateOne(
+        { orderNumber: currentOrder.orderNumber },
+        {
+          $set: setFields,
+          $push: {
+            statusHistory: {
+              status: isFull ? 'refunded' : currentOrder.status,
+              note: `Refund ₹${refundInr} issued (${refundRes.id}): ${parsedInput.data.reason || 'Admin refund'}${offlineNote}`,
+              updatedBy: 'admin',
+              updatedAt: new Date(),
+            },
+          },
+        },
+      )
     }
 
     refundRecorded = true
@@ -1349,7 +1455,7 @@ async function expireUnpaidOrder(orderId: string): Promise<'cancelled' | 'skippe
     }
   }
 
-  const cancelled = await OrderModel.findOneAndUpdate(
+  const beforeCancel = await OrderModel.findOneAndUpdate(
     { _id: orderId, status: 'pending', paymentStatus: { $ne: 'paid' } },
     {
       $set: { status: 'cancelled', paymentStatus: 'failed', couponReserved: false },
@@ -1363,10 +1469,10 @@ async function expireUnpaidOrder(orderId: string): Promise<'cancelled' | 'skippe
         },
       },
     },
-    { returnDocument: 'after' },
+    { returnDocument: 'before' },
   )
 
-  if (!cancelled) {
+  if (!beforeCancel) {
     // Another worker cancelled it, or a payment landed after the release.
     const current = await OrderModel.findById(orderId).select('status paymentStatus').lean()
     if (current?.paymentStatus === 'paid' && inventoryOwner && releasedItems.length > 0) {
@@ -1381,13 +1487,27 @@ async function expireUnpaidOrder(orderId: string): Promise<'cancelled' | 'skippe
           `[reconcile] could not re-reserve stock for paid order ${orderId}:`,
           error,
         )
+        await OrderModel.updateOne(
+          { _id: orderId },
+          {
+            $set: { refundRequired: true },
+            $push: {
+              statusHistory: {
+                status: current.status,
+                note: 'Stock could not be re-reserved after late payment — manual refund review required',
+                updatedBy: 'system:reconcile',
+                updatedAt: new Date(),
+              },
+            },
+          },
+        ).catch(() => null)
       }
     }
     return 'skipped'
   }
 
-  if (cancelled.couponCode && (cancelled.couponReserved || cancelled.paymentMethod !== 'razorpay')) {
-    await releaseCouponUsage(cancelled.couponCode).catch((error) => {
+  if (beforeCancel.couponCode && beforeCancel.couponReserved) {
+    await releaseCouponUsage(beforeCancel.couponCode).catch((error) => {
       console.warn('[reconcile] coupon usage release warning:', error)
     })
   }
@@ -1450,32 +1570,50 @@ export async function reconcileExpiredOrders() {
     ).lean()
     if (!claimed) continue
 
-    if (order.paymentMethod === 'razorpay' && order.razorpayOrderId && isRazorpayEnabled()) {
+    if (order.paymentMethod === 'razorpay' && isRazorpayEnabled()) {
       try {
-        const res = await fetchRazorpayOrderPayments(order.razorpayOrderId)
+        const paymentDocs = await PaymentModel.find({
+          orderNumber: order.orderNumber,
+          provider: 'razorpay',
+        })
+          .select('razorpayOrderId')
+          .lean<Array<{ razorpayOrderId?: string }>>()
+        const rzpOrderIds = Array.from(
+          new Set(
+            [order.razorpayOrderId, ...paymentDocs.map((p) => p.razorpayOrderId)].filter(
+              (id): id is string => Boolean(id),
+            ),
+          ),
+        )
         const expectedPaise = Math.round(
           (order.onlineAdvanceExpected ?? order.totalAmount ?? order.subtotal) * 100,
         )
-        const matching = res.items.filter(
-          (p) =>
-            p.amount === expectedPaise &&
-            (!p.currency || p.currency.toUpperCase() === 'INR'),
-        )
-        const captured = matching.find((p) => p.status === 'captured')
-        const authorized = captured ? null : matching.find((p) => p.status === 'authorized')
-
-        let paidPayment = captured
-        if (!paidPayment && authorized) {
-          paidPayment = await ensureRazorpayPaymentCaptured(authorized)
+        let capturedMatch: { rzpOrderId: string; payment: Awaited<ReturnType<typeof fetchRazorpayOrderPayments>>['items'][number] } | null = null
+        for (const rzpOrderId of rzpOrderIds) {
+          const res = await fetchRazorpayOrderPayments(rzpOrderId)
+          const matching = res.items.filter(
+            (p) =>
+              p.amount === expectedPaise &&
+              (!p.currency || p.currency.toUpperCase() === 'INR'),
+          )
+          const captured = matching.find((p) => p.status === 'captured')
+          const authorized = captured ? null : matching.find((p) => p.status === 'authorized')
+          let paidPayment = captured
+          if (!paidPayment && authorized) {
+            paidPayment = await ensureRazorpayPaymentCaptured(authorized)
+          }
+          if (paidPayment && paidPayment.status === 'captured') {
+            capturedMatch = { rzpOrderId, payment: paidPayment }
+            break
+          }
         }
-
-        if (paidPayment && paidPayment.status === 'captured') {
+        if (capturedMatch) {
           await markOrderPaidIdempotently({
             orderNumber: order.orderNumber,
-            razorpayOrderId: order.razorpayOrderId,
-            razorpayPaymentId: paidPayment.id,
-            method: paidPayment.method,
-            rawPayload: paidPayment,
+            razorpayOrderId: capturedMatch.rzpOrderId,
+            razorpayPaymentId: capturedMatch.payment.id,
+            method: capturedMatch.payment.method,
+            rawPayload: capturedMatch.payment,
             actor: 'system:reconcile',
           })
           reconciledPaid += 1

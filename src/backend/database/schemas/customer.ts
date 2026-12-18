@@ -154,6 +154,7 @@ export const NewsletterSubscriberSchema = new Schema(
   },
   { timestamps: true },
 )
+NewsletterSubscriberSchema.index({ createdAt: -1 })
 
 /* ------------------------ Contact Inquiry --------------------------- */
 

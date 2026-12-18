@@ -81,7 +81,7 @@ export async function reserveStockBatch(
 
   const slugs = items.map((i) => i.slug)
   const docs = await ProductModel.find(
-    { slug: { $in: slugs }, active: { $ne: false } },
+    { slug: { $in: slugs }, active: { $ne: false }, status: { $nin: ['draft', 'archived'] } },
     null,
     session ? { session } : undefined,
   )
@@ -113,6 +113,7 @@ export async function reserveStockBatch(
         {
           slug: item.slug,
           active: { $ne: false },
+          status: { $nin: ['draft', 'archived'] },
           inStock: { $ne: false },
           stockQuantity: { $gte: item.quantity },
         },
@@ -142,7 +143,7 @@ export async function reserveStockBatch(
     return decremented
   } catch (err) {
     if (!session && decremented.length > 0) {
-      await releaseStockBatch(decremented).catch((rollbackErr) => {
+      await releaseStockBatch(decremented, undefined, true).catch((rollbackErr) => {
         console.error('[inventory] rollback compensation error:', rollbackErr)
       })
     }
@@ -173,9 +174,14 @@ export async function releaseStockBatch(
         exactReserved
           ? { slug: item.slug, trackInventory: { $ne: true } }
           : { slug: item.slug, trackInventory: { $ne: true }, stockQuantity: { $gt: 0 } },
-        {
-          $inc: { stockQuantity: item.quantity },
-        },
+        exactReserved
+          ? {
+              $inc: { stockQuantity: item.quantity },
+              $set: { inStock: true },
+            }
+          : {
+              $inc: { stockQuantity: item.quantity },
+            },
         session ? { session } : undefined,
       )
     }

@@ -29,11 +29,17 @@ export async function getApprovedReviewsForProduct(productSlug: string) {
   }
   return cachedFetch(`reviews:${productSlug}`, 120, ['products', `reviews:${productSlug}`], async () => {
     await connectToDatabase()
-    const docs = await ReviewModel.find({ productSlug, status: 'approved' })
-      .select('-__v -uid')
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean()
+    const [docs, agg] = await Promise.all([
+      ReviewModel.find({ productSlug, status: 'approved' })
+        .select('-__v -uid')
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      ReviewModel.aggregate<{ avg: number; count: number }>([
+        { $match: { productSlug, status: 'approved' } },
+        { $group: { _id: '$productSlug', avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+      ]),
+    ])
 
     const reviews: ReviewRecord[] = docs.map((d) => ({
       id: String(d._id),
@@ -48,10 +54,11 @@ export async function getApprovedReviewsForProduct(productSlug: string) {
       createdAt: (d.createdAt ? new Date(d.createdAt) : new Date()).toISOString(),
     }))
 
-    const count = reviews.length
-    const average =
-      count > 0
-        ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / count).toFixed(2))
+    const count = agg[0]?.count ?? reviews.length
+    const average = agg[0]?.avg
+      ? Number(agg[0].avg.toFixed(2))
+      : reviews.length > 0
+        ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length).toFixed(2))
         : 0
 
     return { reviews, average, count }
@@ -85,8 +92,8 @@ export async function submitProductReview(params: {
   requireDb()
   await connectToDatabase()
 
-  const customerDoc = await UserModel.findOne({ uid: params.uid }).select('isBlocked').lean()
-  if (customerDoc?.isBlocked) {
+  const customerDoc = await UserModel.findOne({ uid: params.uid }).select('isBlocked status').lean()
+  if (customerDoc?.isBlocked || customerDoc?.status === 'blocked' || customerDoc?.status === 'deleted') {
     throw new AppError('Your account has been restricted from submitting reviews.', 403, 'ACCOUNT_BLOCKED')
   }
 

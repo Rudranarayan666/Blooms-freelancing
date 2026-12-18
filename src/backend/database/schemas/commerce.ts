@@ -157,6 +157,7 @@ export const OrderSchema = new Schema(
     substitutionRecord: {
       requested: { type: Boolean, default: false },
       note: { type: String, default: '' },
+    customerNote: { type: String, default: '' },
       customerApproved: { type: Boolean },
       updatedAt: { type: Date },
     },
@@ -168,7 +169,7 @@ export const OrderSchema = new Schema(
       enum: SHIPMENT_STATUSES,
       default: 'not-created',
     },
-    awbCode: { type: String, default: '' },
+    awbCode: { type: String, default: '', index: true },
     courierName: { type: String, default: '' },
     trackingUrl: { type: String, default: '' },
     statusHistory: { type: [StatusHistorySchema], default: [] },
@@ -204,7 +205,7 @@ OrderSchema.index({ status: 1, paymentStatus: 1, expiresAt: 1 })
 export const PaymentSchema = new Schema(
   {
     orderNumber: { type: String, required: true, index: true },
-    uid: { type: String, required: true, index: true },
+    uid: { type: String, default: null, index: true },
     provider: { type: String, enum: ['razorpay'], default: 'razorpay' },
     razorpayOrderId: { type: String, required: true, unique: true },
     razorpayPaymentId: { type: String, sparse: true, unique: true },
@@ -279,6 +280,7 @@ export const ShipmentSchema = new Schema(
     awbCode: { type: String, sparse: true, index: true },
     courierCompanyId: { type: Number },
     courierName: { type: String, default: '' },
+    etd: { type: String, default: '' },
     labelUrl: { type: String, default: '' },
     manifestUrl: { type: String, default: '' },
     trackingUrl: { type: String, default: '' },

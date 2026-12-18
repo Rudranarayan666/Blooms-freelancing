@@ -83,7 +83,6 @@ export const AdminAuditLogSchema = new Schema(
   },
   { timestamps: true },
 )
-AdminAuditLogSchema.index({ createdAt: -1 })
 AdminAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 })
 
 /* --------------------------- Rate Limit ----------------------------- */
@@ -268,5 +267,4 @@ export const AuthAuditLogSchema = new Schema(
   },
   { timestamps: true },
 )
-AuthAuditLogSchema.index({ createdAt: -1 })
 AuthAuditLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 180 })

@@ -115,7 +115,7 @@ export function detectShippingZone(
 export function isLocalFreshProduct(product: Pick<Product, 'shippingType' | 'categories'>): boolean {
   if (product.shippingType === 'local-fresh') return true
   if (product.shippingType === 'pan-india') return false
-  return product.categories.some((c) => ['real', 'single-rose', 'cake'].includes(c))
+  return product.categories.includes('real')
 }
 
 export function validateDeliveryCompatibility(
@@ -140,10 +140,17 @@ export function calculateShippingFee(
   settings: SiteSettings,
 ): number {
   const safeSubtotal = Math.max(0, subtotalAfterDiscount)
+  if (safeSubtotal <= 0) return 0
   if (zone === 'local-mumbai-thane') {
-    return safeSubtotal >= settings.freeShippingThresholdLocal ? 0 : settings.localShippingFee
+    return settings.freeShippingThresholdLocal > 0 &&
+      safeSubtotal >= settings.freeShippingThresholdLocal
+      ? 0
+      : settings.localShippingFee
   }
-  return safeSubtotal >= settings.freeShippingThresholdPanIndia ? 0 : settings.panIndiaShippingFee
+  return settings.freeShippingThresholdPanIndia > 0 &&
+    safeSubtotal >= settings.freeShippingThresholdPanIndia
+    ? 0
+    : settings.panIndiaShippingFee
 }
 
 export type CouponEvaluation = {
@@ -209,7 +216,7 @@ export async function evaluateCouponForCustomer(params: {
         },
         {
           status: 'pending',
-          paymentStatus: 'pending',
+          paymentStatus: { $in: ['pending', 'failed'] },
           expiresAt: { $gt: now },
         },
       ],
