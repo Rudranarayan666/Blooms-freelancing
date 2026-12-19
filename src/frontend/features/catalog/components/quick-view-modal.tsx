@@ -24,12 +24,21 @@ export function QuickViewModal({
   const [added, setAdded] = useState(false)
 
   useEffect(() => {
+    const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
+      else if (gallery.length > 1 && e.key === 'ArrowLeft') {
+        setImgIdx((i) => (i - 1 + gallery.length) % gallery.length)
+      } else if (gallery.length > 1 && e.key === 'ArrowRight') {
+        setImgIdx((i) => (i + 1) % gallery.length)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      prevFocus?.focus()
+    }
+  }, [onClose, gallery.length])
 
   const { hasDiscount, percent, savings } = getDiscountInfo(product.price, product.originalPrice)
   const isOutOfStock = product.inStock === false

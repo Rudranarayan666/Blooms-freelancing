@@ -123,6 +123,7 @@ export function AccountClient({
   })
   const [confirmDeleteData, setConfirmDeleteData] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
+  const [unsubscribing, setUnsubscribing] = useState(false)
   const [trackingByOrder, setTrackingByOrder] = useState<
     Record<
       string,
@@ -462,6 +463,36 @@ export function AccountClient({
       toast.error('Could not sign out all devices right now. Please try again.')
     } finally {
       setSigningOutAll(false)
+    }
+  }
+
+  async function handleUnsubscribeUpdates() {
+    if (!session) return
+    const contacts = [session.phone, session.email].filter((c): c is string => Boolean(c && c.trim()))
+    if (contacts.length === 0) {
+      toast.error('No phone number or email linked to your account.')
+      return
+    }
+    setUnsubscribing(true)
+    try {
+      const results = await Promise.all(
+        contacts.map((contact) =>
+          apiFetch('/api/newsletter', {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contact }),
+          }),
+        ),
+      )
+      if (results.some((r) => !r.ok)) {
+        toast.error('Could not update preferences right now. Please try again.')
+        return
+      }
+      toast.success('Unsubscribed from promotional email and WhatsApp updates.')
+    } catch {
+      toast.error('Could not update preferences right now. Please try again.')
+    } finally {
+      setUnsubscribing(false)
     }
   }
 
@@ -1225,6 +1256,19 @@ export function AccountClient({
             >
               {deletingAccount ? 'Deleting Account Data...' : 'Delete My Account & Data'}
             </button>
+            <div className="mt-4 border-t border-border/70 pt-3.5">
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                No longer want festive drop or newsletter updates?
+              </p>
+              <button
+                type="button"
+                disabled={unsubscribing}
+                onClick={() => void handleUnsubscribeUpdates()}
+                className="mt-2 flex h-9 w-full items-center justify-center rounded-full border border-border px-4 text-xs font-medium text-foreground transition-colors hover:border-foreground disabled:opacity-50"
+              >
+                {unsubscribing ? 'Updating...' : 'Unsubscribe from Updates'}
+              </button>
+            </div>
           </div>
         </aside>
       </div>

@@ -55,6 +55,15 @@ export function CookieConsentManager() {
     return () => window.removeEventListener(OPEN_EVENT, handleOpen)
   }, [])
 
+  useEffect(() => {
+    if (!forceOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setForceOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [forceOpen])
+
   function choose(value: 'accepted' | 'essential') {
     setForceOpen(false)
     try {

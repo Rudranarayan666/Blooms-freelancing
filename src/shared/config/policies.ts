@@ -6,7 +6,7 @@ export type Policy = {
   sections: { heading?: string; body: string[] }[]
 }
 
-const LAST_UPDATED = 'January 2026'
+const LAST_UPDATED = 'December 2026'
 
 export const policies: Policy[] = [
   {
@@ -35,9 +35,11 @@ export const policies: Policy[] = [
         ],
       },
       {
-        heading: 'Use of the Website',
+        heading: 'Use of the Website & Age Eligibility',
         body: [
+          'You must be at least 18 years old (or using this site under the supervision of a parent or legal guardian) to place orders or create an account on Bloom Blossom.',
           'You agree not to misuse this website, probe backend APIs, automate bulk requests, or scrape content and images. All product photography, text, and branding remain the property of Bloom Blossom and may not be reproduced without permission.',
+          'Typography is rendered with Assistant (Google Fonts, SIL Open Font License 1.1) and interface icons use Lucide (ISC License).',
         ],
       },
       {
@@ -175,7 +177,13 @@ export const policies: Policy[] = [
       {
         heading: 'Your Right to Access, Consent Withdrawal & Erasure',
         body: [
-          'By signing in or placing an order, you consent to processing the personal details necessary to fulfill your delivery. You can view, update, withdraw consent, or permanently delete your account profile, saved delivery addresses, and personal identifiers at any time from My Account (/account). Mandatory tax or financial invoice records are retained only as required under applicable Indian law.',
+          'By signing in or placing an order, you consent to processing the personal details necessary to fulfill your delivery. You can view, update, withdraw promotional consent (unsubscribe from seasonal updates), or permanently delete your account profile, saved delivery addresses, and personal identifiers at any time from My Account (/account). Mandatory tax or financial invoice records are retained only as required under applicable Indian law.',
+        ],
+      },
+      {
+        heading: "Children's Privacy (Under 18 — DPDP Act, 2023)",
+        body: [
+          'Bloom Blossom does not knowingly collect personal data from anyone under 18 years of age without verifiable parental or legal guardian consent. If you believe a minor has submitted personal information without consent, please contact our Grievance Officer below for prompt deletion.',
         ],
       },
       {

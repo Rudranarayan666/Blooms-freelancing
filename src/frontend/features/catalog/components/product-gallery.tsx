@@ -16,10 +16,15 @@ export function ProductGallery({ images, name }: { images: string[]; name: strin
     if (!zoomed) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setZoomed(false)
+      else if (gallery.length > 1 && e.key === 'ArrowLeft') {
+        setActive((a) => (a - 1 + gallery.length) % gallery.length)
+      } else if (gallery.length > 1 && e.key === 'ArrowRight') {
+        setActive((a) => (a + 1) % gallery.length)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [zoomed])
+  }, [zoomed, gallery.length])
 
   function prev() {
     setActive((a) => (a - 1 + gallery.length) % gallery.length)
