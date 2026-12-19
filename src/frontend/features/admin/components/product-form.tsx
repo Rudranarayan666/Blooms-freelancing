@@ -214,7 +214,9 @@ export function ProductForm({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="price">Current Price (₹)</Label>
+              <Label htmlFor="price">
+                Current Price (₹){!canManageCost ? ' (Owner/Admin only)' : ''}
+              </Label>
               <Input
                 id="price"
                 name="price"
@@ -222,11 +224,15 @@ export function ProductForm({
                 min={1}
                 defaultValue={product?.price}
                 onChange={(e) => setPricePreview(e.target.value)}
+                readOnly={!canManageCost && Boolean(product)}
+                className={!canManageCost && product ? 'bg-muted/60 text-muted-foreground' : undefined}
                 required
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="originalPrice">Original MRP (₹)</Label>
+              <Label htmlFor="originalPrice">
+                Original MRP (₹){!canManageCost ? ' (Owner/Admin only)' : ''}
+              </Label>
               <Input
                 id="originalPrice"
                 name="originalPrice"
@@ -234,13 +240,15 @@ export function ProductForm({
                 min={0}
                 defaultValue={product?.originalPrice ?? ''}
                 onChange={(e) => setMrpPreview(e.target.value)}
+                readOnly={!canManageCost && Boolean(product)}
+                className={!canManageCost && product ? 'bg-muted/60 text-muted-foreground' : undefined}
                 placeholder="Blank removes discount"
               />
             </div>
           </div>
 
-          {canManageCost && (
-            <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-2 gap-4">
+            {canManageCost && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="costPrice">Internal Cost Price (₹ — Owner/Admin Only)</Label>
                 <Input
@@ -253,17 +261,17 @@ export function ProductForm({
                   placeholder="Never exposed to storefront"
                 />
               </div>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="displayOrder">Homepage Display Order</Label>
-                <Input
-                  id="displayOrder"
-                  name="displayOrder"
-                  type="number"
-                  defaultValue={product?.displayOrder ?? 0}
-                />
-              </div>
+            )}
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="displayOrder">Homepage Display Order</Label>
+              <Input
+                id="displayOrder"
+                name="displayOrder"
+                type="number"
+                defaultValue={product?.displayOrder ?? 0}
+              />
             </div>
-          )}
+          </div>
 
           {discountPreview.hasDiscount && (
             <p className="rounded-md bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800">
@@ -364,7 +372,10 @@ export function ProductForm({
                 accept="image/jpeg, image/png, image/webp"
                 multiple
                 className="hidden"
-                onChange={(e) => handleFiles(e.target.files)}
+                onChange={(e) => {
+                  void handleFiles(e.target.files)
+                  e.target.value = ''
+                }}
               />
             </div>
             <div className="flex gap-2">
@@ -570,11 +581,14 @@ export function ProductForm({
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="minAdvancePercent">Allow Partial Payment for This Product — Minimum Advance %</Label>
+              <Label htmlFor="partial-pay-toggle">
+                Allow Partial Payment{!canManageCost ? ' (Owner/Admin only)' : ''} — Min Advance %
+              </Label>
               <div className="flex items-center gap-2">
                 <Switch
                   id="partial-pay-toggle"
                   checked={partialPaymentEnabled}
+                  disabled={!canManageCost}
                   onCheckedChange={setPartialPaymentEnabled}
                 />
                 <Input
@@ -584,7 +598,8 @@ export function ProductForm({
                   min={10}
                   max={100}
                   defaultValue={product?.minAdvancePercent ?? 50}
-                  disabled={!partialPaymentEnabled}
+                  readOnly={!partialPaymentEnabled || !canManageCost}
+                  className={!partialPaymentEnabled || !canManageCost ? 'bg-muted/60 text-muted-foreground' : undefined}
                 />
               </div>
             </div>

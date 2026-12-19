@@ -82,12 +82,16 @@ export function OrdersAdminClient({
   const [pending, startTransition] = useTransition()
 
   const metrics = useMemo(() => {
-    const paid = orders.filter((o) => o.paymentStatus === 'paid')
+    const paid = orders.filter(
+      (o) =>
+        (o.paymentStatus === 'paid' || o.paymentStatus === 'partially-refunded') &&
+        o.status !== 'refunded',
+    )
     const needsAction = orders.filter(
       (o) => o.status === 'pending' || o.status === 'confirmed' || o.status === 'preparing',
     )
     const revenue = paid.reduce((sum, o) => {
-      if (o.isPartialPaymentOrder) {
+      if (o.isPartialPaymentOrder || o.paymentStatus === 'partially-refunded') {
         return sum + (o.onlinePaidAmount ?? 0) + (o.offlineCollectedAmount ?? 0)
       }
       return sum + (o.totalAmount ?? o.subtotal)
@@ -177,8 +181,13 @@ export function OrdersAdminClient({
       'Pincode',
       'Items',
       'Subtotal (INR)',
+      'Coupon Code',
+      'Discount (INR)',
       'Delivery (INR)',
+      'Partial Payment Fee (INR)',
       'Total (INR)',
+      'Paid (INR)',
+      'Balance Due (INR)',
       'Payment Method',
       'Payment Status',
       'Order Status',
@@ -196,8 +205,13 @@ export function OrdersAdminClient({
       escapeCsvCell(o.customer.pincode),
       escapeCsvCell(o.items.map((i) => `${i.quantity}x ${i.name}`).join('; ')),
       escapeCsvCell(o.subtotal),
+      escapeCsvCell(o.couponCode ?? ''),
+      escapeCsvCell(o.discountAmount ?? 0),
       escapeCsvCell(o.shippingFee ?? 0),
+      escapeCsvCell(o.partialPaymentFee ?? 0),
       escapeCsvCell(o.totalAmount ?? o.subtotal),
+      escapeCsvCell((o.onlinePaidAmount ?? 0) + (o.offlineCollectedAmount ?? 0)),
+      escapeCsvCell(o.outstandingBalance ?? 0),
       escapeCsvCell(o.paymentMethod ?? 'prepaid-whatsapp'),
       escapeCsvCell(o.paymentStatus ?? 'pending'),
       escapeCsvCell(o.status),
@@ -277,6 +291,7 @@ export function OrdersAdminClient({
             <option value="all">All payment states</option>
             <option value="paid">Paid</option>
             <option value="pending">Payment Pending</option>
+            <option value="partially-refunded">Partially Refunded</option>
             <option value="failed">Failed</option>
             <option value="refunded">Refunded</option>
           </select>
@@ -384,10 +399,22 @@ export function OrdersAdminClient({
                       )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      <ul className="space-y-0.5">
+                      <ul className="space-y-1">
                         {o.items.map((it, idx) => (
                           <li key={`${it.slug}-${idx}`}>
-                            {it.quantity} × {it.name}
+                            <span>
+                              {it.quantity} × {it.name}
+                            </span>
+                            {it.hamperDetails?.addons && it.hamperDetails.addons.length > 0 && (
+                              <span className="block text-[11px] text-muted-foreground/90">
+                                + {it.hamperDetails.addons.map((a) => `${a.quantity}x ${a.name}`).join(', ')}
+                              </span>
+                            )}
+                            {it.personalisation?.giftNote && (
+                              <span className="block text-[11px] italic text-plum">
+                                Card: &ldquo;{it.personalisation.giftNote}&rdquo;
+                              </span>
+                            )}
                           </li>
                         ))}
                       </ul>
@@ -410,7 +437,7 @@ export function OrdersAdminClient({
                         </Badge>
                         {o.paymentMethod && (
                           <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                            {o.paymentMethod === 'razorpay' ? 'Razorpay' : 'Prepaid'}
+                            {o.paymentMethod === 'razorpay' ? 'Razorpay' : 'WhatsApp Prepaid'}
                           </span>
                         )}
                         {o.refundRequired && (
@@ -470,7 +497,8 @@ export function OrdersAdminClient({
                           disabled={
                             o.status === 'cancelled' ||
                             o.status === 'refunded' ||
-                            (o.paymentMethod === 'razorpay' && o.paymentStatus !== 'paid')
+                            o.paymentStatus !== 'paid' ||
+                            (o.outstandingBalance ?? 0) > 0
                           }
                         />
                         <OrderFulfillmentPopover order={o} shiprocketOn={shiprocketOn} />

@@ -49,7 +49,10 @@ export function RefundPaymentButton({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (next) setAmount(String(maxRefundableInr))
+        if (next) {
+          setAmount(String(maxRefundableInr))
+          setReason('Customer cancellation before crafting')
+        }
       }}
     >
       <DialogTrigger
@@ -81,6 +84,7 @@ export function RefundPaymentButton({
               type="number"
               min={1}
               max={maxRefundableInr}
+              step={1}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               required

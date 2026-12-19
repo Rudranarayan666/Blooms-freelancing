@@ -1125,13 +1125,13 @@ export async function processRazorpayWebhook(params: {
           if (orderDoc) {
             const setFields: Record<string, unknown> = {
               paymentStatus: isFull ? 'refunded' : 'partially-refunded',
+              onlinePaidAmount: Math.max(0, updatedPay.amount - updatedPay.refundedAmount),
             }
             if (isFull) {
               setFields.refundRequired = false
               setFields.status = 'refunded'
-              setFields.onlinePaidAmount = Math.max(0, (orderDoc.onlinePaidAmount ?? 0) - refundInr)
               if ((orderDoc.offlineCollectedAmount ?? 0) === 0) {
-                setFields.paymentLedgerStatus = 'REFUNDED'
+                setFields.paymentLedgerStatus = 'UNPAID'
                 setFields.outstandingBalance = 0
               }
               const invClaim = await OrderModel.findOneAndUpdate(
@@ -1329,13 +1329,13 @@ export async function issueOrderRefund(params: {
     if (currentOrder) {
       const setFields: Record<string, unknown> = {
         paymentStatus: isFull ? 'refunded' : 'partially-refunded',
+        onlinePaidAmount: Math.max(0, settledPayment.amount - settledPayment.refundedAmount),
       }
       if (isFull) {
         setFields.refundRequired = false
         setFields.status = 'refunded'
-        setFields.onlinePaidAmount = Math.max(0, (currentOrder.onlinePaidAmount ?? 0) - refundInr)
         if ((currentOrder.offlineCollectedAmount ?? 0) === 0) {
-          setFields.paymentLedgerStatus = 'REFUNDED'
+          setFields.paymentLedgerStatus = 'UNPAID'
           setFields.outstandingBalance = 0
         }
         const invClaim = await OrderModel.findOneAndUpdate(

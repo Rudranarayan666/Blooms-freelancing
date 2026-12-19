@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/frontend/components/ui/select'
-import { ORDER_STATUSES, type OrderStatus } from '@/shared/types/order'
+import { ALLOWED_ORDER_STATUS_TRANSITIONS, type OrderStatus } from '@/shared/types/order'
 import { updateOrderStatus } from '@/frontend/lib/admin-api'
 
 const LABELS: Record<OrderStatus, string> = {
@@ -58,7 +58,7 @@ export function StatusSelect({
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        {ORDER_STATUSES.map((s) => (
+        {Array.from(new Set<OrderStatus>([status, ...(ALLOWED_ORDER_STATUS_TRANSITIONS[status] ?? [])])).map((s) => (
           <SelectItem key={s} value={s} className="text-xs">
             {LABELS[s]}
           </SelectItem>

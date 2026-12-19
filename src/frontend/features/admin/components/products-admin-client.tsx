@@ -35,6 +35,10 @@ export function ProductsAdminClient({
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [busySlug, setBusySlug] = useState<string | null>(null)
   const [, startTransition] = useTransition()
+  const categoryNameBySlug = useMemo(
+    () => new Map(categories.map((c) => [c.slug, c.name])),
+    [categories],
+  )
 
   const summary = useMemo(() => {
     const outOfStock = products.filter((p) => p.inStock === false && p.active !== false).length
@@ -296,12 +300,14 @@ export function ProductsAdminClient({
                           )}
                         >
                           {isArchived ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                          {isArchived ? 'Archived' : 'Live'}
+                          {p.status === 'draft' ? 'Draft' : isArchived ? 'Archived' : 'Live'}
                         </button>
                       </div>
                     </td>
                     <td className="max-w-[200px] truncate px-4 py-3 text-xs text-muted-foreground">
-                      {p.categories.join(', ') || 'Uncategorized'}
+                      {p.categories.length > 0
+                        ? p.categories.map((slug) => categoryNameBySlug.get(slug) || slug).join(', ')
+                        : 'Uncategorized'}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">

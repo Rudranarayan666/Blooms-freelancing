@@ -124,12 +124,21 @@ export function OrderFulfillmentPopover({
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {!order.awbCode && (!order.shipmentStatus || order.shipmentStatus === 'not-created') ? (
+                {!order.awbCode &&
+                  order.shipmentStatus !== 'cancelled' &&
+                  order.shipmentStatus !== 'delivered' && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!shiprocketOn || shiprocketBusy !== null}
+                    disabled={
+                      !shiprocketOn ||
+                      pending ||
+                      shiprocketBusy !== null ||
+                      order.paymentStatus !== 'paid' ||
+                      (order.outstandingBalance ?? 0) > 0 ||
+                      ['cancelled', 'refunded'].includes(order.status)
+                    }
                     onClick={handlePushShiprocket}
                     className="h-8 gap-1 text-xs"
                   >
@@ -140,12 +149,13 @@ export function OrderFulfillmentPopover({
                     )}
                     Push to Shiprocket
                   </Button>
-                ) : (
+                )}
+                {order.awbCode && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!shiprocketOn || shiprocketBusy !== null}
+                    disabled={!shiprocketOn || pending || shiprocketBusy !== null}
                     onClick={handleSyncShiprocket}
                     className="h-8 gap-1 text-xs"
                   >
@@ -166,7 +176,11 @@ export function OrderFulfillmentPopover({
             <select
               id={`pay-${order.orderNumber}`}
               value={paymentStatus}
-              disabled={['paid', 'refunded', 'partially-refunded'].includes(order.paymentStatus ?? '')}
+              disabled={
+                ['paid', 'refunded', 'partially-refunded'].includes(order.paymentStatus ?? '') ||
+                ['cancelled', 'refunded'].includes(order.status) ||
+                Boolean(order.isPartialPaymentOrder)
+              }
               onChange={(e) => setPaymentStatus(e.target.value as PaymentStatus)}
               className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
             >

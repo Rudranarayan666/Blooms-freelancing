@@ -115,12 +115,15 @@ export function CouponForm({
               </select>
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="coupon-val">Value</Label>
+              <Label htmlFor="coupon-val">
+                {discountType === 'percent' ? 'Discount (%)' : 'Discount (₹)'}
+              </Label>
               <Input
                 id="coupon-val"
                 name="discountValue"
                 type="number"
                 min={1}
+                max={discountType === 'percent' ? 90 : undefined}
                 defaultValue={coupon?.discountValue ?? 10}
                 required
               />
@@ -143,9 +146,9 @@ export function CouponForm({
                 id="coupon-cap"
                 name="maxDiscountAmount"
                 type="number"
-                min={0}
+                min={1}
                 defaultValue={coupon?.maxDiscountAmount}
-                placeholder="Optional"
+                placeholder="No cap"
               />
             </div>
           </div>
@@ -182,8 +185,8 @@ export function CouponForm({
             />
           </div>
           <div className="flex items-center justify-between rounded-md border border-border p-3">
-            <Label>Active</Label>
-            <Switch checked={active} onCheckedChange={setActive} />
+            <Label htmlFor="coupon-active-switch">Active</Label>
+            <Switch id="coupon-active-switch" checked={active} onCheckedChange={setActive} />
           </div>
           <DialogFooter>
             <Button type="submit" disabled={pending} className="gap-2">

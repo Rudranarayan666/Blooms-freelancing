@@ -9,7 +9,13 @@ import { Button } from '@/frontend/components/ui/button'
 import { quickUpdateInventoryAction } from '@/frontend/lib/admin-api'
 import type { Product } from '@/shared/types/catalog'
 
-export function InventoryRowEditor({ product }: { product: Product }) {
+export function InventoryRowEditor({
+  product,
+  canManageCost = true,
+}: {
+  product: Product
+  canManageCost?: boolean
+}) {
   const [pending, startTransition] = useTransition()
   const [price, setPrice] = useState(String(product.price))
   const [originalPrice, setOriginalPrice] = useState(
@@ -23,15 +29,36 @@ export function InventoryRowEditor({ product }: { product: Product }) {
   const [inStock, setInStock] = useState(product.inStock !== false)
 
   function handleSave() {
-    const nextInStock = trackInventory && Number(stockQuantity) === 0 ? false : inStock
+    const trimmedStock = stockQuantity.trim()
+    const parsedStock = Number(trimmedStock)
+    if (trimmedStock === '' || !Number.isInteger(parsedStock) || parsedStock < 0) {
+      toast.error('Stock quantity must be a whole number (0 or higher).')
+      return
+    }
+    const trimmedThreshold = lowStockThreshold.trim()
+    const parsedThreshold = Number(trimmedThreshold)
+    if (trimmedThreshold === '' || !Number.isInteger(parsedThreshold) || parsedThreshold < 0) {
+      toast.error('Low stock threshold must be a whole number (0 or higher).')
+      return
+    }
+    const parsedPrice = Number(price)
+    if (canManageCost && (!Number.isFinite(parsedPrice) || parsedPrice < 1)) {
+      toast.error('Price must be at least ₹1.')
+      return
+    }
+    const nextInStock = trackInventory && parsedStock === 0 ? false : inStock
     if (nextInStock !== inStock) setInStock(nextInStock)
     startTransition(async () => {
       const res = await quickUpdateInventoryAction({
         slug: product.slug,
-        price: Number(price),
-        originalPrice: originalPrice.trim() ? Number(originalPrice) : '',
-        stockQuantity: Number(stockQuantity),
-        lowStockThreshold: Number(lowStockThreshold),
+        price: canManageCost ? parsedPrice : product.price,
+        originalPrice: canManageCost
+          ? originalPrice.trim()
+            ? Number(originalPrice)
+            : ''
+          : product.originalPrice ?? '',
+        stockQuantity: parsedStock,
+        lowStockThreshold: parsedThreshold,
         trackInventory,
         inStock: nextInStock,
       })
@@ -60,8 +87,9 @@ export function InventoryRowEditor({ product }: { product: Product }) {
           type="number"
           min={1}
           value={price}
+          disabled={!canManageCost}
           onChange={(e) => setPrice(e.target.value)}
-          className="h-8 w-24 text-xs"
+          className="h-8 w-24 text-xs disabled:opacity-60"
           aria-label={`Price for ${product.name}`}
         />
       </td>
@@ -70,9 +98,10 @@ export function InventoryRowEditor({ product }: { product: Product }) {
           type="number"
           min={0}
           value={originalPrice}
+          disabled={!canManageCost}
           placeholder="—"
           onChange={(e) => setOriginalPrice(e.target.value)}
-          className="h-8 w-24 text-xs"
+          className="h-8 w-24 text-xs disabled:opacity-60"
           aria-label={`Original MRP for ${product.name}`}
         />
       </td>
@@ -80,6 +109,7 @@ export function InventoryRowEditor({ product }: { product: Product }) {
         <Input
           type="number"
           min={0}
+          step={1}
           value={stockQuantity}
           onChange={(e) => setStockQuantity(e.target.value)}
           className="h-8 w-20 text-xs"
@@ -90,6 +120,7 @@ export function InventoryRowEditor({ product }: { product: Product }) {
         <Input
           type="number"
           min={0}
+          step={1}
           value={lowStockThreshold}
           onChange={(e) => setLowStockThreshold(e.target.value)}
           className="h-8 w-20 text-xs"

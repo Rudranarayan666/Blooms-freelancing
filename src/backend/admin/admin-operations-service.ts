@@ -528,17 +528,17 @@ export async function quickUpdateProductInventoryAndPricing(
 
   if (canManagePricing) {
     setFields.price = price
-    if (typeof originalPrice === 'number' && originalPrice > 0) {
+    if (typeof originalPrice === 'number' && originalPrice > price) {
       setFields.originalPrice = originalPrice
       setFields.discountAmount = Math.round((originalPrice - price) * 100) / 100
       setFields.discountPercent = Math.min(
         95,
         Math.round(((originalPrice - price) / originalPrice) * 100),
       )
-      if (originalPrice <= price) {
-        unsetFields.discountAmount = 1
-        unsetFields.discountPercent = 1
-      }
+    } else if (typeof originalPrice === 'number' && originalPrice > 0) {
+      setFields.originalPrice = originalPrice
+      unsetFields.discountAmount = 1
+      unsetFields.discountPercent = 1
     } else {
       unsetFields.originalPrice = 1
       unsetFields.discountAmount = 1
@@ -546,6 +546,14 @@ export async function quickUpdateProductInventoryAndPricing(
     }
     if (typeof costPrice === 'number' && costPrice >= 0) {
       setFields.costPrice = costPrice
+    } else if (
+      raw &&
+      typeof raw === 'object' &&
+      'costPrice' in raw &&
+      ((raw as Record<string, unknown>).costPrice === '' ||
+        (raw as Record<string, unknown>).costPrice === null)
+    ) {
+      unsetFields.costPrice = 1
     }
   }
 
@@ -667,7 +675,7 @@ export async function upsertCouponAdmin(raw: unknown, ip?: string) {
     active: parsed.data.active,
   }
   const unsetFields: Record<string, 1> = {}
-  if (typeof parsed.data.maxDiscountAmount === 'number') {
+  if (typeof parsed.data.maxDiscountAmount === 'number' && parsed.data.maxDiscountAmount > 0) {
     setFields.maxDiscountAmount = parsed.data.maxDiscountAmount
   } else {
     unsetFields.maxDiscountAmount = 1
@@ -677,10 +685,35 @@ export async function upsertCouponAdmin(raw: unknown, ip?: string) {
   } else {
     unsetFields.usageLimit = 1
   }
-  if (parsed.data.startsAt) setFields.startsAt = new Date(parsed.data.startsAt)
-  else unsetFields.startsAt = 1
-  if (parsed.data.expiresAt) setFields.expiresAt = new Date(parsed.data.expiresAt)
-  else unsetFields.expiresAt = 1
+  const rawObj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const parseCouponDate = (value: string, endOfDayIst: boolean): Date => {
+    const trimmed = value.trim()
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+      ? `${trimmed}${endOfDayIst ? 'T23:59:59.999+05:30' : 'T00:00:00.000+05:30'}`
+      : trimmed
+    const dt = new Date(iso)
+    if (Number.isNaN(dt.getTime())) {
+      throw new AppError('Invalid coupon date format.', 400, 'VALIDATION_ERROR')
+    }
+    return dt
+  }
+  let parsedStartsAt: Date | undefined
+  if (parsed.data.startsAt) {
+    parsedStartsAt = parseCouponDate(parsed.data.startsAt, false)
+    setFields.startsAt = parsedStartsAt
+  } else if ('startsAt' in rawObj && (rawObj.startsAt === '' || rawObj.startsAt === null)) {
+    unsetFields.startsAt = 1
+  }
+  let parsedExpiresAt: Date | undefined
+  if (parsed.data.expiresAt) {
+    parsedExpiresAt = parseCouponDate(parsed.data.expiresAt, true)
+    setFields.expiresAt = parsedExpiresAt
+  } else {
+    unsetFields.expiresAt = 1
+  }
+  if (parsedStartsAt && parsedExpiresAt && parsedExpiresAt.getTime() < parsedStartsAt.getTime()) {
+    throw new AppError('Expiry date must be on or after the start date.', 400, 'VALIDATION_ERROR')
+  }
 
   await CouponModel.updateOne(
     { code: parsed.data.code },
@@ -1011,7 +1044,11 @@ export async function upsertAdminUserAdmin(
     throw new AppError(parsed.error.issues[0]?.message || 'Invalid admin user payload', 400, 'VALIDATION_ERROR')
   }
   const configuredOwnerUser = process.env.ADMIN_USERNAME?.trim().toLowerCase() || 'admin'
-  if (parsed.data.username === 'owner' || parsed.data.username === configuredOwnerUser) {
+  if (
+    parsed.data.username === 'owner' ||
+    parsed.data.username === 'admin' ||
+    parsed.data.username === configuredOwnerUser
+  ) {
     throw new AppError(
       `Username "${parsed.data.username}" is reserved for the primary owner login.`,
       400,

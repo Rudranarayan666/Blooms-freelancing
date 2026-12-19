@@ -68,6 +68,13 @@ async function callAdminFormData<T extends ActionResult = ActionResult>(
         message: res.ok ? 'Saved.' : `Request failed (${res.status})`,
       } as T
     }
+    if (!res.ok && data.ok !== false) {
+      return {
+        ...data,
+        ok: false,
+        message: data.message || data.error || `Request failed (${res.status})`,
+      } as T
+    }
     if (data.ok && typeof window !== 'undefined') {
       clearLiveCatalogCache()
       window.dispatchEvent(new Event('bb-admin-refresh'))

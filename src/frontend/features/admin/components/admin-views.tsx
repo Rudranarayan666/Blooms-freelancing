@@ -144,7 +144,7 @@ function RebuildStorefrontButton() {
         try {
           const res = await triggerStorefrontRebuild()
           if (res.ok) toast.success(res.message)
-          else toast.info(res.message)
+          else toast.error(res.message)
         } finally {
           setBusy(false)
         }
@@ -191,7 +191,7 @@ export function AdminDashboardHomeView() {
       value: formatPrice(stats.averageOrderValue),
       sub: `${stats.totalProducts} live products · ${stats.trendingCount} trending`,
       icon: CreditCard,
-      href: '/admin/dashboard/inventory',
+      href: '/admin/dashboard/orders',
     },
     {
       label: 'Ready / Pending Dispatch',
@@ -708,9 +708,14 @@ export function AdminOrdersView() {
 }
 
 export function AdminInventoryView() {
-  const { data, loading, error, reload } = useAdminData<{ products: AdminProduct[] }>('/api/admin/products')
+  const { data, loading, error, reload } = useAdminData<{
+    products: AdminProduct[]
+    canManageCost?: boolean
+  }>('/api/admin/products')
   if (loading && !data) return <AdminLoadingBox />
   if (!data) return <AdminErrorBox message={error || 'Unable to load inventory.'} onRetry={reload} />
+
+  const canManageCost = data.canManageCost !== false
 
   return (
     <div className="space-y-6">
@@ -735,7 +740,11 @@ export function AdminInventoryView() {
             </thead>
             <tbody className="divide-y divide-border">
               {data.products.map((product) => (
-                <InventoryRowEditor key={product.slug} product={product} />
+                <InventoryRowEditor
+                  key={`${product.slug}-${product.price}-${product.originalPrice ?? ''}-${product.stockQuantity ?? 0}-${product.lowStockThreshold ?? 3}-${product.trackInventory ? 1 : 0}-${product.inStock === false ? 0 : 1}`}
+                  product={product}
+                  canManageCost={canManageCost}
+                />
               ))}
             </tbody>
           </table>
@@ -835,6 +844,12 @@ export function AdminShipmentsView() {
                           dispatchApproved={Boolean(o.dispatchApproved)}
                           awbCode={awbCode}
                           shipmentStatus={status}
+                          canApproveDispatch={
+                            o.paymentStatus === 'paid' &&
+                            (o.outstandingBalance ?? 0) <= 0 &&
+                            o.status !== 'cancelled' &&
+                            o.status !== 'refunded'
+                          }
                         />
                       </td>
                     </tr>
@@ -996,6 +1011,7 @@ export function AdminHampersView() {
 
 export function AdminCouponsView() {
   const { data, loading, error, reload } = useAdminData<{ coupons: CouponRecord[] }>('/api/admin/coupons')
+  const [nowTs] = useState(() => Date.now())
   if (loading && !data) return <AdminLoadingBox />
   if (!data) return <AdminErrorBox message={error || 'Unable to load coupons.'} onRetry={reload} />
 
@@ -1039,6 +1055,12 @@ export function AdminCouponsView() {
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       <p>Min order: ₹{c.minOrderAmount}</p>
                       <p>Per user: {c.perCustomerLimit}</p>
+                      {c.expiresAt && (
+                        <p className={new Date(c.expiresAt).getTime() < nowTs ? 'font-medium text-destructive' : undefined}>
+                          {new Date(c.expiresAt).getTime() < nowTs ? 'Expired ' : 'Expires '}
+                          {new Date(c.expiresAt).toLocaleDateString('en-IN')}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
                       {c.usedCount} / {c.usageLimit ?? '∞'}
@@ -1298,8 +1320,8 @@ export function AdminSettingsView() {
   const controlsDirectory = [
     { label: 'Delivery fees, free-delivery limits, service zones', href: '/admin/dashboard/settings#settings-charges' },
     { label: 'Partial advance, minimum advance and balance-at-delivery fee', href: '/admin/dashboard/settings#settings-payments' },
-    { label: 'Product prices, MRP, stock levels and cost price', href: '/admin/dashboard/inventory' },
-    { label: 'Product details, photos, discounts and partial-payment eligibility', href: '/admin/dashboard/products' },
+    { label: 'Product prices, MRP and stock levels', href: '/admin/dashboard/inventory' },
+    { label: 'Product details, photos, cost price and partial-payment eligibility', href: '/admin/dashboard/products' },
     { label: 'Categories and display order', href: '/admin/dashboard/categories' },
     { label: 'Custom hamper packaging fee and bundle discount', href: '/admin/dashboard/hampers' },
     { label: 'Discount coupons', href: '/admin/dashboard/coupons' },
@@ -1307,7 +1329,8 @@ export function AdminSettingsView() {
     { label: 'Orders, refunds and balance receipts', href: '/admin/dashboard/orders' },
     { label: 'Payments list and reconciliation', href: '/admin/dashboard/payments' },
     { label: 'Shipments, courier tracking and dispatch', href: '/admin/dashboard/shipments' },
-    { label: 'Customers, reviews, newsletter and inquiries', href: '/admin/dashboard/customers' },
+    { label: 'Customers, newsletter and inquiries', href: '/admin/dashboard/customers' },
+    { label: 'Product reviews moderation', href: '/admin/dashboard/reviews' },
   ]
   return (
     <div className="max-w-3xl space-y-8">

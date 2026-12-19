@@ -159,7 +159,10 @@ export function CategoryForm({
                   type="file"
                   accept="image/jpeg, image/png, image/webp"
                   className="hidden"
-                  onChange={(e) => handleFiles(e.target.files)}
+                  onChange={(e) => {
+                    void handleFiles(e.target.files)
+                    e.target.value = ''
+                  }}
                 />
             </div>
               <p className="text-xs text-muted-foreground">Upload a photo or paste a Cloudinary URL to override this category&apos;s homepage Collections card image. If left blank, a distinct product photo is picked automatically.</p>

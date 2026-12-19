@@ -71,7 +71,8 @@ export function SettingsForm({ initial }: { initial: SiteSettings }) {
     partialPaymentFee: String(initial.partialPaymentFee ?? 0),
   })
 
-  const modeChanged = form.storeMode !== initial.storeMode
+  const initialMode = (initial.storeMode || 'NORMAL') as StoreMode
+  const modeChanged = form.storeMode !== initialMode
 
   const previewLocalFee = Number(form.localShippingFee) || 0
   const previewLocalFree = Number(form.freeShippingThresholdLocal) || 0

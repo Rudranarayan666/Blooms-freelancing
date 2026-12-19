@@ -553,9 +553,13 @@ export async function handleAdminReorderCategories(req: Request): Promise<Respon
   if (!isAllowedOrigin(req, { requireExplicitOrigin: true })) return apiError('Forbidden', 403, 'FORBIDDEN')
   const guard = await requireAdmin(req, ['owner', 'admin'])
   if (guard.err) return guard.err
-  const body = await readBoundedJson<{ orderedSlugs: string[] }>(req, 16 * 1024)
+  const body = await readBoundedJson<{ orderedSlugs?: unknown }>(req, 16 * 1024)
   if (!body.ok) return actionJson({ ok: false, message: body.error }, body.status)
-  const res = await reorderCategoriesInOrder(body.data.orderedSlugs || [])
+  const slugs = body.data.orderedSlugs
+  if (!Array.isArray(slugs) || slugs.some((s) => typeof s !== 'string' || !s.trim())) {
+    return actionJson({ ok: false, message: 'orderedSlugs must be an array of category slugs.' }, 400)
+  }
+  const res = await reorderCategoriesInOrder(slugs)
   if (res.ok) invalidateCatalogAndScheduleRebuild([CATALOG_CACHE_TAGS.categories], 'category-reorder')
   return actionJson(res)
 }

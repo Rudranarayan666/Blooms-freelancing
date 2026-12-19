@@ -262,7 +262,7 @@ export async function upsertProductFromForm(
       productDetails,
       pleaseNote,
       availability,
-      inStock,
+      inStock: trackInventory && stockQuantity === 0 ? false : inStock,
       stockQuantity,
       trackInventory,
       lowStockThreshold,
@@ -274,7 +274,7 @@ export async function upsertProductFromForm(
       categories,
       subcategories,
       tags,
-      displayOrder,
+      ...(formData.has('displayOrder') || !existingBeforeSave ? { displayOrder } : {}),
       status,
       variants: safeVariants,
       seoTitle,
@@ -285,8 +285,10 @@ export async function upsertProductFromForm(
     if (canManageCostAndPricing) {
       setFields.price = price
       setFields.partialPaymentEnabled = partialPaymentEnabled
-      setFields.minAdvancePercent = minAdvancePercent
-      if (originalPrice !== undefined) setFields.originalPrice = originalPrice
+      if (formData.has('minAdvancePercent') || !existingBeforeSave) {
+        setFields.minAdvancePercent = minAdvancePercent
+      }
+      if (originalPrice !== undefined && originalPrice > 0) setFields.originalPrice = originalPrice
       if (costPrice !== undefined) setFields.costPrice = costPrice
       if (discountAmount !== undefined) setFields.discountAmount = discountAmount
       if (discountPercent !== undefined) setFields.discountPercent = discountPercent
@@ -296,8 +298,11 @@ export async function upsertProductFromForm(
     if (sku) setFields.sku = sku
 
     const unsetFields: Record<string, 1> = {}
-    if (canManageCostAndPricing && originalPrice === undefined) {
+    if (canManageCostAndPricing && (originalPrice === undefined || originalPrice <= 0)) {
       unsetFields.originalPrice = 1
+      unsetFields.discountAmount = 1
+      unsetFields.discountPercent = 1
+    } else if (canManageCostAndPricing && originalPrice !== undefined && originalPrice <= price) {
       unsetFields.discountAmount = 1
       unsetFields.discountPercent = 1
     }
@@ -357,6 +362,12 @@ export async function upsertProductFromForm(
 
     return { ok: true, message: originalSlug ? 'Product updated.' : 'Product added.', slug }
   } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return {
+        ok: false,
+        message: 'A product with the same slug or SKU already exists. Please use a unique value.',
+      }
+    }
     console.error('[admin] saveProduct error:', error)
     return { ok: false, message: 'Something went wrong saving the product.' }
   }
@@ -573,7 +584,9 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       ? rawHeroImg.startsWith('data:')
         ? await uploadImage(rawHeroImg, 'bloom-blossom/banners')
         : rawHeroImg
-      : String(prev.heroImage || defaultSiteContent.heroImage || '')
+      : formData.has('heroImage')
+        ? ''
+        : String(prev.heroImage || defaultSiteContent.heroImage || '')
 
     const announcementHighlights = String(formData.get('announcementHighlights') || '')
       .split('\n')
@@ -655,8 +668,12 @@ export async function upsertSiteContentFromForm(formData: FormData): Promise<Act
       ),
       showCollections: formData.get('showCollections') !== 'false',
       showGiftDiscovery: formData.get('showGiftDiscovery') !== 'false',
-      ...(formData.has('trustPillars') || trustPillars.length > 0 ? { trustPillars } : {}),
-      ...(formData.has('aboutHighlights') || aboutHighlights.length > 0 ? { aboutHighlights } : {}),
+      ...(formData.has('trustPillars') || formData.has('trustTitle0') || trustPillars.length > 0
+        ? { trustPillars }
+        : {}),
+      ...(formData.has('aboutHighlights') || formData.has('aboutCardTitle0') || aboutHighlights.length > 0
+        ? { aboutHighlights }
+        : {}),
       policyOverrides,
       ...socialLinks,
     }
@@ -781,7 +798,7 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
       shippingType: source.shippingType ?? 'pan-india',
       weightGrams: source.weightGrams ?? 500,
       ...(source.dimensionsCm ? { dimensionsCm: source.dimensionsCm } : {}),
-      ...(source.sku ? { sku: `${source.sku}-COPY` } : {}),
+      ...(source.sku ? { sku: `${source.sku}-COPY-${newSlug.slice(-4).toUpperCase()}` } : {}),
       seoTitle: source.seoTitle ?? '',
       seoDescription: source.seoDescription ?? '',
       partialPaymentEnabled: Boolean(source.partialPaymentEnabled),
@@ -802,6 +819,9 @@ export async function cloneProductBySlug(slug: string): Promise<ActionResult> {
     })
     return { ok: true, message: `Duplicated as "${source.name} (Copy)".`, slug: newSlug }
   } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return { ok: false, message: 'Could not duplicate product due to a duplicate slug or SKU. Please retry.' }
+    }
     console.error('[admin] cloneProduct error:', error)
     return { ok: false, message: 'Failed to duplicate product.' }
   }
@@ -862,11 +882,14 @@ export async function setOrderFulfillment(
     }
     if (
       parsed.data.paymentStatus === 'paid' &&
-      (order.status === 'cancelled' || order.status === 'refunded')
+      (order.status === 'cancelled' ||
+        order.status === 'refunded' ||
+        currentPaymentStatus === 'refunded' ||
+        currentPaymentStatus === 'partially-refunded')
     ) {
       return {
         ok: false,
-        message: `Cannot mark a ${order.status} order as paid.`,
+        message: `Cannot mark a ${currentPaymentStatus === 'refunded' || currentPaymentStatus === 'partially-refunded' ? currentPaymentStatus : order.status} order as paid.`,
       }
     }
     if (
@@ -929,19 +952,25 @@ export async function setOrderFulfillment(
         }
       }
     }
-    if (parsed.data.substitutionNote !== undefined && parsed.data.substitutionNote !== '') {
+    if (parsed.data.substitutionNote !== undefined) {
       setFields['substitutionRecord.note'] = parsed.data.substitutionNote
-      setFields['substitutionRecord.requested'] = true
+      if (parsed.data.substitutionNote !== '') {
+        setFields['substitutionRecord.requested'] = true
+      }
       setFields['substitutionRecord.updatedAt'] = new Date()
     }
 
     if (Object.keys(setFields).length > 0 || Object.keys(unsetFields).length > 0) {
-      await OrderModel.updateOne(
-        { orderNumber },
+      const markingPaid = parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid'
+      const filter: Record<string, unknown> = markingPaid
+        ? { orderNumber, paymentStatus: { $nin: ['paid', 'refunded', 'partially-refunded'] } }
+        : { orderNumber }
+      const updateRes = await OrderModel.updateOne(
+        filter,
         {
           ...(Object.keys(setFields).length ? { $set: setFields } : {}),
           ...(Object.keys(unsetFields).length ? { $unset: unsetFields } : {}),
-          ...(parsed.data.paymentStatus === 'paid' && order.paymentStatus !== 'paid'
+          ...(markingPaid
             ? {
                 $push: {
                   statusHistory: {
@@ -955,6 +984,9 @@ export async function setOrderFulfillment(
             : {}),
         },
       )
+      if (markingPaid && updateRes.matchedCount === 0 && setFields.couponReserved && order.couponCode) {
+        await releaseCouponUsage(order.couponCode).catch(() => null)
+      }
     }
 
     // Keep ShipmentModel tracking fields aligned with manual admin updates
@@ -984,11 +1016,25 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
       .select('status paymentStatus couponCode couponReserved items subtotal totalAmount onlineAdvanceExpected isPartialPaymentOrder')
       .lean()
     if (!order) return { ok: false, message: 'Order not found.' }
-    if (order.status === 'cancelled' || order.status === 'refunded') {
-      return { ok: false, message: `Cannot mark a ${order.status} order as paid.` }
+    if (
+      order.status === 'cancelled' ||
+      order.status === 'refunded' ||
+      order.paymentStatus === 'refunded' ||
+      order.paymentStatus === 'partially-refunded'
+    ) {
+      return {
+        ok: false,
+        message: `Cannot mark a ${order.paymentStatus === 'refunded' || order.paymentStatus === 'partially-refunded' ? order.paymentStatus : order.status} order as paid.`,
+      }
     }
     if (order.paymentStatus === 'paid') {
       return { ok: true, message: `Order #${orderNumber} is already paid.` }
+    }
+    if (order.isPartialPaymentOrder) {
+      return {
+        ok: false,
+        message: 'This is a partial-payment order. Use "Record Balance Received" instead.',
+      }
     }
     const nextStatus =
       order.status === 'pending' || order.status === 'sent-via-whatsapp'
@@ -996,21 +1042,13 @@ export async function setOrderPaid(orderNumber: string): Promise<ActionResult> {
         : order.status
     let claimedCoupon = false
     if (order.couponCode && !order.couponReserved) {
-      await incrementCouponUsage(order.couponCode).catch(() => null)
-      claimedCoupon = true
-    }
-    if (order.isPartialPaymentOrder) {
-      if (claimedCoupon && order.couponCode) {
-        await releaseCouponUsage(order.couponCode).catch(() => null)
-      }
-      return {
-        ok: false,
-        message: 'This is a partial-payment order. Use "Record Balance Received" instead.',
-      }
+      claimedCoupon = await incrementCouponUsage(order.couponCode)
+        .then(() => true)
+        .catch(() => false)
     }
     const totalAmount = order.totalAmount ?? order.subtotal ?? 0
     const updated = await OrderModel.findOneAndUpdate(
-      { orderNumber, paymentStatus: { $ne: 'paid' } },
+      { orderNumber, paymentStatus: { $nin: ['paid', 'refunded', 'partially-refunded'] } },
       {
         $set: {
           paymentStatus: 'paid',
@@ -1064,34 +1102,52 @@ export async function removeOrderByNumber(orderNumber: string): Promise<ActionRe
     }
     if (
       ['paid', 'partially-refunded', 'refunded'].includes(existing.paymentStatus ?? '') ||
-      (existing.onlinePaidAmount ?? 0) > 0
+      (existing.onlinePaidAmount ?? 0) > 0 ||
+      (existing.offlineCollectedAmount ?? 0) > 0
     ) {
       return {
         ok: false,
-        message: 'Paid or refunded orders cannot be deleted. Retain them for accounting audit.',
+        message: 'Orders with recorded payments or refunds cannot be deleted. Retain them for accounting audit.',
+      }
+    }
+    const hasSettledPayment = await PaymentModel.exists({
+      orderNumber,
+      status: { $in: ['captured', 'partially-refunded', 'refunded'] },
+    })
+    if (hasSettledPayment) {
+      return {
+        ok: false,
+        message: 'Orders with captured or refunded payment records cannot be deleted.',
+      }
+    }
+    const deleted = await OrderModel.findOneAndDelete({
+      orderNumber,
+      paymentStatus: { $nin: ['paid', 'partially-refunded', 'refunded'] },
+      $and: [
+        { $or: [{ onlinePaidAmount: { $exists: false } }, { onlinePaidAmount: { $lte: 0 } }] },
+        { $or: [{ offlineCollectedAmount: { $exists: false } }, { offlineCollectedAmount: { $lte: 0 } }] },
+      ],
+    }).lean()
+    if (!deleted) {
+      return {
+        ok: false,
+        message: 'Order state changed or payment was recorded; deletion aborted.',
       }
     }
     if (
-      existing.inventoryReserved &&
-      !['delivered', 'cancelled', 'refunded'].includes(existing.status ?? 'pending')
+      deleted.inventoryReserved &&
+      !['delivered', 'cancelled', 'refunded'].includes(deleted.status ?? 'pending')
     ) {
-      const claimed = await OrderModel.findOneAndUpdate(
-        { orderNumber, inventoryReserved: true },
-        { $set: { inventoryReserved: false } },
-      ).lean()
-      if (claimed) {
-        const hasExact = Array.isArray(existing.reservedItems) && existing.reservedItems.length > 0
-        const releaseItems = hasExact
-          ? existing.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
-          : extractOrderStockItems(existing.items ?? [])
-        await releaseStockBatch(releaseItems, undefined, hasExact)
-      }
+      const hasExact = Array.isArray(deleted.reservedItems) && deleted.reservedItems.length > 0
+      const releaseItems = hasExact
+        ? deleted.reservedItems.map((i) => ({ slug: i.slug, quantity: i.quantity }))
+        : extractOrderStockItems(deleted.items ?? [])
+      await releaseStockBatch(releaseItems, undefined, hasExact)
     }
-    if (existing.couponCode && existing.couponReserved) {
-      await releaseCouponUsage(existing.couponCode).catch(() => null)
+    if (deleted.couponCode && deleted.couponReserved) {
+      await releaseCouponUsage(deleted.couponCode).catch(() => null)
     }
     await Promise.all([
-      OrderModel.deleteOne({ orderNumber }),
       PaymentModel.deleteMany({
         orderNumber,
         status: { $nin: ['captured', 'partially-refunded', 'refunded'] },

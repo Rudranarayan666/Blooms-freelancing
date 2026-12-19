@@ -15,17 +15,9 @@ import { isUnoptimizedImageSrc } from '@/frontend/lib/format'
 import { policies } from '@/shared/config/policies'
 import { DEFAULT_PRODUCT_IMAGE } from '@/shared/config/site'
 import { saveSiteContent } from '@/frontend/lib/admin-api'
+import { formatBytesCompact, readCompressedImageFiles } from '@/frontend/features/admin/image-helpers'
 import Image from 'next/image'
 import { ArrowLeft, ArrowRight, X, Upload } from 'lucide-react'
-
-function fileToDataUrl(file: File) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = reject
-    reader.readAsDataURL(file)
-  })
-}
 
 const DEFAULT_TRUST_PILLARS = [
   {
@@ -77,22 +69,14 @@ export function ContentForm({ content }: { content: SiteContent }) {
   const heroFileRef = useRef<HTMLInputElement>(null)
 
   async function handleFiles(files: FileList | null) {
-    if (!files?.length) return
-    const validFiles = []
-    for (const file of Array.from(files)) {
-      if (file.size > 5 * 1024 * 1024) {
-        toast.error(`Image ${file.name} is too large. Please upload files under 5MB.`)
-        continue
-      }
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-        toast.error(`Invalid file type for ${file.name}. Only JPG, PNG, and WebP are allowed.`)
-        continue
-      }
-      validFiles.push(file)
-    }
-    if (!validFiles.length) return
-    const urls = await Promise.all(validFiles.map(fileToDataUrl))
-    setBanners((prev) => [...prev, ...urls])
+    const compressed = await readCompressedImageFiles(files)
+    if (!compressed.length) return
+    setBanners((prev) => [...prev, ...compressed.map((c) => c.dataUrl)])
+    const totalOrig = compressed.reduce((s, c) => s + c.originalBytes, 0)
+    const totalComp = compressed.reduce((s, c) => s + c.compressedBytes, 0)
+    toast.success(
+      `Added ${compressed.length} banner${compressed.length > 1 ? 's' : ''} (${formatBytesCompact(totalOrig)} → ${formatBytesCompact(totalComp)})`,
+    )
   }
 
   function moveBanner(idx: number, dir: -1 | 1) {
@@ -118,18 +102,13 @@ export function ContentForm({ content }: { content: SiteContent }) {
   }
 
   async function handleHeroFile(files: FileList | null) {
-    const file = files?.[0]
-    if (!file) return
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error(`Image ${file.name} exceeds 5MB.`)
-      return
+    const compressed = await readCompressedImageFiles(files)
+    if (compressed[0]) {
+      setHeroImage(compressed[0].dataUrl)
+      toast.success(
+        `Optimized hero photo: ${formatBytesCompact(compressed[0].originalBytes)} → ${formatBytesCompact(compressed[0].compressedBytes)}`,
+      )
     }
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      toast.error('Only JPG, PNG, and WebP images are allowed.')
-      return
-    }
-    const url = await fileToDataUrl(file)
-    setHeroImage(url)
   }
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -242,7 +221,10 @@ export function ContentForm({ content }: { content: SiteContent }) {
                     type="file"
                     accept="image/jpeg, image/png, image/webp"
                     className="hidden"
-                    onChange={(e) => void handleHeroFile(e.target.files)}
+                    onChange={(e) => {
+                      void handleHeroFile(e.target.files)
+                      e.target.value = ''
+                    }}
                   />
                 </div>
                 <p className="text-[11px] text-muted-foreground">
@@ -361,7 +343,10 @@ export function ContentForm({ content }: { content: SiteContent }) {
                 accept="image/jpeg, image/png, image/webp"
                 multiple
                 className="hidden"
-                onChange={(e) => handleFiles(e.target.files)}
+                onChange={(e) => {
+                  void handleFiles(e.target.files)
+                  e.target.value = ''
+                }}
               />
             </div>
             <div className="mt-2 flex gap-2">
@@ -528,10 +513,6 @@ export function ContentForm({ content }: { content: SiteContent }) {
           Manage them in Store Settings →
         </Link>
       </div>
-
-      <input type="hidden" name="contactPhone" value={content.contactPhone} />
-      <input type="hidden" name="contactEmail" value={content.contactEmail} />
-      <input type="hidden" name="contactAddress" value={content.contactAddress} />
 
       <div className="mt-6 flex justify-end">
         <Button type="submit" disabled={pending} className="gap-2">

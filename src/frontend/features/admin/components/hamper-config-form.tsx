@@ -47,7 +47,12 @@ export function HamperConfigForm({
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
-    const slug = config?.slug || String(fd.get('slug') || '').trim().toLowerCase()
+    const rawSlug = config?.slug || String(fd.get('slug') || '')
+    const slug = rawSlug
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
     startTransition(async () => {
       const res = await saveHamperConfigAction({
         slug,
@@ -209,16 +214,20 @@ export function HamperConfigForm({
 
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex items-center justify-between rounded-md border border-border p-2.5">
-              <Label className="text-xs">Personalisation</Label>
-              <Switch checked={allowPersonalisation} onCheckedChange={setAllowPersonalisation} />
+              <Label htmlFor="hamper-personalisation-switch" className="text-xs">Personalisation</Label>
+              <Switch
+                id="hamper-personalisation-switch"
+                checked={allowPersonalisation}
+                onCheckedChange={setAllowPersonalisation}
+              />
             </div>
             <div className="flex items-center justify-between rounded-md border border-border p-2.5">
-              <Label className="text-xs">Active</Label>
-              <Switch checked={active} onCheckedChange={setActive} />
+              <Label htmlFor="hamper-active-switch" className="text-xs">Active</Label>
+              <Switch id="hamper-active-switch" checked={active} onCheckedChange={setActive} />
             </div>
             <div className="flex items-center justify-between rounded-md border border-border p-2.5">
-              <Label className="text-xs">Featured</Label>
-              <Switch checked={featured} onCheckedChange={setFeatured} />
+              <Label htmlFor="hamper-featured-switch" className="text-xs">Featured</Label>
+              <Switch id="hamper-featured-switch" checked={featured} onCheckedChange={setFeatured} />
             </div>
           </div>
 
