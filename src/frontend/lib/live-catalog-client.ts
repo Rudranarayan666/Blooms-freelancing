@@ -88,6 +88,18 @@ export async function fetchLiveCatalogSnapshot(
   return inflightPromise
 }
 
+export function clearLiveCatalogCache() {
+  cachedSnapshot = null
+  cachedAt = 0
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(SESSION_CACHE_KEY)
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
 export function useLiveCatalogData<
   T extends Pick<StaticCatalogSnapshot, 'products' | 'categories'>,
 >(initial: T): { products: T['products']; categories: T['categories']; loaded: boolean } {
@@ -113,4 +125,43 @@ export function useLiveCatalogData<
   }, [initial.products.length, initial.categories.length])
 
   return { products, categories, loaded }
+}
+
+export function useLiveHamperSnapshot(initial: {
+  products: StaticCatalogSnapshot['products']
+  configs: StaticCatalogSnapshot['hamperConfigs']
+  customHamperEnabled: boolean
+  studioPhone?: string
+}) {
+  const [products, setProducts] = useState(initial.products)
+  const [configs, setConfigs] = useState(initial.configs)
+  const [customHamperEnabled, setCustomHamperEnabled] = useState(initial.customHamperEnabled)
+  const [studioPhone, setStudioPhone] = useState(initial.studioPhone)
+  const [loading, setLoading] = useState(initial.products.length === 0)
+
+  useEffect(() => {
+    let active = true
+    void fetchLiveCatalogSnapshot()
+      .then((live) => {
+        if (!active || !live) return
+        if (live.products.length > 0 || initial.products.length === 0) {
+          setProducts(live.products)
+        }
+        setConfigs(live.hamperConfigs)
+        if (live.settings && typeof live.settings.customHamperEnabled === 'boolean') {
+          setCustomHamperEnabled(live.settings.customHamperEnabled)
+        }
+        if (live.siteContent?.contactPhone) {
+          setStudioPhone(live.siteContent.contactPhone)
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [initial.products.length])
+
+  return { products, configs, customHamperEnabled, studioPhone, loading }
 }

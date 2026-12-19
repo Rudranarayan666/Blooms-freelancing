@@ -13,21 +13,41 @@ import {
   type SubstitutionPreference,
 } from '@/frontend/features/cart/cart-context'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { useLiveHamperSnapshot } from '@/frontend/lib/live-catalog-client'
 import { DEFAULT_PRODUCT_IMAGE, whatsappLink } from '@/shared/config/site'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
 import { cn } from '@/frontend/lib/utils'
 
 export function HamperBuilderClient({
-  products,
-  configs = [],
-  studioPhone,
+  products: initialProducts,
+  configs: initialConfigs = [],
+  initialCustomHamperEnabled = true,
+  studioPhone: initialStudioPhone,
 }: {
   products: Product[]
   configs?: HamperConfig[]
+  initialCustomHamperEnabled?: boolean
   studioPhone?: string
 }) {
   const { addItem, setGiftNote, setSubstitutionPreference, open } = useCart()
-  const activeConfig = configs[0]
+  const {
+    products,
+    configs,
+    customHamperEnabled,
+    studioPhone,
+    loading,
+  } = useLiveHamperSnapshot({
+    products: initialProducts,
+    configs: initialConfigs,
+    customHamperEnabled: initialCustomHamperEnabled,
+    studioPhone: initialStudioPhone,
+  })
+  const [selectedConfigSlug, setSelectedConfigSlug] = useState<string>(
+    initialConfigs[0]?.slug ?? '',
+  )
+  const activeConfig =
+    configs.find((c) => c.slug === selectedConfigSlug) ?? configs[0]
+  const allowPersonalisation = activeConfig?.allowPersonalisation !== false
 
   const inStockProducts = useMemo(
     () => products.filter((p) => p.inStock !== false),
@@ -66,7 +86,7 @@ export function HamperBuilderClient({
       activeConfig && activeConfig.allowedAddonSlugs.length > 0
         ? new Set(activeConfig.allowedAddonSlugs)
         : null
-    const list = inStockProducts
+    return inStockProducts
       .filter((p) => {
         if (p.slug === selectedBase?.slug) return false
         if (p.isHamperAddon === false) return false
@@ -74,11 +94,24 @@ export function HamperBuilderClient({
         return true
       })
       .sort((a, b) => a.price - b.price)
-    if (list.length > 0) return list
-    return inStockProducts
-      .filter((p) => p.slug !== selectedBase?.slug)
-      .sort((a, b) => a.price - b.price)
   }, [inStockProducts, selectedBase?.slug, activeConfig])
+
+  function handleSelectConfig(slug: string) {
+    setSelectedConfigSlug(slug)
+    const nextConfig = configs.find((c) => c.slug === slug)
+    const allowedSet =
+      nextConfig && nextConfig.allowedAddonSlugs.length > 0
+        ? new Set(nextConfig.allowedAddonSlugs)
+        : null
+    setAddonSlugs((prev) => {
+      if (!allowedSet) return prev
+      const filtered: Record<string, number> = {}
+      for (const [key, qty] of Object.entries(prev)) {
+        if (allowedSet.has(key)) filtered[key] = qty
+      }
+      return filtered
+    })
+  }
 
   function handleSelectBase(slug: string) {
     setSelectedBaseSlug(slug)
@@ -150,7 +183,7 @@ export function HamperBuilderClient({
       price: entry.product.price,
     }))
     const personalisation =
-      recipientName.trim() || senderName.trim() || message.trim()
+      allowPersonalisation && (recipientName.trim() || senderName.trim() || message.trim())
         ? {
             giftNote: message.trim(),
             recipientName: recipientName.trim(),
@@ -177,18 +210,90 @@ export function HamperBuilderClient({
       ...(personalisation ? { personalisation } : {}),
       substitutionPreference: subPref,
     })
-    const composedNote = buildFormattedNote()
+    const composedNote = allowPersonalisation ? buildFormattedNote() : ''
     if (composedNote) setGiftNote(composedNote)
     setSubstitutionPreference(subPref)
     open()
   }
 
+  if (customHamperEnabled === false) {
+    return (
+      <div className="mx-auto max-w-xl border border-border bg-white p-8 text-center">
+        <p className="text-base font-medium text-foreground">
+          Custom combo building is temporarily paused while we update seasonal stock.
+        </p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          Browse ready-to-order hampers or message our studio on WhatsApp for custom gifting.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/shop"
+            className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-6 text-xs font-medium text-white"
+          >
+            Browse Gift Shop
+          </Link>
+          <a
+            href={whatsappLink(
+              "Hi Bloom Blossom! I'd like help putting together a custom gift hamper.",
+              studioPhone,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center justify-center rounded-full border border-foreground px-6 text-xs font-medium text-foreground"
+          >
+            Chat on WhatsApp
+          </a>
+        </div>
+      </div>
+    )
+  }
+
+  if (loading && inStockProducts.length === 0) {
+    return (
+      <div className="grid gap-8 lg:grid-cols-12" aria-busy="true" aria-label="Loading hamper builder">
+        <div className="space-y-6 lg:col-span-8">
+          <div className="border border-border bg-white p-6">
+            <div className="h-4 w-36 animate-pulse rounded bg-blush-soft" />
+            <div className="mt-2 h-6 w-64 animate-pulse rounded bg-blush-soft" />
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="aspect-[4/5] animate-pulse border border-border bg-blush-soft" />
+              ))}
+            </div>
+          </div>
+        </div>
+        <aside className="lg:col-span-4">
+          <div className="h-72 animate-pulse border border-border bg-white p-6" />
+        </aside>
+      </div>
+    )
+  }
+
   if (!selectedBase) {
     return (
-      <div className="border border-border bg-white p-8 text-center">
+      <div className="mx-auto max-w-xl border border-border bg-white p-8 text-center">
         <p className="text-sm text-muted-foreground">
           All items are currently restocking. Message us on WhatsApp for custom arrangements.
         </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/shop"
+            className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-6 text-xs font-medium text-white"
+          >
+            Browse Gift Shop
+          </Link>
+          <a
+            href={whatsappLink(
+              "Hi Bloom Blossom! I'd like help putting together a custom gift hamper.",
+              studioPhone,
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center justify-center rounded-full border border-foreground px-6 text-xs font-medium text-foreground"
+          >
+            Chat on WhatsApp
+          </a>
+        </div>
       </div>
     )
   }
@@ -202,6 +307,52 @@ export function HamperBuilderClient({
   return (
     <div className="grid gap-8 lg:grid-cols-12">
       <div className="space-y-8 lg:col-span-8">
+        {configs.length > 1 && (
+          <section className="border border-border bg-white p-5 sm:p-6">
+            <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-plum">
+              Choose Hamper Theme
+            </span>
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+              {configs.map((cfg) => {
+                const isSelected = cfg.slug === activeConfig?.slug
+                return (
+                  <button
+                    key={cfg.slug}
+                    type="button"
+                    onClick={() => handleSelectConfig(cfg.slug)}
+                    className={cn(
+                      'border p-3.5 text-left transition-colors',
+                      isSelected
+                        ? 'border-foreground bg-blush-soft/70 ring-1 ring-foreground'
+                        : 'border-border bg-white hover:border-foreground/50',
+                    )}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-bold text-foreground">{cfg.title}</p>
+                      {cfg.discountPercent > 0 && (
+                        <span className="shrink-0 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                          Save {cfg.discountPercent}%
+                        </span>
+                      )}
+                    </div>
+                    {cfg.description && (
+                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                        {cfg.description}
+                      </p>
+                    )}
+                    <p className="mt-2 text-[11px] font-medium text-plum">
+                      {cfg.basePackagingFee > 0
+                        ? `Packaging: ${formatPrice(cfg.basePackagingFee)}`
+                        : 'Complimentary packaging'}{' '}
+                      · Up to {cfg.maxAddons} add-ons
+                    </p>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Step 1: Main Gift / Bouquet */}
         <section className="border border-border bg-white p-5 sm:p-6">
           <div className="flex items-center justify-between border-b border-border pb-3">
@@ -275,7 +426,12 @@ export function HamperBuilderClient({
           </div>
 
           <div className="mt-4 divide-y divide-border">
-            {(showAllAddons ? addonCandidates : addonCandidates.slice(0, 8)).map((product) => {
+            {addonCandidates.length === 0 ? (
+              <p className="py-4 text-xs text-muted-foreground">
+                No add-on items are currently available for this hamper theme. You can still order
+                your centerpiece with a custom note card below.
+              </p>
+            ) : (showAllAddons ? addonCandidates : addonCandidates.slice(0, 8)).map((product) => {
               const qty = addonSlugs[product.slug] ?? 0
               const stockNote =
                 typeof product.stockQuantity === 'number' && product.stockQuantity > 0
@@ -369,66 +525,70 @@ export function HamperBuilderClient({
             </h2>
           </div>
 
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="hamper-recipient" className="mb-1 block text-xs font-semibold text-foreground">
-                Recipient Name (Optional)
-              </label>
-              <input
-                id="hamper-recipient"
-                type="text"
-                maxLength={40}
-                value={recipientName}
-                onChange={(e) => setRecipientName(e.target.value)}
-                placeholder="e.g. Ayesha"
-                className="h-10 w-full border border-border px-3 text-sm outline-none focus:border-foreground"
-              />
-            </div>
-            <div>
-              <label htmlFor="hamper-sender" className="mb-1 block text-xs font-semibold text-foreground">
-                From Name (Optional)
-              </label>
-              <input
-                id="hamper-sender"
-                type="text"
-                maxLength={40}
-                value={senderName}
-                onChange={(e) => setSenderName(e.target.value)}
-                placeholder="e.g. Rohan"
-                className="h-10 w-full border border-border px-3 text-sm outline-none focus:border-foreground"
-              />
-            </div>
-          </div>
-
-          <div className="mt-4">
-            <label htmlFor="hamper-message" className="mb-1 block text-xs font-semibold text-foreground">
-              Gift Card Message (0–180 chars)
-            </label>
-            <textarea
-              id="hamper-message"
-              rows={3}
-              maxLength={180}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
-              placeholder="Write your heartfelt message to be included with the arrangement..."
-              className="w-full border border-border px-3 py-2 text-sm outline-none focus:border-foreground"
-            />
-          </div>
-
-          {/* Live Printed Note Card Preview */}
-          {(recipientName || message || senderName) && (
-            <div className="mt-4 border border-blush-banner bg-gradient-to-br from-[#fdf4f7] to-[#f8dce8]/45 p-4 text-plum">
-              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em]">
-                <Sparkles className="h-3.5 w-3.5" /> Live Gift Card Preview
+          {allowPersonalisation && (
+            <>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="hamper-recipient" className="mb-1 block text-xs font-semibold text-foreground">
+                    Recipient Name (Optional)
+                  </label>
+                  <input
+                    id="hamper-recipient"
+                    type="text"
+                    maxLength={40}
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    placeholder="e.g. Ayesha"
+                    className="h-10 w-full border border-border px-3 text-sm outline-none focus:border-foreground"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="hamper-sender" className="mb-1 block text-xs font-semibold text-foreground">
+                    From Name (Optional)
+                  </label>
+                  <input
+                    id="hamper-sender"
+                    type="text"
+                    maxLength={40}
+                    value={senderName}
+                    onChange={(e) => setSenderName(e.target.value)}
+                    placeholder="e.g. Rohan"
+                    className="h-10 w-full border border-border px-3 text-sm outline-none focus:border-foreground"
+                  />
+                </div>
               </div>
-              {recipientName && <p className="mt-2 text-sm font-bold">Dear {recipientName},</p>}
-              {message && (
-                <p className="mt-1.5 whitespace-pre-wrap text-sm italic leading-relaxed">
-                  &ldquo;{message}&rdquo;
-                </p>
+
+              <div className="mt-4">
+                <label htmlFor="hamper-message" className="mb-1 block text-xs font-semibold text-foreground">
+                  Gift Card Message (0–180 chars)
+                </label>
+                <textarea
+                  id="hamper-message"
+                  rows={3}
+                  maxLength={180}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder="Write your heartfelt message to be included with the arrangement..."
+                  className="w-full border border-border px-3 py-2 text-sm outline-none focus:border-foreground"
+                />
+              </div>
+
+              {/* Live Printed Note Card Preview */}
+              {(recipientName || message || senderName) && (
+                <div className="mt-4 border border-blush-banner bg-gradient-to-br from-[#fdf4f7] to-[#f8dce8]/45 p-4 text-plum">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em]">
+                    <Sparkles className="h-3.5 w-3.5" /> Live Gift Card Preview
+                  </div>
+                  {recipientName && <p className="mt-2 text-sm font-bold">Dear {recipientName},</p>}
+                  {message && (
+                    <p className="mt-1.5 whitespace-pre-wrap text-sm italic leading-relaxed">
+                      &ldquo;{message}&rdquo;
+                    </p>
+                  )}
+                  {senderName && <p className="mt-2 text-xs font-semibold">— {senderName}</p>}
+                </div>
               )}
-              {senderName && <p className="mt-2 text-xs font-semibold">— {senderName}</p>}
-            </div>
+            </>
           )}
 
           {/* Curated Hamper Substitution Disclosure & Choice */}

@@ -122,23 +122,23 @@ export function CategoryForm({
           </div>
           
           <div className="flex flex-col gap-2">
-            <Label>Icon Badge (optional)</Label>
+            <Label>Collection Cover Image (optional)</Label>
             <div className="flex items-center gap-4">
               {icon && (
-                <div className="relative flex h-16 w-16 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+                <div className="relative h-16 w-16 overflow-hidden rounded-md border border-border bg-muted">
                   <Image
                     src={icon}
-                    alt={`${category?.name || 'Category'} thumbnail preview`}
-                    width={40}
-                    height={40}
+                    alt={`${category?.name || 'Category'} cover preview`}
+                    fill
+                    sizes="64px"
                     unoptimized={isUnoptimizedImageSrc(icon)}
-                    className="object-contain"
+                    className="object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => setIcon('')}
-                    className="absolute right-0.5 top-0.5 rounded-full bg-background/80 p-0.5 text-foreground"
-                    aria-label="Remove icon"
+                    className="absolute right-0.5 top-0.5 rounded-full bg-background/85 p-0.5 text-foreground"
+                    aria-label="Remove cover image"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -162,7 +162,7 @@ export function CategoryForm({
                   onChange={(e) => handleFiles(e.target.files)}
                 />
             </div>
-              <p className="text-xs text-muted-foreground">Upload a small image or paste a URL to represent this category thumbnail.</p>
+              <p className="text-xs text-muted-foreground">Upload a photo or paste a Cloudinary URL to override this category&apos;s homepage Collections card image. If left blank, a distinct product photo is picked automatically.</p>
             <div className="flex gap-2">
               <Input
                 value={iconUrlInput}

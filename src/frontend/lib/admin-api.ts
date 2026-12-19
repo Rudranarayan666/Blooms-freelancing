@@ -1,4 +1,5 @@
 import { apiFetch } from '@/frontend/lib/api-client'
+import { clearLiveCatalogCache } from '@/frontend/lib/live-catalog-client'
 import type { ReviewStatus } from '@/shared/types/commerce'
 
 export type ActionResult = { ok: boolean; message: string; slug?: string }
@@ -35,6 +36,7 @@ async function callAdminJson<T extends ActionResult = ActionResult>(
       } as T
     }
     if (data.ok && typeof window !== 'undefined') {
+      clearLiveCatalogCache()
       window.dispatchEvent(new Event('bb-admin-refresh'))
     }
     return {
@@ -67,6 +69,7 @@ async function callAdminFormData<T extends ActionResult = ActionResult>(
       } as T
     }
     if (data.ok && typeof window !== 'undefined') {
+      clearLiveCatalogCache()
       window.dispatchEvent(new Event('bb-admin-refresh'))
     }
     return {

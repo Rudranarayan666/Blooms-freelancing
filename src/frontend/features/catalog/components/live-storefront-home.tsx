@@ -17,12 +17,49 @@ import type { Category, Product } from '@/shared/types/catalog'
 import type { SiteContent } from '@/shared/types/site'
 import type { PublicStaticSettings } from '@/frontend/lib/static-catalog'
 
-function pickCategoryImage(category: Category, products: Product[]): string {
-  if (category.icon && (category.icon.startsWith('/') || category.icon.startsWith('http'))) {
-    return category.icon
+function isImageUrl(value?: string): value is string {
+  return Boolean(value && (value.startsWith('/') || value.startsWith('http')))
+}
+
+function buildCollectionTiles(categories: Category[], products: Product[]): CollectionTile[] {
+  const visible = categories.filter((category) => category.showOnHomepage !== false)
+  const usedImages = new Set<string>()
+  const resolved = new Map<string, string>()
+
+  // Pass 1: preserve explicit admin-configured category cover images first,
+  // skipping duplicate URLs already claimed by an earlier category tile.
+  for (const category of visible) {
+    if (isImageUrl(category.icon) && !usedImages.has(category.icon)) {
+      resolved.set(category.slug, category.icon)
+      usedImages.add(category.icon)
+    }
   }
-  const match = products.find((p) => p.categories.includes(category.slug) && p.images[0])
-  return match?.images[0] || ''
+
+  // Pass 2: pick distinct matching product photos so sibling collection cards don't repeat.
+  for (const category of visible) {
+    if (resolved.has(category.slug)) continue
+    const matchingProducts = products.filter(
+      (p) => p.categories.includes(category.slug) && p.images.some(isImageUrl),
+    )
+    let picked = ''
+    for (const product of matchingProducts) {
+      const candidate = product.images.find((img) => isImageUrl(img) && !usedImages.has(img))
+      if (candidate) {
+        picked = candidate
+        break
+      }
+    }
+    if (!picked) {
+      picked = matchingProducts[0]?.images.find(isImageUrl) || ''
+    }
+    if (picked) usedImages.add(picked)
+    resolved.set(category.slug, picked)
+  }
+
+  return visible.map((category) => ({
+    category,
+    image: resolved.get(category.slug) || '',
+  }))
 }
 
 const QUICK_DISCOVERY_LINKS = [
@@ -74,12 +111,7 @@ export function LiveStorefrontHome({
     p.categories.some((c) => ['wedding-nikah'].includes(c)),
   )
 
-  const collectionTiles: CollectionTile[] = categories
-    .filter((category) => category.showOnHomepage !== false)
-    .map((category) => ({
-      category,
-      image: pickCategoryImage(category, allProducts),
-    }))
+  const collectionTiles: CollectionTile[] = buildCollectionTiles(categories, allProducts)
 
   const activeBanners = (content.banners ?? []).filter(Boolean)
   const heroImage = content.heroImage || effectivePopular[0]?.images?.[0] || ''

@@ -170,12 +170,27 @@ export async function validateAndPriceHamper(input: {
   if (baseProduct.inStock === false) {
     throw new AppError(`"${baseProduct.name}" is currently out of stock.`, 409, 'OUT_OF_STOCK')
   }
-  const baseEligible = config?.baseProductSlugs.length
+  let baseEligible = config?.baseProductSlugs.length
     ? config.baseProductSlugs.includes(baseProduct.slug)
     : Boolean(baseProduct.isHamperBase) ||
       baseProduct.categories.some((c) =>
         ['hamper', 'best-seller', 'real', 'chocolate', 'wedding-nikah'].includes(c),
       )
+
+  if (!baseEligible && !config?.baseProductSlugs.length && isDbEnabled()) {
+    const defaultBaseExists = await ProductModel.exists({
+      active: { $ne: false },
+      status: { $nin: ['draft', 'archived'] },
+      inStock: { $ne: false },
+      $or: [
+        { isHamperBase: true },
+        { categories: { $in: ['hamper', 'best-seller', 'real', 'chocolate', 'wedding-nikah'] } },
+      ],
+    })
+    if (!defaultBaseExists) {
+      baseEligible = true
+    }
+  }
 
   if (!baseEligible) {
     throw new AppError(
