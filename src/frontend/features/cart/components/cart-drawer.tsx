@@ -279,7 +279,9 @@ export function CartDrawer() {
                         <p className="mt-1.5 text-[11px] font-semibold text-sale">
                           {isSoldOut
                             ? 'Currently sold out — remove to continue.'
-                            : `Only ${maxStock} left in stock — reduce quantity.`}
+                            : addonStockIssue
+                              ? 'An add-on in this hamper is unavailable or low in stock.'
+                              : `Only ${maxStock} left in stock — reduce quantity.`}
                         </p>
                       )}
                     </div>

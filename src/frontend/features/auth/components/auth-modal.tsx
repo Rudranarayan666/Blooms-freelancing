@@ -13,12 +13,19 @@ const OTP_RESEND_COOLDOWN_SECONDS = 60
 const OTP_EXPIRY_SECONDS = 300
 const INDIAN_MOBILE_RE = /^[6-9]\d{9}$/
 
-const googleOAuthEnabled =
+const initialGoogleOAuthEnabled =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_GOOGLE_OAUTH_ENABLED === 'true'
-const emailAuthEnabled =
+const initialEmailAuthEnabled =
   typeof process === 'undefined' || process.env.NEXT_PUBLIC_EMAIL_AUTH_ENABLED !== 'false'
 const voiceFallbackEnabled =
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_MSG91_VOICE_FALLBACK_ENABLED === 'true'
+
+const hasLetterAndNumber = (value: string) => /[A-Za-z]/.test(value) && /\d/.test(value)
+
+export type AuthSuccessInfo = {
+  phoneVerified?: boolean
+  isProfileComplete?: boolean
+}
 
 export function AuthModal({
   isOpen,
@@ -29,10 +36,12 @@ export function AuthModal({
 }: {
   isOpen: boolean
   onClose: () => void
-  onSuccess?: () => void
+  onSuccess?: (info?: AuthSuccessInfo) => void
   initialStep?: 'phone' | 'profile'
   mode?: 'login' | 'verify-phone' | 'change-phone'
 }) {
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(initialGoogleOAuthEnabled)
+  const [emailAuthEnabled, setEmailAuthEnabled] = useState(initialEmailAuthEnabled)
   const [phone, setPhone] = useState('')
   const [otp, setOtp] = useState('')
   const [turnstileToken, setTurnstileToken] = useState('')
@@ -76,6 +85,18 @@ export function AuthModal({
   useEffect(() => {
     if (!isOpen || step === 'profile') return
     let active = true
+    apiFetch('/api/store-status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((status: { googleOAuthEnabled?: boolean; emailAuthEnabled?: boolean } | null) => {
+        if (!active || !status) return
+        if (typeof status.googleOAuthEnabled === 'boolean') {
+          setGoogleOAuthEnabled(status.googleOAuthEnabled)
+        }
+        if (typeof status.emailAuthEnabled === 'boolean') {
+          setEmailAuthEnabled(status.emailAuthEnabled)
+        }
+      })
+      .catch(() => null)
     apiFetch('/api/auth/google/pending')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { hasPendingLink?: boolean; maskedEmail?: string } | null) => {
@@ -182,7 +203,7 @@ export function AuthModal({
                   : 'Successfully logged in!',
           )
           onClose()
-          if (onSuccess) onSuccess()
+          if (onSuccess) onSuccess({ phoneVerified: true, isProfileComplete: true })
           router.refresh()
         }
       } catch {
@@ -228,6 +249,7 @@ export function AuthModal({
         const body = (await res.json().catch(() => null)) as {
           error?: string
           code?: string
+          user?: { phoneVerified?: boolean; isProfileComplete?: boolean }
         } | null
 
         if (!res.ok) {
@@ -243,7 +265,12 @@ export function AuthModal({
         window.dispatchEvent(new Event('bb-auth-change'))
         toast.success('Email verified & account created!')
         onClose()
-        if (onSuccess) onSuccess()
+        if (onSuccess) {
+          onSuccess({
+            phoneVerified: Boolean(body?.user?.phoneVerified),
+            isProfileComplete: Boolean(body?.user?.isProfileComplete),
+          })
+        }
         router.refresh()
       } catch {
         const msg = 'We could not verify your email code right now. Please try again.'
@@ -320,6 +347,7 @@ export function AuthModal({
         const msg = body?.error || 'Could not send OTP right now. Please try again.'
         setErrorMsg(msg)
         toast.error(msg)
+        setTurnstileToken('')
         setTurnstileReset((c) => c + 1)
         return
       }
@@ -423,23 +451,40 @@ export function AuthModal({
             ...(turnstileToken ? { turnstileToken } : {}),
           }),
         })
-        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        const body = (await res.json().catch(() => null)) as {
+          error?: string
+          user?: { phoneVerified?: boolean; isProfileComplete?: boolean }
+        } | null
         if (!res.ok) {
           const msg = body?.error || 'Invalid email or password.'
           setErrorMsg(msg)
           toast.error(msg)
+          setTurnstileToken('')
           setTurnstileReset((c) => c + 1)
           return
         }
         window.dispatchEvent(new Event('bb-auth-change'))
         toast.success('Successfully signed in!')
         onClose()
-        if (onSuccess) onSuccess()
+        if (onSuccess) {
+          onSuccess({
+            phoneVerified: Boolean(body?.user?.phoneVerified),
+            isProfileComplete: Boolean(body?.user?.isProfileComplete),
+          })
+        }
         router.refresh()
         return
       }
 
       if (emailAction === 'signup') {
+        if (authName.trim().length < 2) {
+          setErrorMsg('Enter your full name (at least 2 characters).')
+          return
+        }
+        if (authPassword.length < 8 || !hasLetterAndNumber(authPassword)) {
+          setErrorMsg('Password must be at least 8 characters with both letters and numbers.')
+          return
+        }
         const res = await apiFetch('/api/auth/email/signup', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -460,6 +505,7 @@ export function AuthModal({
           const msg = body?.error || 'Could not start email registration.'
           setErrorMsg(msg)
           toast.error(msg)
+          setTurnstileToken('')
           setTurnstileReset((c) => c + 1)
           return
         }
@@ -596,6 +642,7 @@ export function AuthModal({
       const body = (await res.json().catch(() => null)) as {
         error?: string
         code?: string
+        user?: { phoneVerified?: boolean; isProfileComplete?: boolean }
       } | null
       if (!res.ok) {
         const msg = body?.error || 'Could not reset password.'
@@ -609,7 +656,12 @@ export function AuthModal({
       window.dispatchEvent(new Event('bb-auth-change'))
       toast.success('Password updated & signed in!')
       onClose()
-      if (onSuccess) onSuccess()
+      if (onSuccess) {
+        onSuccess({
+          phoneVerified: Boolean(body?.user?.phoneVerified),
+          isProfileComplete: Boolean(body?.user?.isProfileComplete),
+        })
+      }
       router.refresh()
     } catch {
       const msg = 'Could not update your password right now. Please try again.'
@@ -664,7 +716,7 @@ export function AuthModal({
       window.dispatchEvent(new Event('bb-auth-change'))
       toast.success('Details saved! Welcome to Bloom Blossom.')
       onClose()
-      if (onSuccess) onSuccess()
+      if (onSuccess) onSuccess({ phoneVerified: true, isProfileComplete: true })
       router.refresh()
     } catch {
       const msg = 'We could not save your details right now. Please check your connection and try again.'
@@ -805,7 +857,6 @@ export function AuthModal({
                   onClick={() => {
                     setErrorMsg('')
                     setAuthMethod('phone')
-                    setTurnstileReset((c) => c + 1)
                   }}
                   className={`flex h-8 items-center justify-center gap-1.5 rounded-full transition-colors ${
                     authMethod === 'phone'
@@ -821,7 +872,6 @@ export function AuthModal({
                   onClick={() => {
                     setErrorMsg('')
                     setAuthMethod('email')
-                    setTurnstileReset((c) => c + 1)
                   }}
                   className={`flex h-8 items-center justify-center gap-1.5 rounded-full transition-colors ${
                     authMethod === 'email'
@@ -844,7 +894,6 @@ export function AuthModal({
                       onClick={() => {
                         setErrorMsg('')
                         setEmailAction('login')
-                        setTurnstileReset((c) => c + 1)
                       }}
                       className={`font-semibold ${
                         emailAction === 'login'
@@ -859,7 +908,6 @@ export function AuthModal({
                       onClick={() => {
                         setErrorMsg('')
                         setEmailAction('signup')
-                        setTurnstileReset((c) => c + 1)
                       }}
                       className={`font-semibold ${
                         emailAction === 'signup'
@@ -1006,7 +1054,10 @@ export function AuthModal({
                     loading ||
                     !authEmail.trim() ||
                     (emailAction === 'signup' &&
-                      (!authName.trim() || authPassword.length < 8 || !agreedPolicy)) ||
+                      (authName.trim().length < 2 ||
+                        authPassword.length < 8 ||
+                        !hasLetterAndNumber(authPassword) ||
+                        !agreedPolicy)) ||
                     (emailAction === 'login' && !authPassword) ||
                     Boolean(turnstileSiteKey && !turnstileToken)
                   }
@@ -1060,11 +1111,12 @@ export function AuthModal({
                     value={phone}
                     onChange={(e) => {
                       setErrorMsg('')
-                      setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))
+                      const digits = e.target.value.replace(/\D/g, '')
+                      setPhone(digits.length > 10 ? digits.slice(-10) : digits)
                     }}
                     className="h-11 flex-1 border-0 bg-transparent px-3 text-sm outline-none"
                     placeholder="98765 43210"
-                    maxLength={10}
+                    maxLength={16}
                   />
                 </div>
                 {phone.length > 0 && !phoneValid && (
@@ -1252,21 +1304,36 @@ export function AuthModal({
                 >
                   New Password
                 </label>
-                <input
-                  id="reset-new-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  maxLength={128}
-                  value={newPassword}
-                  onChange={(e) => {
-                    setErrorMsg('')
-                    setNewPassword(e.target.value)
-                  }}
-                  placeholder="Min 8 chars with letters & numbers"
-                  className="h-11 w-full border border-input bg-white px-3 text-sm outline-none focus:border-foreground"
-                />
+                <div className="relative">
+                  <input
+                    id="reset-new-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    required
+                    minLength={8}
+                    maxLength={128}
+                    value={newPassword}
+                    onChange={(e) => {
+                      setErrorMsg('')
+                      setNewPassword(e.target.value)
+                    }}
+                    placeholder="Min 8 chars with letters & numbers"
+                    className="h-11 w-full border border-input bg-white pl-3 pr-10 text-sm outline-none focus:border-foreground"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {newPassword.length > 0 && (newPassword.length < 8 || !hasLetterAndNumber(newPassword)) && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Use at least 8 characters with both letters and numbers.
+                  </p>
+                )}
               </div>
             )}
 
@@ -1282,7 +1349,8 @@ export function AuthModal({
                 loading ||
                 emailOtp.length !== 6 ||
                 expiryCountdown <= 0 ||
-                (emailOtpPurpose === 'reset' && newPassword.length < 8)
+                (emailOtpPurpose === 'reset' &&
+                  (newPassword.length < 8 || !hasLetterAndNumber(newPassword)))
               }
               className="flex h-11 w-full items-center justify-center rounded-full bg-foreground text-sm font-medium text-white transition-colors hover:bg-black/85 disabled:opacity-50"
             >

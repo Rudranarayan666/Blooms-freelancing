@@ -76,14 +76,8 @@ export default async function CategoryPage({
 
   const displayName = cat?.name ?? virtual!.name
   const displayBlurb = cat?.blurb ?? virtual!.blurb
-  const resolvedProducts =
-    !cat && category === 'best-seller'
-      ? (() => {
-          const tagged = products.filter((p) => p.bestSeller || p.categories.includes('best-seller'))
-          return tagged.length > 0 ? tagged : products.filter((p) => p.inStock !== false)
-        })()
-      : products
-  const resolvedInitialCategory = !cat && category === 'best-seller' ? null : (cat?.slug ?? category)
+  const isBestSellerVirtual = !cat && category === 'best-seller'
+  const resolvedInitialCategory = isBestSellerVirtual ? null : (cat?.slug ?? category)
 
   return (
     <>
@@ -103,10 +97,11 @@ export default async function CategoryPage({
         <Suspense fallback={null}>
           <ShopCatalog
             key={cat?.slug ?? category}
-            products={resolvedProducts}
+            products={products}
             categories={categories}
             studioPhone={content.contactPhone}
             initialCategory={resolvedInitialCategory}
+            onlyBestSellers={isBestSellerVirtual}
           />
         </Suspense>
 

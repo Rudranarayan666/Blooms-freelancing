@@ -6,9 +6,11 @@ import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
 import { Search, Menu, X, ChevronDown, ChevronRight, User } from 'lucide-react'
 import { WhatsAppIcon } from '@/frontend/components/shared/whatsapp-icon'
-import type { Category } from '@/shared/types/catalog'
+import type { Category, Product } from '@/shared/types/catalog'
+import { VIRTUAL_COLLECTIONS } from '@/shared/config/collections'
 import { site, whatsappLink, DEFAULT_WHATSAPP_MESSAGE } from '@/shared/config/site'
 import { formatPrice, isUnoptimizedImageSrc } from '@/frontend/lib/format'
+import { useLiveCatalogData } from '@/frontend/lib/live-catalog-client'
 import { cn } from '@/frontend/lib/utils'
 import { CartButton } from '@/frontend/features/cart/components/cart-button'
 import { WishlistButton } from '@/frontend/features/wishlist/components/wishlist-button'
@@ -29,9 +31,22 @@ const navLinks = [
   { label: 'CONTACT', href: '/contact' },
 ]
 
+const EMPTY_PRODUCTS: Product[] = []
+
+const FALLBACK_HEADER_CATEGORIES: Category[] = Object.entries(VIRTUAL_COLLECTIONS).map(
+  ([slug, meta], order) => ({
+    slug,
+    name: meta.name,
+    label: meta.name,
+    blurb: meta.blurb,
+    order,
+    showOnHomepage: true,
+  }),
+)
+
 export function Header({
-  categories = [],
-  searchProducts = [],
+  categories: initialCategories = [],
+  searchProducts: initialSearchProducts = [],
   contactPhone,
 }: {
   categories?: Category[]
@@ -41,6 +56,24 @@ export function Header({
   const router = useRouter()
   const pathname = usePathname()
   const { open: openWishlist } = useWishlist()
+  const liveCatalog = useLiveCatalogData({
+    products: EMPTY_PRODUCTS,
+    categories: initialCategories,
+  })
+  const categories =
+    liveCatalog.categories.length > 0 ? liveCatalog.categories : FALLBACK_HEADER_CATEGORIES
+  const searchProducts = useMemo<SearchProductSummary[]>(() => {
+    if (liveCatalog.products.length > 0) {
+      return liveCatalog.products.map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        price: p.price,
+        image: p.images[0] || '',
+        categories: p.categories,
+      }))
+    }
+    return initialSearchProducts
+  }, [liveCatalog.products, initialSearchProducts])
 
   const [menuOpen, setMenuOpen] = useState(false)
   const [mobileCatsOpen, setMobileCatsOpen] = useState(false)

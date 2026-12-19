@@ -49,17 +49,18 @@ export function LiveProductDetail({
   const [notFound, setNotFound] = useState<boolean>(false)
 
   useEffect(() => {
-    if (initialProduct) return
     let active = true
 
     const pathMatch = window.location.pathname.match(/^\/product\/([^/?#]+)/)
     const runtimeSlug = pathMatch ? decodeURIComponent(pathMatch[1]) : initialSlug
     if (!runtimeSlug || runtimeSlug === 'catalog-sync' || !SLUG_RE.test(runtimeSlug)) {
-      queueMicrotask(() => {
-        if (!active) return
-        setLoading(false)
-        setNotFound(true)
-      })
+      if (!initialProduct) {
+        queueMicrotask(() => {
+          if (!active) return
+          setLoading(false)
+          setNotFound(true)
+        })
+      }
       return () => {
         active = false
       }
@@ -95,6 +96,7 @@ export function LiveProductDetail({
           setNotFound(false)
           return
         }
+        if (initialProduct) return
         // Fallback: try finding the product in the live export snapshot if single-slug fetch errored transiently.
         const fromSnapshot = snapshot?.products.find((p) => p.slug === runtimeSlug) ?? null
         if (fromSnapshot) {
@@ -111,7 +113,7 @@ export function LiveProductDetail({
         }
       })
       .catch(() => {
-        if (active) setNotFound(true)
+        if (active && !initialProduct) setNotFound(true)
       })
       .finally(() => {
         if (active) setLoading(false)

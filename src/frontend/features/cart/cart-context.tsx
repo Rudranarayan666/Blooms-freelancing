@@ -197,9 +197,18 @@ function syncCartToServer(
 export function CartProvider({ children }: { children: ReactNode }) {
   const items = useSyncExternalStore(subscribeCart, readCartSnapshot, () => EMPTY_CART)
   const [isOpen, setIsOpen] = useState(false)
-  const [giftNote, setGiftNoteState] = useState<string>(readGiftNote)
+  const [giftNote, setGiftNoteState] = useState<string>('')
   const [substitutionPreference, setSubPrefState] =
-    useState<SubstitutionPreference>(readSubPref)
+    useState<SubstitutionPreference>('confirm-whatsapp')
+
+  useEffect(() => {
+    const savedNote = readGiftNote()
+    const savedSub = readSubPref()
+    queueMicrotask(() => {
+      if (savedNote) setGiftNoteState(savedNote)
+      if (savedSub !== 'confirm-whatsapp') setSubPrefState(savedSub)
+    })
+  }, [])
 
   useEffect(() => {
     let active = true

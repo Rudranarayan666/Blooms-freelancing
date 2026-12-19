@@ -10,7 +10,7 @@ import {
 import { getActiveHamperConfigs, getHamperCatalogOptions, validateAndPriceHamper } from '@/backend/catalog/hamper-service'
 import { getSiteSettings } from '@/backend/catalog/pricing-service'
 import { getApprovedReviewsForProduct } from '@/backend/customers/engagement-service'
-import { isDbEnabled, isRazorpayEnabled } from '@/backend/config/env'
+import { isDbEnabled, isGoogleOAuthEnabled, isMsg91Enabled, isRazorpayEnabled, isResendEnabled } from '@/backend/config/env'
 import { distributedRateLimit, getClientIp } from '@/backend/security/rate-limit'
 import { isAllowedOrigin, readBoundedJson } from '@/backend/security/request-guards'
 import { catalogQuerySchema, hamperCalculateSchema } from '@/backend/validation/schemas'
@@ -307,6 +307,9 @@ export async function handleStoreStatusGet(req?: Request): Promise<Response> {
       couponsEnabled: settings.couponsEnabled,
       partialPaymentEnabled: Boolean(settings.partialPaymentEnabled),
       razorpayEnabled: isRazorpayEnabled(),
+      googleOAuthEnabled: isGoogleOAuthEnabled(),
+      emailAuthEnabled: isResendEnabled(),
+      msg91Enabled: isMsg91Enabled(),
       contactPhone: settings.contactPhone,
       contactEmail: settings.contactEmail,
       checkedAt: new Date().toISOString(),

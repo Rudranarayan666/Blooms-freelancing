@@ -116,14 +116,8 @@ export function LiveCategoryView({
 
   const displayName = cat?.name ?? virtual!.name
   const displayBlurb = cat?.blurb ?? virtual!.blurb
-  const resolvedProducts =
-    !cat && slug === 'best-seller'
-      ? (() => {
-          const tagged = products.filter((p) => p.bestSeller || p.categories.includes('best-seller'))
-          return tagged.length > 0 ? tagged : products.filter((p) => p.inStock !== false)
-        })()
-      : products
-  const resolvedInitialCategory = !cat && slug === 'best-seller' ? null : (cat?.slug ?? slug)
+  const isBestSellerVirtual = !cat && slug === 'best-seller'
+  const resolvedInitialCategory = isBestSellerVirtual ? null : (cat?.slug ?? slug)
 
   return (
     <>
@@ -140,10 +134,11 @@ export function LiveCategoryView({
       <Suspense fallback={null}>
         <ShopCatalog
           key={cat?.slug ?? slug}
-          products={resolvedProducts}
+          products={products}
           categories={categories}
           studioPhone={phone}
           initialCategory={resolvedInitialCategory}
+          onlyBestSellers={isBestSellerVirtual}
         />
       </Suspense>
       <RecentlyViewedSection />

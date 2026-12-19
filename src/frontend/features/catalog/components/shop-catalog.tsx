@@ -29,11 +29,13 @@ export function ShopCatalog({
   categories: initialCategories = [],
   studioPhone,
   initialCategory = null,
+  onlyBestSellers = false,
 }: {
   products?: Product[]
   categories?: Category[]
   studioPhone?: string
   initialCategory?: string | null
+  onlyBestSellers?: boolean
 }) {
   const { products, categories } = useLiveCatalogData({
     products: initialProducts,
@@ -84,6 +86,16 @@ export function ShopCatalog({
     const occConfig = OCCASIONS.find((o) => o.id === activeOccasion)
 
     const filtered = products.filter((p) => {
+      if (onlyBestSellers && !activeCategory) {
+        const hasTaggedBest = products.some(
+          (item) => item.bestSeller || item.categories.includes('best-seller'),
+        )
+        if (hasTaggedBest) {
+          if (!p.bestSeller && !p.categories.includes('best-seller')) return false
+        } else if (p.inStock === false) {
+          return false
+        }
+      }
       if (inStockOnly && p.inStock === false) return false
       if (trendingOnly && !isProductTrending(p)) return false
       if (onSaleOnly && !(p.originalPrice && p.originalPrice > p.price)) return false
@@ -107,6 +119,7 @@ export function ShopCatalog({
 
     return [...filtered].sort((a, b) => compareProductsBySort(a, b, sort))
   }, [
+    onlyBestSellers,
     query,
     activeCategory,
     inStockOnly,

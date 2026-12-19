@@ -414,7 +414,7 @@ export async function handleGoogleStart(req: Request): Promise<Response> {
     )
     return new Response(null, { status: 307, headers })
   } catch (err) {
-    const fallbackUrl = new URL(returnTo, getAppUrl())
+    const fallbackUrl = new URL('/account', getAppUrl())
     fallbackUrl.searchParams.set(
       'authError',
       err instanceof AppError ? err.message : 'Google Sign-In is unavailable right now.',
@@ -502,10 +502,10 @@ export async function handleGoogleCallback(req: Request): Promise<Response> {
       },
     })
 
-    const dest = new URL(targetPath, baseUrl)
-    if (!identity.isProfileComplete && identity.phoneVerified) {
-      dest.searchParams.set('auth', 'complete-profile')
-    }
+    const dest =
+      !identity.isProfileComplete && identity.phoneVerified
+        ? new URL('/account?auth=complete-profile', baseUrl)
+        : new URL(targetPath, baseUrl)
     const res = redirectResponse(dest)
     const headers = new Headers(res.headers)
     headers.append(

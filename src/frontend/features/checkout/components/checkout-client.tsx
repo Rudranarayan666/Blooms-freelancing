@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -100,6 +100,7 @@ export function CheckoutClient({
   const [shippingZoneLabel, setShippingZoneLabel] = useState<string>('')
   const [zoneIncompatibleItems, setZoneIncompatibleItems] = useState<string[]>([])
   const [applyingCoupon, setApplyingCoupon] = useState(false)
+  const idempotencyRef = useRef<{ signature: string; key: string } | null>(null)
 
   const defaultAddr = savedAddresses[0]
   const [formData, setFormData] = useState({
@@ -197,7 +198,14 @@ export function CheckoutClient({
           }
         } | null
         const data = raw?.quote ?? raw
-        if (cancelled || !res.ok || !data) return
+        if (cancelled) return
+        if (!res.ok || !data) {
+          setQuotedShipping(null)
+          setPartialQuote(null)
+          setShippingZoneLabel('')
+          setZoneIncompatibleItems([])
+          return
+        }
         if (typeof data.subtotal === 'number') {
           setQuoteSubtotalState({ signature: itemsSignature, subtotal: data.subtotal })
         }
@@ -446,10 +454,24 @@ export function CheckoutClient({
         }
       }
 
-      const idempotencyKey =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? `chk_${crypto.randomUUID()}`
-          : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+      const checkoutSignature = JSON.stringify({
+        itemsSignature,
+        pincode: customerPayload.pincode,
+        coupon: appliedCoupon,
+        choice: crPartialEnabled ? effectiveChoice : 'full',
+        onlinePayable: crPartialEnabled && effectiveChoice === 'partial' ? onlinePayable : 0,
+        method: razorpayEnabled ? 'razorpay' : 'prepaid-whatsapp',
+      })
+      if (idempotencyRef.current?.signature !== checkoutSignature) {
+        idempotencyRef.current = {
+          signature: checkoutSignature,
+          key:
+            typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+              ? `chk_${crypto.randomUUID()}`
+              : `chk_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+        }
+      }
+      const idempotencyKey = idempotencyRef.current.key
 
       const res = await apiFetch('/api/checkout', {
         method: 'POST',
@@ -498,7 +520,11 @@ export function CheckoutClient({
       }
 
       if (razorpayEnabled && data.razorpay?.orderId) {
-        const RazorpayCtor = (window as unknown as { Razorpay: RazorpayConstructor }).Razorpay
+        const RazorpayCtor = (window as unknown as { Razorpay?: RazorpayConstructor }).Razorpay
+        if (typeof RazorpayCtor !== 'function') {
+          toast.error('Payment window could not open. Please disable blockers and retry.')
+          return
+        }
         const rzp = new RazorpayCtor({
           key: data.razorpay.keyId,
           amount: data.razorpay.amountPaise,
@@ -523,6 +549,7 @@ export function CheckoutClient({
               })
               const verifyBody = (await verifyRes.json().catch(() => null)) as { error?: string } | null
               if (verifyRes.ok) {
+                idempotencyRef.current = null
                 clear()
                 toast.success('Payment verified and order confirmed!')
                 router.push(`/account?order=${encodeURIComponent(data.orderNumber!)}`)
@@ -543,10 +570,14 @@ export function CheckoutClient({
             },
           },
         })
+        rzp.on?.('payment.failed', (resp) => {
+          toast.error(resp?.error?.description || 'Payment failed. Please try again or use another method.')
+        })
         rzp.open()
         return
       }
 
+      idempotencyRef.current = null
       clear()
       toast.success('Order reserved! Complete prepaid UPI confirmation on the next screen.')
       router.push(`/account?order=${encodeURIComponent(data.orderNumber)}`)
@@ -1209,9 +1240,11 @@ export function CheckoutClient({
             setAuthModalOpen(false)
             setPendingSubmitOnAuth(false)
           }}
-          onSuccess={() => {
-            setVerifiedOverride({ uid: sessionUidKey, value: true })
-            setProfileOverride({ uid: sessionUidKey, value: true })
+          onSuccess={(info) => {
+            const nextVerified = info?.phoneVerified === true
+            const nextComplete = info?.isProfileComplete === true
+            if (nextVerified) setVerifiedOverride({ uid: sessionUidKey, value: true })
+            if (nextComplete) setProfileOverride({ uid: sessionUidKey, value: true })
             setAuthModalOpen(false)
             const shouldSubmit = pendingSubmitOnAuth
             setPendingSubmitOnAuth(false)
@@ -1235,8 +1268,10 @@ export function CheckoutClient({
                 }))
               })
               .catch(() => null)
-            if (shouldSubmit) {
+            if (shouldSubmit && nextVerified && nextComplete) {
               void handlePlaceOrder(true)
+            } else if (shouldSubmit && !nextVerified) {
+              toast.info('Please verify your mobile number via OTP to complete checkout.')
             }
           }}
         />
