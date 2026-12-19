@@ -5,40 +5,18 @@ import { SiteHeader } from '@/frontend/components/layout/site-header'
 import { Footer } from '@/frontend/components/layout/footer'
 import { PageHero } from '@/frontend/components/shared/page-hero'
 import { ShopCatalog } from '@/frontend/features/catalog/components/shop-catalog'
+import { LiveCategoryView } from '@/frontend/features/catalog/components/live-category-view'
 import { RecentlyViewedSection } from '@/frontend/features/catalog/components/recently-viewed'
 import { FloatingWhatsApp } from '@/frontend/components/shared/whatsapp-button'
 import { getStaticCatalogSnapshot } from '@/frontend/lib/static-catalog'
+import { VIRTUAL_COLLECTIONS } from '@/shared/config/collections'
 
-const VIRTUAL_COLLECTIONS: Record<string, { name: string; blurb: string }> = {
-  'best-seller': {
-    name: 'Popular Picks',
-    blurb: 'Customer favourites, bestselling hampers, bouquets and keepsakes curated from Bloom Blossom.',
-  },
-  real: {
-    name: 'Fresh Flowers',
-    blurb: 'Handcrafted seasonal fresh flower bouquets available across Mumbai & Thane.',
-  },
-  artificial: {
-    name: 'Keepsake Flowers',
-    blurb: 'Long-lasting satin roses, handmade mini bouquets and floral gajras that stay vibrant.',
-  },
-  hamper: {
-    name: 'Gift Hampers',
-    blurb: 'Thoughtfully curated hampers combining bouquets, chocolates, jewellery and keepsake accents.',
-  },
-  chocolate: {
-    name: 'Chocolate Bouquets',
-    blurb: 'Sweet bouquet arrangements crafted with popular chocolates for birthdays and celebrations.',
-  },
-  'wedding-nikah': {
-    name: 'Wedding & Nikah',
-    blurb: 'Elegant bridal floral hampers, satin rose gifts and Nikah keepsakes crafted by our studio.',
-  },
-}
+const FALLBACK_CATEGORY = 'collection-sync'
 
 export async function generateStaticParams() {
   const { categories } = await getStaticCatalogSnapshot()
   const slugs = new Set([
+    FALLBACK_CATEGORY,
     ...Object.keys(VIRTUAL_COLLECTIONS),
     ...categories.map((c) => c.slug),
   ])
@@ -51,6 +29,9 @@ export async function generateMetadata({
   params: Promise<{ category: string }>
 }): Promise<Metadata> {
   const { category } = await params
+  if (category === FALLBACK_CATEGORY) {
+    return { title: 'Collection — Bloom Blossom' }
+  }
   const { categories } = await getStaticCatalogSnapshot()
   const cat = categories.find((c) => c.slug === category) ?? null
   const fallback = VIRTUAL_COLLECTIONS[category]
@@ -68,6 +49,27 @@ export default async function CategoryPage({
 }) {
   const { category } = await params
   const { products, categories, siteContent: content } = await getStaticCatalogSnapshot()
+
+  if (category === FALLBACK_CATEGORY) {
+    return (
+      <>
+        <SiteHeader />
+        <main id="main-content">
+          <LiveCategoryView
+            initialSlug={category}
+            initialProducts={products}
+            initialCategories={categories}
+            studioPhone={content.contactPhone}
+          />
+        </main>
+        <Footer />
+        {content.showFloatingWhatsApp !== false && (
+          <FloatingWhatsApp phone={content.contactPhone} />
+        )}
+      </>
+    )
+  }
+
   const cat = categories.find((c) => c.slug === category) ?? null
   const virtual = !cat ? VIRTUAL_COLLECTIONS[category] : undefined
   if (!cat && !virtual) notFound()
